@@ -106,10 +106,12 @@ grep -rn "v1/memories/batch" ~/ --include=*.py
 
 ## 2. 4c 非标准 kind 门禁
 
-### 2.1 允许清单
+### 2.1 允许清单（八种）
 
-`lesson / preference / decision / note / experience / principle`
-（权威定义见 `src/adapters/workbuddy.ts:315`）
+`fact / preference / decision / identity / experience / lesson / note / principle`
+
+- **口径来源＝代码真值，不是某版注入文案**：`MemoryKind`（`src/core/types.ts:11-21`）列出 `fact/preference/decision/identity/experience/lesson/note` 七种＋`(string & {})`；`identity` 由 `profile` 通道消费。
+- 🔴 **2026-11-29 订正**：原清单只写六种（缺 `fact`、`identity`），与代码脱节的后果＝**把系统自己产出的合法 kind 判成异常**——`src/runtime/runtime.ts:335` 对「记住…」类显式记忆固定写 `kind:"fact"`，`test/platform-service.test.ts:404` 断言该行为；照旧清单跑，每写一条显式记忆就多一条假阳性，周整每轮都要做无谓归并。**判据必须对齐「代码会产出什么」，不得照抄某次注入文案的措辞**（同族教训＝长条目基线硬编码 ID 快照，见 `leafmem-obs-daily` 判据）。
 
 ### 2.2 为什么不是「整洁问题」而是「通路问题」
 
@@ -130,7 +132,7 @@ grep -rn "v1/memories/batch" ~/ --include=*.py
 
 ```bash
 sqlite3 ~/.leafmem/memory.sqlite \
-  "SELECT COUNT(*) FROM memory_items WHERE kind NOT IN ('lesson','preference','decision','note','experience','principle');"
+  "SELECT COUNT(*) FROM memory_items WHERE kind NOT IN ('fact','preference','decision','identity','experience','lesson','note','principle');"
 ```
 
 必须＝0。
@@ -141,7 +143,7 @@ sqlite3 ~/.leafmem/memory.sqlite \
 |---|---|---|
 | 实证后的裁定／改变工作对象的结论 | `decision` | 10-30 两条 S9 因子结论写成 `finding` → `decision` |
 | 可执行规则／踩坑后的行为约束 | `lesson` | process_trap / tool_trap / procedural |
-| 事实陈述／知识记录 | `note` | domain_finding / fact / workflow |
+| 事实陈述／知识记录 | `note` | domain_finding / workflow（`fact` 已是合法 kind，**不再归并**） |
 | 长期不变的原则 | `principle` | 铁律类 |
 
 处置走 `leafmem-cli update <id> --kind <k>`：改前备份、改后回读核 `importance`／`confidence`／字数／`tags` 未变。

@@ -1,3 +1,14 @@
+## [1.12.2] - 2026-11-29（4c 允许清单订正：六种 → 八种，消除对运行时 `fact` 的假阳性）
+
+### Fixed
+- 4c「非标准 kind」允许清单原写六种（`lesson/preference/decision/note/experience/principle`），与代码真值脱节：`MemoryKind`（`src/core/types.ts:11-21`）实为 `fact/preference/decision/identity/experience/lesson/note` 七种＋`(string & {})`，`identity` 另由 `profile` 通道消费。
+- 后果（11-29 哨兵实测抓出）：`src/runtime/runtime.ts:335` 对「记住…」类显式记忆固定写 `kind:"fact"`、`test/platform-service.test.ts:404` 断言该行为 ⇒ 每写一条显式记忆，周整 4c 就多一条**假阳性**并触发无谓归并。
+- 订正：允许清单改为八种；门禁 SQL、§2.4 归并映射（`fact` 不再归并）同步；负例注入验证判据非恒真（临时副本改一条为 `finding` ⇒ 计数 1→0 后归零）。
+
+### 实证
+- 现库 `BAD_KIND=0`；唯一历史 `fact` 记录 `64c4e040`（2026-11-28 11:27+08，source=`explicit_remember`）判为**合法产出**，不处置。
+- 体积门禁 `--skill leafmem-maintenance`：P0=0／P1=0（P2 两条提示不强制）。
+
 ## [1.12.1] - 2026-11-26（复验轮：dreaming 判据三缺陷修复＋全量 11 条裁决闭环）
 
 ### Fixed
@@ -121,7 +132,7 @@ SOUL.md 余量仅 144B（99.6%），按 neat-freak「SOUL 专项防丢失协议�
 - 🔴 **新增步骤 4b「双执行器同文重复」与 4c「非标准 kind 门禁」**（事故驱动：2026-11-03 哨兵转交遗留项处置）。
   - **4b 根因**：daily md 被两个执行器回流——语义层日更 13k1c（legacy 无 `chunk.span`）与哨兵 05:30（v3 带 span），两套 state 互不可见。**全文 SHA256 判不出**（面包屑格式不同：`[日期·标题]` vs `[日期·标题·序/总]`），只能剥壳后判。上一版 SKILL 的删除动作只消费「1. 真重复」段，而这类重复落在「3. 跨日近重复」段 ⇒ **报告了却无人处置**，10-02 周整清 90 条、11-03 又长 28 组。修法＝`weekly_scan.py` 新增 `scan_executor_dups` 段（同 `source_file` + 同 `section` + 剥壳正文 md5；**限定 section 以免误伤「不同节引用同一段话」的合法情形**），自动算出 `keep_id`（带 span 的 v3）与 `drop_ids`，SKILL 明确「保留 v3、删 legacy，反向保留会丢溯源能力」。
   - **4b 架构侧**：13k1c 已改为调用 `~/projects/leafmem/ops/ingest-daily-logs.py` 瘦封装、共用 `~/.leafmem/daily-ingest-state.json`。🔴 关键订正：仅加「库内正文指纹兜底」不够——兜底是**先到先得**，先跑的 legacy 劣质版占位会挡住后跑的 v3 优质版（**质量倒挂**）。业界幂等标准是「稳定 content hash + 在写入处约束」，**统一写入口优于兜底拦截**。
-  - **4c 判据**：允许清单六种（`lesson/preference/decision/note/experience/principle`），`BAD_KIND` 必须＝0。**不是整洁问题而是通路问题**——`kind` 决定该条走哪条数据通路：`reflect` 只从 `lesson/decision/note` 蒸馏原则（`memory.ts:708`）、`profile` 只读 `preference/identity`（:891）、`principle` 召享有固定加权（:1034）；写错 kind ＝ 永远进不了对应通道 ＝ 内容静默失效。实证：10-30 两条 S9 结论写成 `finding`，连续 3 个周整周期未处置。
+  - **4c 判据**：允许清单六种（`lesson/preference/decision/note/experience/principle`），`BAD_KIND` 必须＝0。**不是整洁问题而是通路问题**——`kind` 决定该条走哪条数据通路：`reflect` 只从 `lesson/decision/note` 蒸馏原则（`memory.ts:708`）、`profile` 只读 `preference/identity`（:891）、`principle` 召享有固定加权（:1034）；写错 kind ＝ 永远进不了对应通道 ＝ 内容静默失效。实证：10-30 两条 S9 结论写成 `finding`，连续 3 个周整周期未处置。（清单已于 2026-11-29 订正为八种，见 1.12.2）
   - **验收**：终态 `executor_dups` 28→0、`exact_dups` 15→0、`BAD_KIND` 2→0；负例注入 5 例（同节同文→检出 1；异节同文→0；同节异文→0；非 daily→0；空输入→0）证明判据非恒真。存量 29 条先归档（88KB 定向备份 + 104MB 整库快照，`quick_check=ok`）后删除，验证待删 28 条零含 span。
 
 ## [1.8.3] - 2026-10-20
