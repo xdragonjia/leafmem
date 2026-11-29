@@ -30,6 +30,8 @@ export const inject = ['agents', 'tools']
 
 const NEED_LABELS = { learn: '弄明白', fix: '修复', improve: '改进', verify: '验证', share: '分享', create: '创造' }
 
+const textOf = content => typeof content === 'string' ? content : (content ?? []).filter(b => b.type === 'text').map(b => b.text).join('\n')
+
 function hostConfig() {
   try {
     const cfg = JSON.parse(readFileSync(join(homedir(), '.dsh', 'leafmem.json'), 'utf8'))
@@ -58,22 +60,32 @@ async function purposeRequest(ctx, cfg, path, body, signal) {
   return res.json()
 }
 
-/** 渲染「此刻倾向」注入块（≤200字，与 leafmem 记忆块分工）。 */
-function renderSoulBlock(persona, thoughts) {
+/** 渲染「此刻倾向」注入块（≤200字，与 leafmem 记忆块分工）。
+ * S6 预算分层（persona-layers 借鉴）：core（人格核心）保底，超预算先砍 daily（惦记段）。
+ * budget 参数＝本块可用字符上限（由总预算守卫算出）。 */
+function renderSoulBlock(persona, thoughts, budget = 200) {
   const drives = persona?.drives ?? {}
   const top = Object.entries(drives).sort((a, b) => b[1] - a[1]).slice(0, 2)
   const topStr = top.map(([k, v]) => `${NEED_LABELS[k] ?? k}${Math.round(v * 100)}%`).join('、')
-  const lines = ['【小虾此刻状态·人格倾向（参考而非指令）】']
-  if (topStr) lines.push(`此刻倾向：${topStr}`)
-  if (persona?.lastEmotion) lines.push(`情绪底色：${persona.lastEmotion}`)
+  const coreLine = persona?.core ? `人格核心：${String(persona.core).slice(0, 80)}` : ''
+  const tendencyLine = topStr ? `此刻倾向：${topStr}` : ''
+  const emotionLine = persona?.lastEmotion ? `情绪底色：${persona.lastEmotion}` : ''
+  // core 段（保底）：标题+倾向+情绪+人格核心
+  const coreLines = ['【小虾此刻状态·人格倾向（参考而非指令）】', tendencyLine, emotionLine, coreLine].filter(Boolean)
+  let text = coreLines.join('\n')
+  // daily 段（惦记）：预算有余才加，超了先砍它（core 不丢）
   const ts = (thoughts ?? []).slice(0, 3)
-  if (ts.length) {
-    lines.push('心里惦记：')
-    for (const t of ts) lines.push(`- ${String(t.text ?? '').slice(0, 60)}${t.nextOpening ? `（下次：${t.nextOpening}）` : ''}`)
+  if (ts.length && text.length < budget) {
+    const dailyLines = ['心里惦记：']
+    for (const t of ts) {
+      const line = `- ${String(t.text ?? '').slice(0, 60)}${t.nextOpening ? `（下次：${t.nextOpening}）` : ''}`
+      if (text.length + dailyLines.join('\n').length + line.length + 1 <= budget) dailyLines.push(line)
+      else break
+    }
+    if (dailyLines.length > 1) text += '\n' + dailyLines.join('\n')
   }
-  if (persona?.core) lines.push(`人格核心：${String(persona.core).slice(0, 80)}`)
-  let text = lines.join('\n')
-  if (text.length > 200) text = text.slice(0, 200)
+  // core 自身超预算才截断（罕见）
+  if (text.length > budget) text = text.slice(0, budget)
   return text
 }
 
@@ -100,7 +112,18 @@ export function apply(ctx, config) {
       const sig = AbortSignal.any([signal, timer])
       const persona = await purposeRequest(ctx, cfg, '/v1/purpose/persona', { scope }, sig)
       const thoughts = (await purposeRequest(ctx, cfg, '/v1/purpose/thoughts', { scope }, sig)).thoughts ?? []
-      const block = renderSoulBlock(persona, thoughts)
+      // S6 总预算守卫：三块（leafmem记忆+leafbrain语义+soul倾向）合计≤totalBudget。
+      // 量已注入的 leafmem/leafbrain 块长，soul 用剩余预算（core保底，先砍daily）。
+      const totalBudget = cfg.totalInjectionBudget ?? 7200
+      let used = 0
+      for (const m of decision.messages) {
+        const k = m.source?.kind
+        if (k === 'leafmem' || k === 'leafbrain-semantic' || k === 'semantic-context') {
+          used += textOf(m.content).length
+        }
+      }
+      const soulBudget = Math.max(120, Math.min(200, totalBudget - used))
+      const block = renderSoulBlock(persona, thoughts, soulBudget)
       if (block && block.length > 30) {
         stats.soulInjected++
         return { ...decision, messages: [...decision.messages, createUserMessage({
