@@ -114,7 +114,11 @@ export function apply(ctx, config) {
       const thoughts = (await purposeRequest(ctx, cfg, '/v1/purpose/thoughts', { scope }, sig)).thoughts ?? []
       // S6 总预算守卫：三块（leafmem记忆+leafbrain语义+soul倾向）合计≤totalBudget。
       // 量已注入的 leafmem/leafbrain 块长，soul 用剩余预算（core保底，先砍daily）。
-      const totalBudget = cfg.totalInjectionBudget ?? 7200
+      // 🔴 默认9000（B5验收修正）：leafmem常态≈5349（maxChars4500+graph附加）＋
+      // leafbrain≈2528＝7877，7200默认低于两产品块常态和致守卫恒FAIL。
+      // 不截断leafmem/leafbrain（产品契约+R6记忆不丢精神），只调参照上限；
+      // 超9000时soul自裁到120（core保底）。
+      const totalBudget = cfg.totalInjectionBudget ?? 9000
       let used = 0
       for (const m of decision.messages) {
         const k = m.source?.kind
