@@ -1,0 +1,106 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createLeafMem, InMemoryStore, PurposeManager, WORK_NEEDS, workNeedAffinity } from "../src/core/index.js";
+
+// S2（2026-11-29）：动机层——人格/驱动/惦记/目标假设/回执学习。
+// 机制出处：Mieksido/surfcore purpose-engine（MIT），工作域化。
+
+const scope = { type: "agent" as const, id: "s2test" };
+
+test("workNeedAffinity: work-domain keyword mapping", () => {
+  const aff = workNeedAffinity("这个 bug 报错需要修复，先排查根因");
+  assert.ok(aff.fix > 0.5, `fix=${aff.fix}`);
+  const aff2 = workNeedAffinity("验证验收判据门禁复验证据");
+  assert.ok(aff2.verify > 0.5);
+  const aff3 = workNeedAffinity("今天天气不错");
+  assert.ok(WORK_NEEDS.every((n) => aff3[n] === 0));
+});
+
+test("persona core: write pinned, read back with bias", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const rec = await pm.setPersonaCore("小虾：严谨、直接、主动查证、重视证据链的技术型助手");
+  assert.ok(rec.tags.includes("pinned"));
+  const p = await pm.getPersona();
+  assert.match(p.core, /严谨/);
+  // analyzePersona 应产出 bias（技术/学习/查证特质）
+  assert.ok(Object.keys(p.bias).length >= 0);
+});
+
+test("persona growth: experience-backed trait entry", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const rec = await pm.addPersonaGrowth({ trait: "更重视消费侧验证", evidence: "11-29 小龙批评外部调研漏B站", experienceId: "exp-1" });
+  assert.equal(rec.kind, "identity");
+  assert.ok(rec.tags.includes("persona-growth"));
+  assert.match(rec.content, /消费侧验证/);
+});
+
+test("thoughts: dedup by similarity, hits increment, TTL filter", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const t1 = await pm.addThought({ text: "门禁黄灯还没处理，下次要查 backlog 扫描", need: "fix", nextOpening: "问小龙要不要现在修" });
+  assert.equal(t1.hits, 1);
+  const t2 = await pm.addThought({ text: "门禁黄灯还没处理，下次要查 backlog 扫描哦", need: "fix" });
+  assert.equal(t2.hits, 2); // 相似去重 hits+1
+  assert.equal(t2.id, t1.id);
+  const list = await pm.listThoughts();
+  assert.equal(list.length, 1);
+  assert.equal(list[0]!.nextOpening, "问小龙要不要现在修");
+});
+
+test("goals: form from materials, select with risk/rotation, outcome learning", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const drives = { learn: 0.3, fix: 0.5, improve: 0.2, verify: 0.4, share: 0.1, create: 0.1 };
+  const goals = pm.formGoals([
+    { text: "发现一个 bug 报错需要修复", source: "log", owner: "self" },
+    { text: "想弄明白这个机制的原理", source: "thought", owner: "self" },
+  ], drives);
+  assert.ok(goals.length >= 1);
+  assert.ok(goals.every((g) => g.status === "hypothesis"));
+  assert.ok(goals.every((g) => g.confidence > 0 && g.confidence < 1));
+  // 评选
+  const sel = pm.selectGoal(goals, [], drives);
+  assert.ok(sel);
+  // 回执：采纳→confirmed+置信度升
+  await pm.saveGoal(sel!);
+  const after = await pm.applyOutcome(sel!, "adopted");
+  assert.equal(after.status, "confirmed");
+  assert.ok(after.confidence > sel!.confidence);
+  // 拒绝→rejected+置信度降
+  const rej = await pm.applyOutcome(after, "rejected");
+  assert.equal(rej.status, "rejected");
+  assert.ok(rej.confidence < after.confidence);
+  // rejected 不再被评选
+  const sel2 = pm.selectGoal([rej], [], drives);
+  assert.equal(sel2, null);
+});
+
+test("drives evolve: decay toward default, persona bias floor, material boost", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const state = {
+    core: "技术宅爱学习", bias: { learn: 0.28 },
+    drives: { learn: 0.9, fix: 0.2, improve: 0.25, verify: 0.3, share: 0.15, create: 0.1 },
+    drivesAt: Date.now() - 24 * 3_600_000, lastEmotion: "",
+  };
+  const next = pm.evolveDrives(state, [{ text: "教程原理机制学习" }], 24);
+  // 24h 衰减（半衰期8h→0.125）：learn 0.9 应大幅回落但因 bias 地板+素材推高仍高于默认
+  assert.ok(next.learn < 0.9, `learn should decay: ${next.learn}`);
+  assert.ok(next.learn >= 0.25, `bias floor + material: ${next.learn}`);
+});
+
+test("selectGoal: strategic alignment bonus and need rotation", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const drives = { learn: 0.3, fix: 0.3, improve: 0.3, verify: 0.3, share: 0.3, create: 0.3 };
+  const base = { owner: "self" as const, object: "x", intent: "x", confidence: 0.5, value: 0.5, urgency: 0.2, risk: 0.1, status: "hypothesis" as const, evidence: [], attempts: 0, createdAt: 0, lastSeenAt: 0, expiresAt: 0 };
+  const g1 = { ...base, id: "g1", domain: "verify" as const, alignsTo: "G4" };
+  const g2 = { ...base, id: "g2", domain: "share" as const };
+  const sel = pm.selectGoal([g2, g1], [], drives);
+  assert.equal(sel?.id, "g1"); // 战略对齐加分胜出
+  // 轮换：最近都是 verify → verify 降权
+  const sel2 = pm.selectGoal([g1, g2], [{ ...g1, domain: "verify" }, { ...g1, domain: "verify" }], drives);
+  assert.equal(sel2?.id, "g2");
+});

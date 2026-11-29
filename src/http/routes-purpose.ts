@@ -1,0 +1,94 @@
+/**
+ * S2 HTTP 路由：/v1/purpose/* —— 动机层 API（人格/驱动/惦记/目标/回执）。
+ * 全部经 PurposeManager → LeafMem 既有记录，不建第二存储。
+ * 消费方：WorkBuddy 晨间主动回合 / DSH dsh-soul 插件 / 复盘人格反哺。
+ */
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { RequestContext } from "./server.js";
+import { json, readBody } from "./server.js";
+import { PurposeManager, WORK_NEEDS, type WorkNeed, type GoalOwner } from "../core/purpose-manager.js";
+import type { MemoryScope } from "../core/types.js";
+
+function scopeOf(body: Record<string, unknown>, fallbackProject: string): MemoryScope {
+  const s = typeof body.scope === "string" ? body.scope : "";
+  const m = /^([a-z]+):(.+)$/.exec(s);
+  if (m) return { type: m[1] as MemoryScope["type"], id: m[2]! };
+  return { type: "project", id: fallbackProject };
+}
+
+export async function handlePurposeRoutes(
+  req: IncomingMessage,
+  res: ServerResponse,
+  ctx: RequestContext,
+  path: string,
+): Promise<void> {
+  if (req.method !== "POST") { json(res, 405, { error: "Method not allowed" }); return; }
+  const body = (await readBody(req)) as Record<string, unknown>;
+  const scope = scopeOf(body, ctx.projectId);
+  // platform 暴露 memory 实例（purpose 复用既有存储，S2 purposeMemory 访问器）
+  const memory = ctx.platform.purposeMemory();
+  if (!memory) { json(res, 500, { error: "purpose: memory instance unavailable" }); return; }
+  const pm = new PurposeManager(memory, scope);
+
+  // GET 态（POST 读）
+  if (path === "/v1/purpose/persona") {
+    json(res, 200, await pm.getPersona()); return;
+  }
+  if (path === "/v1/purpose/thoughts") {
+    json(res, 200, { thoughts: await pm.listThoughts() }); return;
+  }
+  if (path === "/v1/purpose/goals") {
+    json(res, 200, { goals: await pm.listGoals() }); return;
+  }
+
+  // 写人格核心
+  if (path === "/v1/purpose/persona/core") {
+    const text = String(body.text ?? "").trim();
+    if (!text) { json(res, 400, { error: "text required" }); return; }
+    const rec = await pm.setPersonaCore(text);
+    json(res, 200, { id: rec.id, importance: rec.importance }); return;
+  }
+  // 人格生长（复盘反哺）
+  if (path === "/v1/purpose/persona/growth") {
+    const trait = String(body.trait ?? "").trim();
+    const evidence = String(body.evidence ?? "").trim();
+    if (!trait || !evidence) { json(res, 400, { error: "trait and evidence required" }); return; }
+    const rec = await pm.addPersonaGrowth({ trait, evidence, experienceId: body.experienceId as string | undefined });
+    json(res, 200, { id: rec.id }); return;
+  }
+  // 记惦记
+  if (path === "/v1/purpose/thought") {
+    const text = String(body.text ?? "").trim();
+    if (!text) { json(res, 400, { error: "text required" }); return; }
+    const need = WORK_NEEDS.includes(body.need as WorkNeed) ? (body.need as WorkNeed) : undefined;
+    const t = await pm.addThought({ text, need, motivation: body.motivation as string | undefined, nextOpening: body.nextOpening as string | undefined, ttlDays: body.ttlDays as number | undefined });
+    json(res, 200, t); return;
+  }
+  // 生成+评选目标（主动回合核心）
+  if (path === "/v1/purpose/select") {
+    const persona = await pm.getPersona();
+    const materials = (Array.isArray(body.materials) ? body.materials : []) as { text: string; source: string; owner?: GoalOwner; at?: number; id?: string }[];
+    const drives = pm.evolveDrives(persona, materials, Number(body.hoursSinceOwner) || 24);
+    await pm.saveDrives(drives, String(body.emotion ?? ""));
+    const goals = pm.formGoals(materials, drives);
+    for (const g of goals) await pm.saveGoal(g);
+    const recent = await pm.listGoals();
+    const selected = pm.selectGoal(goals, recent.slice(-5), drives);
+    json(res, 200, { drives, goals, selected }); return;
+  }
+  // 回执学习
+  if (path === "/v1/purpose/outcome") {
+    const goalId = String(body.goalId ?? "");
+    const outcome = String(body.outcome ?? "") as "adopted" | "ignored" | "rejected" | "done";
+    if (!goalId || !["adopted", "ignored", "rejected", "done"].includes(outcome)) {
+      json(res, 400, { error: "goalId and valid outcome required" }); return;
+    }
+    const goals = await pm.listGoals();
+    const goal = goals.find((g) => g.id === goalId);
+    if (!goal) { json(res, 404, { error: "goal not found" }); return; }
+    const next = await pm.applyOutcome(goal, outcome);
+    json(res, 200, next); return;
+  }
+
+  json(res, 404, { error: "Unknown purpose route" });
+}

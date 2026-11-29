@@ -10,6 +10,7 @@ import { isValidApiKeyFormat } from "../auth/keys.js";
 import type { AgentInstallOptions } from "../agents/manager.js";
 import { handleMemoryRoutes } from "./routes-memory.js";
 import { handleRecallRoutes } from "./routes-recall.js";
+import { handlePurposeRoutes } from "./routes-purpose.js";
 import { handleBridgeRoutes } from "./routes-bridge.js";
 import { handleProjectRoutes } from "./routes-project.js";
 import { handleConsoleRoutes } from "./routes-console.js";
@@ -123,6 +124,8 @@ export function createLeafMemServer(options: LeafMemServerOptions) {
         await handleMemoryRoutes(req, res, ctx, pathname, url);
       } else if (pathname === "/v1/recall" || pathname === "/v1/turns/capture") {
         await handleRecallRoutes(req, res, ctx, pathname);
+      } else if (pathname.startsWith("/v1/purpose/")) {
+        await handlePurposeRoutes(req, res, ctx, pathname);
       } else if (pathname.startsWith("/v1/bridge/")) {
         await handleBridgeRoutes(req, res, ctx, pathname);
       } else if (pathname.startsWith("/v1/agents/")) {

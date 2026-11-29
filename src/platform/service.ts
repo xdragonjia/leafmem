@@ -382,6 +382,11 @@ export class LeafMemPlatformService implements PlatformMemoryService {
   // Governance snapshot (Console Plan-A, 2026-08-07)
   // -----------------------------------------------------------------------
 
+  /** S2（2026-11-29）：动机层访问器——purpose 路由复用既有 LeafMem 实例。 */
+  purposeMemory(): import("../core/memory.js").LeafMem {
+    return this.memory;
+  }
+
   /**
    * Custom: read-only snapshot of the P0/P1 enhancement outputs.
    * Reads only; never writes. Fail-safe: entity stats degrade to zero.

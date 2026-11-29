@@ -224,4 +224,7 @@ export interface PlatformMemoryService {
 
   /** Custom (Console Plan-A, 2026-08-07): read-only governance snapshot. */
   getGovernanceSnapshot(input: { context: MemoryContext }): Promise<GovernanceSnapshot>;
+
+  /** S2（2026-11-29）：动机层访问器——purpose 路由复用既有 LeafMem 实例（不建第二存储）。 */
+  purposeMemory(): import("../core/memory.js").LeafMem;
 }
