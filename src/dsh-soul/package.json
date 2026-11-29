@@ -1,0 +1,13 @@
+{
+  "name": "@local/dsh-soul",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "index.mjs",
+  "exports": { ".": "./index.mjs" },
+  "description": "小虾灵魂插件（DSH 前额叶）：人格/驱动/惦记/目的。SurfCore 吸收 S5，leafmem 产品动机层扩展。经 /v1/purpose/* 消费 LeafMem，与 dsh-leafmem（海马体）/dsh-leafbrain（知识皮层）三层分工。观察模式起步。",
+  "dependencies": {
+    "@deepseek-ai/dsh-llm": "0.2.3-alpha.2",
+    "@deepseek-ai/dsh-tools": "0.2.3-alpha.2"
+  }
+}
