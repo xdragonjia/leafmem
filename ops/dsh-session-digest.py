@@ -136,7 +136,10 @@ def main():
         lines = []
         for sid, tn, info in items:
             topic = info["title"] or info["user"][:40]
-            lines.append(f"\n## DSH 会话 · {topic}（turn {tn}）\n")
+            # 🔴 2026-11-29 修：节标题带会话短 id——不同会话问同一问题会撞名，
+            #    recall/去重/溯源均混淆（实证：两轮「立行立改」测试同标题两条记录）。
+            short_sid = sid.replace("session-", "")[:8]
+            lines.append(f"\n## DSH 会话 {short_sid} · {topic}（turn {tn}）\n")
             lines.append(f"- **问**：{info['user'][:300]}\n")
             if info["tools"]:
                 lines.append(f"- **工具**：{', '.join(info['tools'][:8])}\n")

@@ -73,7 +73,10 @@ export function apply(ctx, config) {
     if (!latest || seen.has(latest.id)) return decision
     seen.add(latest.id)
     const query = textOf(latest.content)
-    turnUsers.set(agent.id, query)
+    // 🔴 2026-11-29 修 P0：capture 键 mismatch——set 用 agent.id、get 用 session.id 恒 miss，
+    //    turn/end capture 从未触发（继承自 workbuddy-shared 同型 bug）。Agent 持 live session
+    //    （runtime-types.d.ts:168 readonly session），统一键＝agent.session.id。
+    turnUsers.set(agent.session.id, query)
     const timer = AbortSignal.timeout(config.leafmemTimeoutMs ?? 20000)
     try {
       stats.recallAttempts++

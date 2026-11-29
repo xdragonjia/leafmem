@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-29（DSH 完整测试轮：capture P0 修复＋health 版本漂移＋digest 撞名）
+
+### Fixed
+- 🔴 **dsh-leafmem capture 从未触发（P0）**：turnUsers 键 mismatch——set 用 agent.id、get 用 session.id 恒 miss（继承自 workbuddy-shared 同型 bug，昨日「真实召回已证」只证了 recall 未证 capture）。修＝统一键 agent.session.id（SDK runtime-types.d.ts:168）。真实会话铁证：turn/end→capture ok（DIAG 打点实证后移除）。
+- **health 版本硬编码 0.1.0**：与 package.json 双写点漂移——改读 package.json 单一权威（PRODUCT_VERSION），复验返回 0.4.x。
+- **digest 节标题跨会话撞名**：不同会话问同一问题→同名节→recall/去重/溯源混淆（实证两条「立行立改 turn 1」）。修＝标题带会话短 id（隔离 HOME 验证 29b2ca10 vs 6be233e0 消歧）；存量过时副本归并删旧留新。
+
+### Verified
+- 真实 DSH 会话四件套×两插件：leafbrain-semantic/leafmem 注入、tools.leafbrain_knowledge_search/leafmem_memory_recall/cypher 真调（9513 人）、三层时限答案带出处、写 cypher 拒绝（ToolCallError read-only）；双注入负例 semantic-context=0（workbuddy-shared disabled 生效）。
+- install dsh CLI 实跑 exit 0（scope 随拓扑 workbuddy）；355/355 测试；console 3 卡 ready；回流链 digest 7 turns→ingest 9 块→recall 命中今日 DSH 工作。
+- 测试垃圾清理：紫罗兰口令 fact＋3 测试记忆＋4 md 测试节（备份先行，FTS integrity OK）。
+
+
+
 ## [0.4.0] - 2026-11-29（DSH 第三宿主完整支持：产品架构视角）
 
 ### Added

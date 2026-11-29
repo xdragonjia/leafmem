@@ -15,6 +15,17 @@ import { handleProjectRoutes } from "./routes-project.js";
 import { handleConsoleRoutes } from "./routes-console.js";
 import { handleAgentRoutes } from "./routes-agents.js";
 
+// 产品版本单一权威＝package.json（dist/http/server.js → ../../package.json；src 运行态同样两级）
+import { readFileSync } from "node:fs";
+const PRODUCT_VERSION: string = (() => {
+  try {
+    const url = new URL("../../package.json", import.meta.url);
+    return (JSON.parse(readFileSync(url, "utf8")) as { version?: string }).version ?? "unknown";
+  } catch {
+    return "unknown";
+  }
+})();
+
 // ---------------------------------------------------------------------------
 // Server types
 // ---------------------------------------------------------------------------
@@ -71,7 +82,8 @@ export function createLeafMemServer(options: LeafMemServerOptions) {
 
     // Health check (no auth required)
     if (pathname === "/v1/health" && req.method === "GET") {
-      json(res, 200, { status: "ok", version: "0.1.0" });
+      // 🔴 2026-11-29 修：版本硬编码 0.1.0 与 package.json 漂移（双写点）——读 package.json 单一权威
+      json(res, 200, { status: "ok", version: PRODUCT_VERSION });
       return;
     }
 
