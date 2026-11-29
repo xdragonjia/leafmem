@@ -534,7 +534,8 @@ export class LeafMem {
         content: input.content.trim(),
         summary: input.summary?.trim() || summarizeContent(input.content),
         confidence: clamp(input.confidence ?? 0.7, 0.05, 1),
-        importance: clamp(input.importance ?? 0.5, 0, 1),
+        // S1 自动重要度（2026-11-29）：未显式给 importance 时按内容信号评分（替代一律 0.5）。
+        importance: clamp(input.importance ?? scoreImportance({ content: input.content, source: input.source, kind: input.kind }), 0, 1),
         source: input.source?.trim() || "manual",
         tags: [...new Set((input.tags ?? []).map((tag) => normalizeText(tag)).filter(Boolean))],
         metadata: input.metadata || Object.keys(enrichment).length > 0
@@ -734,19 +735,24 @@ export class LeafMem {
         if (ageMs < ageDays * 24 * 60 * 60 * 1000) continue; // not stale yet
         if (record.importance <= targetImportance) continue; // already low
 
-        decayed.push({ id: record.id, summary: record.summary, from: record.importance, to: targetImportance });
+        // S1 渐进档位（2026-11-29）：一次只降一档，但不低于 targetImportance 地板。
+        // 旧行为＝直落 target；新行为＝stepDown 与 target 取较高者（渐进且兼容旧契约）。
+        const stepped = stepDownImportance(record.importance);
+        const to = Math.max(stepped, targetImportance);
+        if (to >= record.importance) continue; // 降无可降
+        decayed.push({ id: record.id, summary: record.summary, from: record.importance, to });
         if (dryRun) continue;
 
-        record.importance = targetImportance;
+        record.importance = to;
         const changelog = Array.isArray(record.metadata?.changelog)
           ? [...(record.metadata!.changelog as unknown[])]
           : [];
         changelog.push({
           date: now.toISOString(),
           action: "decay",
-          reason: `stale >${ageDays}d and not recalled within ${recallFreshDays}d`,
+          reason: `stale >${ageDays}d and not recalled within ${recallFreshDays}d (gradual band)`,
           from: decayed[decayed.length - 1]!.from,
-          to: targetImportance,
+          to,
         });
         record.metadata = { ...(record.metadata ?? {}), changelog };
         // Custom (P1-2 hardening, 2026-08-07): intentionally do NOT refresh
@@ -1351,6 +1357,29 @@ export class LeafMem {
             recallCount: prev + 1,
             lastRecalledAt: now.toISOString(),
           };
+          // S1 复习回档（2026-11-29）：已衰减记忆被再次想起 → 回升一档（上限 clear）。
+          // 条件：带 decay changelog 且距上次衰减 >7 天（防每轮刷档）；pinned 不需要回档（本就豁免衰减）。
+          const changelog = Array.isArray(record.metadata?.changelog)
+            ? (record.metadata.changelog as { action?: string; date?: string }[])
+            : [];
+          const lastDecay = [...changelog].reverse().find((c) => c?.action === "decay");
+          if (lastDecay?.date) {
+            const daysSinceDecay = (nowMs - Date.parse(lastDecay.date)) / 86_400_000;
+            if (daysSinceDecay > 7) {
+              const boosted = stepUpImportance(record.importance);
+              if (boosted > record.importance) {
+                const from = record.importance;
+                record.importance = boosted;
+                record.metadata = {
+                  ...record.metadata,
+                  changelog: [
+                    ...changelog,
+                    { date: now.toISOString(), action: "recall-boost", reason: "recalled after decay >7d", from, to: boosted },
+                  ],
+                };
+              }
+            }
+          }
           touched.push(record);
         }
         for (const record of touched) {
@@ -1946,6 +1975,62 @@ function normalizeSimilarity(value: number): number {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * SurfCore 吸收 S1（2026-11-29，MIT Mieksido/surfcore memory-card.js 机制借鉴）：
+ * 五档清晰度阶梯（vivid→clear→fuzzy→trace→forgotten），映射 importance。
+ * 渐进衰减：一次 decay 只降一档（慢慢模糊而非突然跳变）；R6 红线不变——
+ * forgotten 只是最低档标记，记录永不删除。pinned 豁免不变。
+ */
+export const CLARITY_BANDS = [0.85, 0.65, 0.45, 0.3, 0.15] as const;
+
+/** importance → 档位索引（0=vivid … 4=forgotten）。 */
+export function clarityBandOf(importance: number): number {
+  for (let i = 0; i < CLARITY_BANDS.length; i += 1) {
+    if (importance >= CLARITY_BANDS[i]!) return i;
+  }
+  return CLARITY_BANDS.length - 1;
+}
+
+/** 降一档后的 importance（已在最低档则返回原值）。 */
+export function stepDownImportance(importance: number): number {
+  const band = clarityBandOf(importance);
+  const next = Math.min(band + 1, CLARITY_BANDS.length - 1);
+  return next === band ? importance : CLARITY_BANDS[next]!;
+}
+
+/**
+ * 复习回档（recall-boost）：被再次想起的已衰减记忆回升一档，上限 clear(0.65)
+ * 不回 vivid——与 surfcore touchMemories「复习效应」同构。仅对带 decay changelog
+ * 且距上次衰减 >7 天的记录生效（防每轮召回都刷档）。
+ */
+export function stepUpImportance(importance: number): number {
+  const band = clarityBandOf(importance);
+  if (band <= 1) return importance; // vivid/clear 不回升
+  const next = band - 1;
+  return Math.min(CLARITY_BANDS[next]!, CLARITY_BANDS[1]!);
+}
+
+/**
+ * 自动重要度评分（scoreMemory 式，surfcore memory-card.js L1139 机制借鉴）：
+ * 写入方未显式给 importance 时，按内容信号给初值（替代一律 0.5）。
+ * 信号：用户直接说的/承诺约定/纠正冲突/情绪浓度/太短信息量低。
+ * 只影响新建默认值，显式 importance 永远优先。
+ */
+export function scoreImportance(input: { content: string; source?: string; kind?: string }): number {
+  const text = input.content ?? "";
+  let score = 0.5;
+  const reasons: string[] = [];
+  if (input.source === "user-feedback") { score += 0.2; reasons.push("用户反馈"); }
+  if (/小龙|用户(说|定|要求|明确|纠正)|原话/.test(text)) { score += 0.12; reasons.push("用户明示"); }
+  if (/承诺|约定|答应|说好|下次|回头|待会|明天再/.test(text)) { score += 0.08; reasons.push("承诺/约定"); }
+  if (/纠正|批评|道歉|重犯|不要再犯|错了|事故/.test(text)) { score += 0.1; reasons.push("纠正/冲突"); }
+  if (/🔴|铁律|红线|必须| NEVER|MUST/.test(text)) { score += 0.08; reasons.push("强约束"); }
+  if (/开心|喜欢|震撼|惊喜|难过|焦虑|崩溃|兴奋/.test(text)) { score += 0.05; reasons.push("情绪浓度"); }
+  if (text.trim().length < 20) { score -= 0.15; reasons.push("太短/信息量低"); }
+  if (input.kind === "principle" || input.kind === "identity") { score += 0.1; reasons.push("原则/身份"); }
+  return clamp(score, 0.1, 0.95);
 }
 
 function buildRecallQuery(query: string, recentMessages?: string[]): string {
