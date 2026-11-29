@@ -106,12 +106,13 @@ grep -rn "v1/memories/batch" ~/ --include=*.py
 
 ## 2. 4c 非标准 kind 门禁
 
-### 2.1 允许清单（八种）
+### 2.1 允许清单（十种）
 
-`fact / preference / decision / identity / experience / lesson / note / principle`
+`fact / preference / decision / identity / experience / lesson / note / principle / goal / thought`
 
 - **口径来源＝代码真值，不是某版注入文案**：`MemoryKind`（`src/core/types.ts:11-21`）列出 `fact/preference/decision/identity/experience/lesson/note` 七种＋`(string & {})`；`identity` 由 `profile` 通道消费。
 - 🔴 **2026-11-29 订正**：原清单只写六种（缺 `fact`、`identity`），与代码脱节的后果＝**把系统自己产出的合法 kind 判成异常**——`src/runtime/runtime.ts:335` 对「记住…」类显式记忆固定写 `kind:"fact"`，`test/platform-service.test.ts:404` 断言该行为；照旧清单跑，每写一条显式记忆就多一条假阳性，周整每轮都要做无谓归并。**判据必须对齐「代码会产出什么」，不得照抄某次注入文案的措辞**（同族教训＝长条目基线硬编码 ID 快照，见 `leafmem-obs-daily` 判据）。
+- 🔴 **2026-11-30 扩为十种（`goal`／`thought`）**：由 purpose 主动性引擎（`src/core/purpose-manager.ts`，2026-11-29 上线 `33eb7b2`）写入，是**目标／思路池的状态存储**而非记忆内容，`metadata.goalId`／`thoughtId` 为主键、`dedupe:false` 显式写入。`kind` 对它是**隔离维度**不是内容标签——改成 `note`/`lesson` 会让 `saveGoal`／`findThoughtRecord` 的 `list+kind` 过滤找不回该项，目标池静默丢失。同样**不得按同文重复删除**：同一段文字可被提炼成不同 domain 的目标（11-30 实测 4 对，`goalId` 各不相同，如 verify/learn、fix/create），thought→goal 晋升保留同文属设计。`weekly_scan.py` 已把它们从 `exact_dups` 分离到 `purpose_same_text` 段（只观察不处置），负例注入验证非 purpose 同文仍能检出。
 
 ### 2.2 为什么不是「整洁问题」而是「通路问题」
 

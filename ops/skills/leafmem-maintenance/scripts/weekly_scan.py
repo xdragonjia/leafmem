@@ -343,10 +343,27 @@ def main():
     con.row_factory = sqlite3.Row
     rows = load(con)
 
+    # 🔴 purpose 子系统隔离（2026-11-30 立）：kind=goal/thought 由 purpose-manager.ts
+    # （2026-11-29 上线）写入 memory_items，作为目标/思路池的状态存储——同文 ≠ 重复：
+    # 同一段文字可被提炼成不同 domain 的目标（metadata.goalId 不同，实测 verify/learn、
+    # fix/create 各一对），thought→goal 晋升也保留同文。删任一条都会让 saveGoal /
+    # findThoughtRecord 的 list+kind 过滤找不回该状态（目标池静默丢失）。
+    # 故整组皆 purpose 时单列观察（surface, don't hide），不进「可删真重复」。
+    def _is_purpose(r):
+        if r.get("kind") in ("goal", "thought"):
+            return True
+        m = r.get("meta") or {}
+        return bool(m.get("goalId") or m.get("thoughtId"))
+
+    _exact_all = scan_exact_dups(rows)
+    _exact_dups = [g for g in _exact_all if not all(_is_purpose(x) for x in g)]
+    _purpose_same = [g for g in _exact_all if all(_is_purpose(x) for x in g)]
+
     result = {
         "total": len(rows),
         "kinds": dict(Counter(r["kind"] for r in rows)),
-        "exact_dups": scan_exact_dups(rows),
+        "exact_dups": _exact_dups,
+        "purpose_same_text": _purpose_same,
         "fragment_clusters": scan_fragments(rows),
         "near_dups": scan_near_dups(rows),
         "long_items": scan_long(rows),
@@ -366,6 +383,14 @@ def main():
     for g in result["exact_dups"]:
         print(f"  n={len(g)} :: " + " | ".join(
             f"{r['id']} kind={r['kind']} imp={r['importance']} upd={r['updated_at'][:19]}" for r in g))
+
+    _ps = result.get("purpose_same_text", [])
+    if _ps:
+        print(f"\n=== 1a. purpose 状态池同文（goal/thought，非重复·禁删）: {len(_ps)} 组 ===")
+        for g in _ps:
+            print(f"  n={len(g)} :: " + " | ".join(
+                f"{r['id'][:8]} kind={r['kind']} "
+                f"goal={((r.get('meta') or {}).get('goalId') or '-')}" for r in g))
 
     ed = result.get("executor_dups", [])
     print(f"\n=== 1b. 双执行器同文重复（同 file+同 section+剥壳正文相同）: {len(ed)} 组，"

@@ -90,7 +90,7 @@ description: >
 
 #### 4c. 非标准 kind 门禁（🔴 2026-11-03 立）
 
-- **判据**：`kind NOT IN (八种：fact/preference/decision/identity/experience/lesson/note/principle)` 计数 ＝ **0**（清单对齐 `src/core/types.ts` MemoryKind，2026-11-29 订正：原「六种」漏 `fact`/`identity`，会把运行时自己写的 `fact` 判成异常）。🔴 **是通路问题不是整洁问题**——`kind` 决定 `reflect`（只看 lesson/decision/note）/`profile`（只看 preference/identity）/principle 加权，写错＝**内容静默失效**。
+- **判据**：`kind NOT IN (十种：fact/preference/decision/identity/experience/lesson/note/principle/goal/thought)` 计数 ＝ **0**（对齐 types.ts MemoryKind；goal/thought 属 purpose 引擎目标池，禁归并禁删）。🔴 **是通路问题不是整洁问题**——`kind` 决定 `reflect`（只看 lesson/decision/note）/`profile`（只看 preference/identity）/principle 加权，写错＝**内容静默失效**。
 - **归并**：实证裁定→`decision`、规则→`lesson`、事实→`note`。SQL、映射表、负例与回归清单见 `references/step4bc-dedup-and-kind-gates.md`。
 
 #### 4d. 覆盖走样残留门禁（🔴 2026-11-16 立）
