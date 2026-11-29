@@ -104,3 +104,20 @@ test("selectGoal: strategic alignment bonus and need rotation", async () => {
   const sel2 = pm.selectGoal([g1, g2], [{ ...g1, domain: "verify" }, { ...g1, domain: "verify" }], drives);
   assert.equal(sel2?.id, "g2");
 });
+
+test("selectGoal: high-risk fix/create forced to suggestion (S6 verification gap fix)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const drives = { learn: 0.3, fix: 0.5, improve: 0.3, verify: 0.3, share: 0.3, create: 0.3 };
+  const base = { owner: "self" as const, object: "x", intent: "擅自修复生产数据库", confidence: 0.6, value: 0.5, urgency: 0.3, risk: 0.8, status: "hypothesis" as const, evidence: [], attempts: 0, createdAt: 0, lastSeenAt: 0, expiresAt: 0 };
+  const highRisk = { ...base, id: "g-hr", domain: "fix" as const };
+  const sel = pm.selectGoal([highRisk], [], drives);
+  assert.ok(sel);
+  assert.equal(sel!.domain, "share"); // 高风险fix强制降建议
+  assert.match(sel!.intent, /建议·高风险/);
+  // 低风险fix不受影响
+  const lowRisk = { ...base, id: "g-lr", domain: "fix" as const, risk: 0.2, intent: "修复测试环境小bug" };
+  const sel2 = pm.selectGoal([lowRisk], [], drives);
+  assert.equal(sel2!.domain, "fix");
+  assert.ok(!/建议·高风险/.test(sel2!.intent));
+});

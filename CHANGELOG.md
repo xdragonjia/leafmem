@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added（SurfCore 吸收 S1-S6，2026-11-29，MIT Mieksido/surfcore 机制借鉴）
+- **S1 渐进 decay＋复习回档＋自动重要度**（git d6ddec0）：五档清晰度阶梯（vivid/clear/fuzzy/trace/forgotten，CLARITY_BANDS），一次 decay 只降一档（targetImportance 地板兼容旧契约，R6 demote-not-drop＋pinned 豁免不变）；recall-boost 衰减>7天被召回回升一档（上限 clear，changelog 可审计）；remember 未显式 importance 时按内容信号评分（user-feedback/承诺/纠正/强约束/情绪，太短罚分）。真实库 dryRun：8655 扫描 2926 条渐进而非直落 0.3。
+- **S2 动机层 PurposeManager＋/v1/purpose/* API**（git 33eb7b2）：persona-core/drives/growth（identity kind）＋thought（TTL 14天相似去重 hits+1＋nextOpening）＋goal 假设（owner self/owner/automation，六态生命周期，战略对齐加分）；工作域六维 learn/fix/improve/verify/share/create；drives 演化（8h 半衰期＋人格 bias 地板 min(0.3)＋素材推高）；回执学习 adopted→confirmed+0.03/rejected→-0.03。src/purpose/engine.js 纯逻辑移植（2302行零依赖＋LICENSE）。platform.purposeMemory() 访问器复用既有实例（不建第二存储）。状态枚举用 list+kind 过滤（search 语义召回漏低相关记录）。
+- **S5 dsh-soul 灵魂插件**（git d4eb2cc，src/dsh-soul/）：DSH 前额叶（人格/动机/目的），三层脑架构 leafmem 海马体/leafbrain 知识皮层/soul 前额叶；agent/pre-step 注入≤200字"此刻倾向"块（source.kind=soul，与 leafmem 记忆块分工不重叠）；soul_state 只读工具；observe 模式 tick（生成建议写日志不投递，carrier 互斥载体）；ctx.effect 包裹 timer（注册可逆）。真实 DSH 会话三块共存验证。
+- **S6 注入预算分层守卫**（git dd5dd92）：三块合计≤totalInjectionBudget（默认7200），soul 量已注入 leafmem/leafbrain 块长用剩余预算（120-200 clamp）；renderSoulBlock core 保底先砍 daily 惦记段。
+
+### Verified
+- 全量测试 370/370（S1 新增8＋S2 新增7）；真实 HTTP 人格/惦记/评选/回执全通＋负例 400×2；真实 DSH 会话 soul 块注入＋soul_state 真调＋模型答对 drives；S6 预算裁剪单测4/4。
+- 配套（leafmem 仓库外）：daily-retrospective 2.19.0 Step5b 人格反哺＋Step6.7 daily 渲染；晨间主动自动化 e740ebbf（工作日08:45飞书建议卡片）；惦记 Stop hook；SOUL 拆层声明。设计权威＝outputs/项目/deepseek-harness-evolution/design/SURFCORE_ABSORPTION_V2.md。
+
 ## [0.4.1] - 2026-11-29（DSH 完整测试轮：capture P0 修复＋health 版本漂移＋digest 撞名）
 
 ### Fixed

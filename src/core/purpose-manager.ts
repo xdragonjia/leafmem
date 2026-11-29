@@ -281,7 +281,13 @@ export class PurposeManager {
       w *= 0.65 + 0.55 * (drives[g.domain] ?? 0);
       if (g.alignsTo) w *= 1.2; // 战略层对齐加分
       if (recentNeeds.includes(g.domain)) w *= 0.72; // 轮换
-      // 高风险只能建议（share/verify），不能擅自 fix/create
+      // 🔴 高风险硬闸（S6 验收补，2026-11-29）：risk≥0.5 的 fix/create  goal 强制降为
+      // 建议态（domain 改 share/verify），不能擅自执行——surfcore「高风险只能问」同构。
+      // 原注释承诺但无代码＝缺口；morning_purpose 建议态是下游兜底，此处是源头硬闸。
+      if (g.risk >= 0.5 && (g.domain === "fix" || g.domain === "create")) {
+        g = { ...g, domain: "share", intent: `【建议·高风险】${g.intent}` };
+        w *= 0.6; // 高风险建议降权，不优先推送
+      }
       return { g, w };
     });
     scored.sort((a, b) => b.w - a.w);
