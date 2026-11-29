@@ -14,7 +14,7 @@ import { leafmemEnv } from "../system/env-compat.js";
 
 // Phase 9 (2026-08-10): product positioned for WorkBuddy + 昆仑小智 only.
 // Codex/Claude/Cursor/Copilot/Antigravity/TRAE removed per user decision.
-export const AGENT_IDS = ["workbuddy", "kunlunxiaozhi"] as const;
+export const AGENT_IDS = ["workbuddy", "kunlunxiaozhi", "dsh"] as const;
 
 export type AgentId = (typeof AGENT_IDS)[number];
 
@@ -124,6 +124,17 @@ export const AGENTS: Record<AgentId, AgentDefinition> = {
     defaultSessionsRoot: (home) => join(home, ".kunlunxiaozhi"),
     configPath: (home) => join(home, ".kunlunxiaozhi", "mcp.json"),
     instructionsPath: (home) => resolveIdentityFile(home, ".kunlunxiaozhi", "SOUL.md"),
+  },
+  // DSH（DeepSeek Harness）：无 mcp.json——官方插件机制是 MCP 等价物。
+  // configPath＝leafmem.json（leafmem 安装器写的宿主配置）。🔴 结构同构 mcpServers.leafmem.env
+  // （topology/inspectMcp/writeJsonMcpConfig 零分支复用）；DSH 本身不消费此文件——
+  // 它是 leafmem 侧的宿主配置权威，dsh-leafmem 插件读它取 scope（单一事实源）。
+  dsh: {
+    label: "DeepSeek Harness",
+    scopeId: "dsh",
+    defaultSessionsRoot: (home) => join(home, ".dsh"),
+    configPath: (home) => join(home, ".dsh", "leafmem.json"),
+    instructionsPath: (home) => join(home, ".dsh", "AGENTS.md"),
   },
 };
 
@@ -336,6 +347,8 @@ export async function getAgentStatus(
 
 async function installMcp(agent: AgentId, options: ResolvedAgentInstallOptions): Promise<void> {
   await writeJsonMcpConfig(AGENTS[agent].configPath(options.home), agent, options);
+  // DSH：leafmem.json 只是宿主配置；真正的 recall/capture 通道是 dsh-leafmem 插件
+  // （ops/dsh-plugin/，安装器 installAgent("dsh") 负责 profile 挂载，见 L4）。
 }
 
 async function inspectMcpConfig(

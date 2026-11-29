@@ -407,6 +407,7 @@ export class LeafMemPlatformService implements PlatformMemoryService {
     const KNOWN_HOST_SCOPES: MemoryScope[] = [
       { type: "agent", id: "workbuddy" },
       { type: "agent", id: "kunlunxiaozhi" },
+      { type: "agent", id: "dsh" },
     ];
     const seen = new Set(scopes.map((sc) => `${sc.type}:${sc.id}`));
     const profileScopes = input.context.allScopes

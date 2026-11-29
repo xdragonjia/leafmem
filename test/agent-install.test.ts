@@ -279,7 +279,7 @@ test("install all can create the local service without invoking launchctl", asyn
       "3392",
     ]);
     const parsed = JSON.parse(output);
-    assert.equal(parsed.results.length, 2);
+    assert.equal(parsed.results.length, 3); // 2026-11-29 三宿主（+dsh）
     assert.equal(parsed.service.started, false);
     assert.match(parsed.service.url, /^http:\/\/127\.0\.0\.1:3392\/console\?apiKey=mm_/);
   } finally {

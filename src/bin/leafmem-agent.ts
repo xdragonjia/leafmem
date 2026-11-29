@@ -44,8 +44,8 @@ const HELP = `leafmem-agent
 Install LeafMem globally for coding agents, or launch the local setup UI.
 
 Usage:
-  leafmem-agent install <workbuddy|kunlunxiaozhi|all>
-  leafmem-agent update <workbuddy|kunlunxiaozhi|all>
+  leafmem-agent install <workbuddy|kunlunxiaozhi|dsh|all>
+  leafmem-agent update <workbuddy|kunlunxiaozhi|dsh|all>
   leafmem-agent service <install|start|stop|restart|status|uninstall|url>
   leafmem-agent serve
   leafmem-agent ui
@@ -150,7 +150,7 @@ function parseInstallArgs(argv: string[]) {
   else if (
     memFlag === undefined &&
     process.stdin.isTTY &&
-    agents.some((a) => a === "workbuddy" || a === "kunlunxiaozhi")
+    agents.some((a) => a === "workbuddy" || a === "kunlunxiaozhi" || a === "dsh")
   ) {
     process.stdout.write(
       [

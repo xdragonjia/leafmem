@@ -352,7 +352,7 @@ const state = {
   // 2026-08-12: normalize legacy bare host shorthands ("workbuddy") stored by
   // pre-08-10 consoles to agent:workbuddy — bare values silently fell through
   // to the empty project scope and hid the profile card.
-  scope: ((_q.get('scope') || localStorage.getItem('leafmem_scope') || 'all').replace(/^(workbuddy|kunlunxiaozhi)$/i, 'agent:$1')),
+  scope: ((_q.get('scope') || localStorage.getItem('leafmem_scope') || 'all').replace(/^(workbuddy|kunlunxiaozhi|dsh)$/i, 'agent:$1')),
   agentIds: [], scopeList: [],
   explorerCache: null, explorerCacheScope: null,
   explorerPage: 0, explorerQuery: '', explorerKind: '', explorerSource: '', explorerTag: '', tasksPage: 0,
@@ -441,7 +441,7 @@ function chrome() {
   }
   const T = { dashboard:['仪表盘','存储健康与活动概览'], explorer:['记忆浏览','检索、筛选与管理记忆'],
     recall:['召回检查','模拟智能体实际检索到的内容'], insights:['洞察','蒸馏原则与用户画像'],
-    events:['事件日志','记忆操作审计流水'], graph:['知识图谱','实体关联力导向图'], agents:['宿主接入','WorkBuddy 与昆仑小智的接入配置与修复'], docs:['帮助文档','LeafMem 完整使用手册'], tasks:['任务上下文','task_context 列表'] };
+    events:['事件日志','记忆操作审计流水'], graph:['知识图谱','实体关联力导向图'], agents:['宿主接入','WorkBuddy / 昆仑小智 / DeepSeek Harness 的接入配置与修复'], docs:['帮助文档','LeafMem 完整使用手册'], tasks:['任务上下文','task_context 列表'] };
   document.getElementById('page-title').textContent = T[state.page][0];
   document.getElementById('page-sub').textContent = T[state.page][1];
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.page === state.page));
@@ -1823,14 +1823,14 @@ async function renderAgents(el) {
     const primary = topo.primaryScopeId || 'workbuddy';
     const topoBtn = topo.shared
       ? `<button class="btn sm" onclick="toggleTopology(false)" title="把宿主拆回各自独立 scope（各落自己的 agent:<宿主>）">分拆</button>`
-      : `<button class="btn sm primary" onclick="toggleTopology(true)" title="两个宿主统一落到主 scope agent:${esc(primary)} 单一记忆池：长期记忆、实体图谱、用户画像、工作状态四层全部共享">共用</button>`;
+      : `<button class="btn sm primary" onclick="toggleTopology(true)" title="各宿主统一落到主 scope agent:${esc(primary)} 单一记忆池：长期记忆、实体图谱、用户画像、工作状态四层全部共享">共用</button>`;
     el.innerHTML = `<div class="inner">
       <div class="card infra">
         <div class="item"><div class="lbl">共享 SQLite</div><div class="val">${esc(d.storagePath)}</div></div>
         <div class="item"><div class="lbl">MCP 脚本</div><div class="val">${esc(d.mcpPath)}</div></div>
         <div style="flex:1"></div>
         <div style="display:flex;align-items:center;gap:10px">
-          <span style="font-size:12.5px;color:var(--ink2)" title="WorkBuddy/昆仑小智 是否共用一套记忆（长期记忆+实体图谱+用户画像+工作状态四层）">记忆拓扑 ${topoUi}</span>
+          <span style="font-size:12.5px;color:var(--ink2)" title="WorkBuddy/昆仑小智/DSH 是否共用一套记忆（长期记忆+实体图谱+用户画像+工作状态四层）">记忆拓扑 ${topoUi}</span>
           ${topoBtn}
         </div>
       </div>

@@ -32,9 +32,10 @@
 
 ```mermaid
 flowchart TB
-    subgraph Hosts["🖥️ 宿主 Agent（双宿主定位）"]
+    subgraph Hosts["🖥️ 宿主 Agent（三宿主定位）"]
         WB["WorkBuddy"]
         KXZ["昆仑小智"]
+        DSH["DeepSeek Harness"]
     end
 
     subgraph Hooks["⚡ 生命周期 Hook"]
@@ -93,7 +94,7 @@ flowchart TB
 
 - **写入有边界**：每条记忆带着 scope（对谁可见）、kind（是什么类型）、来源与标签落库，不会把一次性的聊天内容混进长期知识；
 - **召回能讲清楚**：每条命中都能解释"为什么被选出来"（词法/向量/图谱/时效各打多少分），也都能点开看原文与来源；
-- **共享不失真**：WorkBuddy 和昆仑小智可以共用同一个记忆池，但每条记忆仍保留它最初是谁、在哪个场景写下的标记。
+- **共享不失真**：WorkBuddy、昆仑小智和 DeepSeek Harness 可以共用同一个记忆池，但每条记忆仍保留它最初是谁、在哪个场景写下的标记。
 
 ### 1.2 四大 MCP 工具（闭环）
 
@@ -243,6 +244,8 @@ LeafMem 的安装/升级**优先由你的 Agent 引导完成**——你只需要
 
 > 请帮我安装并配置 LeafMem 记忆引擎。安装引导文件就在本 releases 包解压目录内的
 > `INSTALL-WORKBUDDY.md`。请完整读取该文件，严格按其中「WorkBuddy 执行步骤」
+>
+> DeepSeek Harness 宿主接入见 [`INSTALL-DSH.md`](INSTALL-DSH.md)（官方插件机制，scope 随记忆拓扑）。
 > 逐条执行；需要我手动操作的（安装 Node.js、提供硅基流动 API Key、点击 MCP 信任）
 > 请明确提示我。安装完成后按文件末尾的自检清单逐项验证，并把结果告诉我。
 

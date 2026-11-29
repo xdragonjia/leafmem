@@ -92,6 +92,18 @@ export async function installHostHooks(
   options: { home?: string; scopeId?: string } = {},
 ): Promise<HookInstallResult> {
   const home = options.home ?? homedir();
+  // DSH 无 settings.json hook 机制——官方插件（dsh-leafmem 的 agent/pre-step＋turn/end）
+  // 是 hook 等价物。此处不写假 settings.json（DSH 不消费＝自证字段）；
+  // 插件挂载由 installAgent("dsh") 的 profile 步骤负责，本函数对 dsh 返回 inert 结果。
+  if (agent === "dsh") {
+    return {
+      agent,
+      scriptPath: hookScriptPath(home),
+      settingsPath: join(home, ".dsh", "profiles", "desktop", "cordis.patch.yml"),
+      events: ["agent/pre-step (plugin)", "session/event turn/end (plugin)"],
+      written: false,
+    };
+  }
   const scopeId = options.scopeId ?? (agent === "workbuddy" ? "workbuddy" : "kunlunxiaozhi");
   const scriptPath = hookScriptPath(home);
   const settingsPath = hostSettingsPath(agent, home);

@@ -1,0 +1,13 @@
+{
+  "name": "@local/dsh-leafmem",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "index.mjs",
+  "exports": { ".": "./index.mjs" },
+  "description": "LeafMem memory for DeepSeek Harness: pre-step recall injection + turn/end capture + memory_recall tool. Scope follows topology via ~/.dsh/leafmem.json. Official credentials seam.",
+  "dependencies": {
+    "@deepseek-ai/dsh-llm": "0.2.3-alpha.2",
+    "@deepseek-ai/dsh-tools": "0.2.3-alpha.2"
+  }
+}

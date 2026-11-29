@@ -23,6 +23,10 @@ npm run check  # TypeScript 类型检查
 npm test       # 运行测试
 ```
 
+### 2b. DeepSeek Harness 宿主（2026-11-29 起）
+
+DSH 通过官方插件机制接入（无 mcp.json）：`leafmem-agent install dsh` 写宿主配置 `~/.dsh/leafmem.json`，dsh-leafmem 插件（ops/dsh-plugin/）负责 recall 注入与 capture。scope 随记忆拓扑（共用→agent:workbuddy）。详见 [INSTALL-DSH.md](../INSTALL-DSH.md)。
+
 ## 3. 最小可用配置
 
 最简单的接入方式只需要创建两个对象：

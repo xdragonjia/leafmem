@@ -230,7 +230,7 @@ describe("Console API routes", () => {
     const data = (await res.json()) as Record<string, unknown>;
     assert.equal(data.storagePath, join(agentHome, "memory.sqlite"));
     const agents = data.agents as Array<Record<string, unknown>>;
-    assert.equal(agents.length, 2);
+    assert.equal(agents.length, 3); // 2026-11-29 三宿主（+dsh）
     const wb = agents.find((agent) => agent.agent === "workbuddy");
     assert.ok(wb);
     assert.equal((wb.sessions as Record<string, unknown>).rootExists, false);

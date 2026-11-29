@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29（DSH 第三宿主完整支持：产品架构视角）
+
+### Added
+- **第三宿主 dsh**：AGENT_IDS/AGENTS 注册（label DeepSeek Harness／sessionsRoot ~/.dsh／configPath ~/.dsh/leafmem.json 同构 mcpServers.leafmem.env／instructionsPath AGENTS.md）；topology/inspectMcp/writeJsonMcpConfig 零分支复用；KNOWN_HOST_SCOPES +dsh；CLI install/update dsh。
+- **dsh-leafmem 标准插件**（ops/dsh-plugin/）：pre-step recall 注入＋turn/end capture＋memory_recall 工具；scope 随拓扑读 ~/.dsh/leafmem.json（禁硬编码）；官方 ctx.credentials 凭据接缝。
+- **DSH 会话→每日日志回流**：ops/dsh-session-digest.py（多帧 zstd 魔数切帧，turn 聚合，幂等 state）→~/.dsh/memory-daily/；哨兵 05:30 加 --source dsh（防 DSH 工作落下）。
+- **帮助文档**：README 三宿主 mermaid＋INSTALL-DSH.md＋USAGE 2b 节；console 宿主接入页自动显示 DSH 卡（数据驱动）。
+
+### Changed
+- hooks.ts：dsh 无 settings.json hook 机制，installHostHooks(dsh) 返回 inert（插件即 hook 等价物，不写假配置）。
+- console scope 快捷正则 +dsh；宿主接入文案三宿主。
+- workbuddy-shared 插件退役（disabled）：LeafMem→dsh-leafmem，WeKnora/语义→dsh-leafbrain（职责去重防双注入）。
+
+### Verified
+- tsc 0 错；topology 三宿主共用判定；console 浏览器 3 卡 DSH 就绪；真实 DSH 会话 source.kind=leafmem 注入铁证＋模型正确回答；digest 24 turns 幂等 0；哨兵同款三源回流 16 块；recall 命中 DSH 工作。
+
+
+
 ### Added
 - **recall 原生协作取消（2026-11-27，DSH Phase 2 前置）**：`MemorySearchOptions`/`MemoryRecallOptions`/`MemoryTurnInput` 新增可选 `AbortSignal`；贯穿核心召回、runtime、远程嵌入与重排，取消后停止后续阶段。修复 `retrieval.embeddingProvider` 在公开配置中的类型与运行时透传缺口。DSH 隔离插件改用 runtime 聚合召回，20ms 超时实测底层 provider 收到 abort、AgentLoop fail-open 完成且账本最终 committed。`test/cancellation.test.ts` 3/3，全量 355/355；未发版。运行侧：2026-11-28 05:59 哨兵已重建 dist 并重启 `com.leafmem.agent`（PID 19543→19556）加载本改动，重启后 health/recall 冒烟通过。
 - **hook 近期语境提取 v2.1——语境质量治理（2026-11-27，E1 复验+聚合器兼容验收驱动）**：A2 双臂复验（同 24 篇/16 探针）实测：桥语境使隐式召回 9/10→10/10（追平 VCP），但**无关语境拖到 6/10**——而真实 transcript 尾读常全是 assistant 过程性碎语（0 条用户话题）＝常态污染。v2.1 三修：①user 实质发言优先且必保（≤3 条话题锚，assistant 仅补位；首版 slice(-4) 会把 user 锚全截掉，已修）②assistant 须 ≥40 字且非过程性叙述开头 ③当前 prompt 防复读+去重。验收：部署版函数隔离执行正例 2/负例 2 全过；生产聚合器端到端四路到齐 2.34s；50.7MB 最大 transcript 1.70s（9s 子预算内）；injection_audit UPS 门禁 PASS；双写一致 e9daf0eef3b4。
