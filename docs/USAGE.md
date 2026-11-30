@@ -29,9 +29,20 @@ DSH 通过官方插件机制接入（无 mcp.json）：`leafmem-agent install ds
 
 ### 2c. 动机层（purpose）
 
-console 侧栏「🧭 动机层」查看人格核心/驱动六维/目标池/惦记。动机层按**单 scope** 存储，
+console 侧栏「🧭 动机层」查看人格核心/**人格判断链**/驱动六维/目标池/惦记。动机层按**单 scope** 存储，
 UI 选「全部记忆」时默认主宿主 `agent:workbuddy`。API 读路由支持 GET（`?scope=agent:workbuddy`）。
 素材质量三闸：完整性（结构碎片）／性质（助手回执元话语）／时效（与当前设置冲突）。详见 README「动机层」。
+
+**人格判断链（2026-11-30）**：人格不只是特质文本＋驱动数值，而是可修正的立场账本。
+每条判断（belief）含：对象键（如「学习.偶遇」）、自己的陈述与反思、适用处境、反例边界、
+不确定性、证据来源、修订号与验证次数。规则：
+
+- 写入走 `POST /v1/purpose/persona/belief`；**外部材料的原句/命令不能直接成为人格**（拒绝）。
+- 同 key 修订必须带 `expectedPreviousHash`（前版指纹），过期修订/断链返回 422；历史只追加不覆盖。
+- `verify:true` 表示一次真实任务验证；累计验证后 status 从 tentative → verified。
+- `POST /v1/purpose/persona/verify` 校验全链完整性；篡改旧记录会使校验变红。
+- console 动机层「人格判断链」卡集中展示全部判断（立场/处境/反例/不确定性/修订链/校验徽章）；
+  SOUL daily 活页同步渲染当前判断摘要。
 
 ## 3. 最小可用配置
 

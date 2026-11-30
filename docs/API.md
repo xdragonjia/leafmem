@@ -308,6 +308,30 @@ The local HTTP server is project-key authenticated.
 
 List filters include `kinds`, `tags`, and `metadata.<key>`.
 
+## HTTP Purpose Routes（动机层）
+
+Single-scope state (persona / drives / thoughts / goals). Reads accept GET (`?scope=`) or POST body.
+
+| Route | Method | Description |
+|-------|--------|-------------|
+| `/v1/purpose/persona` | `GET`/`POST` | core / bias / drives / **beliefs** / chainHead |
+| `/v1/purpose/persona/core` | `POST` | Set stable persona core text |
+| `/v1/purpose/persona/growth` | `POST` | Append persona growth (trait + evidence) |
+| `/v1/purpose/persona/belief` | `POST` | Add/revise a persona belief（见下） |
+| `/v1/purpose/persona/verify` | `POST` | Verify belief revision-chain integrity → `{ok,total,errors}` |
+| `/v1/purpose/thoughts` | `GET`/`POST` | List pending thoughts |
+| `/v1/purpose/thought` | `POST` | Add thought（fragment → 422） |
+| `/v1/purpose/goals` | `GET`/`POST` | List goal pool |
+| `/v1/purpose/select` | `POST` | Score & select goal from materials |
+| `/v1/purpose/outcome` | `POST` | Settle goal outcome (adopted/ignored/rejected/done) |
+
+**Persona belief**（2026-11-30）: body = `key, statement, reflection, appliesWhen, counterexample,
+uncertainty, sourceId, evidence[], expectedPreviousHash?, verify?`.
+Rules: reflection must be self-authored (external material commands rejected);
+same-key revision requires the previous version's hash (stale → 422);
+history is append-only; `verify:true` counts one real-task verification;
+tampering any historical record makes `/persona/verify` fail.
+
 ## Configuration
 
 ```ts

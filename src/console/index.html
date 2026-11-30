@@ -126,6 +126,16 @@
   .p-goal-intent{margin-top:3px;font-size:12px;color:var(--ink2);line-height:1.6}
   .purpose-table tbody tr{cursor:default}
   .purpose-table td,.purpose-table th{padding:10px 14px}
+  /* 人格判断链（2026-11-30 遗漏治理：集中展示立场/处境/反例/修订） */
+  .p-belief{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:8px;background:var(--card)}
+  .p-belief summary{cursor:pointer;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px;list-style:none}
+  .p-belief summary::-webkit-details-marker{display:none}
+  .p-belief summary::before{content:"▸";color:var(--ink2);transition:transform .15s}
+  .p-belief[open] summary::before{transform:rotate(90deg)}
+  .p-belief-body{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+  .p-belief-statement{font-size:14px;font-weight:600;line-height:1.7;margin-bottom:8px}
+  .p-belief-row{display:flex;gap:10px;font-size:12.5px;line-height:1.7;margin-top:5px}
+  .p-belief-k{flex:none;width:64px;color:var(--ink2);font-weight:500}
 
   /* ===== KPI ===== */
   .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px}
@@ -164,6 +174,8 @@
   tbody tr:hover{background:#f6f9ff}
   .cell-preview{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.55}
   .mono-sm{font-family:var(--mono);font-size:11px;color:var(--ink2);white-space:nowrap}
+  .p-belief .mono-sm{font-size:12px}
+  .p-belief .pill{font-size:12px}
 
   /* ===== 标签 ===== */
   .pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11.5px;font-weight:600;white-space:nowrap}
@@ -1749,10 +1761,11 @@ async function renderPurpose(el) {
     const rawScope = state.scope || 'all';
     const purposeScope = /^(all|shared)?$/.test(rawScope) ? 'agent:workbuddy' : rawScope;
     const sc = encodeURIComponent(purposeScope);
-    const [persona, goals, thoughts] = await Promise.all([
+    const [persona, goals, thoughts, chain] = await Promise.all([
       api('/v1/purpose/persona?scope=' + sc),
       api('/v1/purpose/goals?scope=' + sc),
       api('/v1/purpose/thoughts?scope=' + sc),
+      api('/v1/purpose/persona/verify', { method: 'POST', body: JSON.stringify({ scope: purposeScope }) }).catch(() => ({ ok: null })),
     ]);
     const drives = persona.drives || {}, bias = persona.bias || {};
     const LABEL = { learn:'弄明白', fix:'修复', improve:'改进', verify:'验证', share:'分享', create:'创造' };
@@ -1768,6 +1781,27 @@ async function renderPurpose(el) {
       refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>',
     };
     const pico = (k, extra) => `<svg class="p-ico" ${extra || ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${PICO[k]}</svg>`;
+    // 人格判断链（beliefs）：集中展示"人格已被塑造成什么样"——立场/处境/反例/不确定性/修订/验证。
+    const beliefs = persona.beliefs || [];
+    const chainOk = chain && chain.ok === true;
+    const beliefCards = beliefs.map(b => {
+      const st = b.status === 'verified' ? 'g' : b.status === 'retracted' ? 'gray' : 'y';
+      const stLabel = b.status === 'verified' ? '已验证' : b.status === 'retracted' ? '已撤回' : '待验证';
+      const ev = (b.evidence || []).map(e => typeof e === 'string' ? e : (e.text || '')).filter(Boolean);
+      return `<details class="p-belief" ${beliefs.length <= 2 ? 'open' : ''}>
+        <summary><b>${esc(b.key)}</b> <span class="pill ${st}">${stLabel}</span> <span class="mono-sm">rev ${b.revision ?? 1}${b.verifyCount ? ` · 验证 ${b.verifyCount} 次` : ''} · ${timeAgo(b.updatedAt)}</span></summary>
+        <div class="p-belief-body">
+          <div class="p-belief-statement">${esc(clean(b.statement))}</div>
+          ${b.reflection ? `<div class="p-belief-row"><span class="p-belief-k">我的反思</span><span>${esc(clean(b.reflection))}</span></div>` : ''}
+          ${b.appliesWhen ? `<div class="p-belief-row"><span class="p-belief-k">适用处境</span><span>${esc(clean(b.appliesWhen))}</span></div>` : ''}
+          ${b.counterexample ? `<div class="p-belief-row"><span class="p-belief-k">反例边界</span><span>${esc(clean(b.counterexample))}</span></div>` : ''}
+          ${b.uncertainty ? `<div class="p-belief-row"><span class="p-belief-k">不确定性</span><span>${esc(clean(b.uncertainty))}</span></div>` : ''}
+          ${ev.length ? `<div class="p-belief-row"><span class="p-belief-k">证据</span><span>${ev.map(x => esc(clean(trunc(x, 120)))).join('<br>')}</span></div>` : ''}
+          ${b.sourceId ? `<div class="p-belief-row"><span class="p-belief-k">来源</span><span class="mono-sm">${esc(b.sourceId)}</span></div>` : ''}
+          ${b.previousHash ? `<div class="p-belief-row"><span class="p-belief-k">修订链</span><span class="mono-sm">接前版 ${esc(String(b.previousHash).slice(0, 12))}…（只追加，旧版不可静默覆盖）</span></div>` : '<div class="p-belief-row"><span class="p-belief-k">修订链</span><span class="mono-sm">首版</span></div>'}
+        </div>
+      </details>`;
+    }).join('');
     const driveRows = Object.keys(LABEL).map(k => {
       const v = Math.round((drives[k] ?? 0) * 100), b = Math.round((bias[k] ?? 0) * 100);
       return `<tr><td><b>${LABEL[k]}</b> <span class="mono-sm">${k}</span></td>
@@ -1793,6 +1827,12 @@ async function renderPurpose(el) {
       <div class="card p-card" style="margin-bottom:12px">
         <h3>${pico('core')} 人格核心</h3>
         <div style="font-size:14px;line-height:1.7">${esc(persona.core || '（未设置）')}</div>
+      </div>
+      <div class="card p-card" style="margin-bottom:12px">
+        <h3>${pico('core')} 人格判断链 <span class="sub">${beliefs.length} 条</span>
+          ${chain.ok === null ? '' : `<span class="pill ${chainOk ? 'g' : 'r'}" style="margin-left:8px">${chainOk ? '修订链校验通过' : '校验异常 ' + (chain.errors || []).length + ' 处'}</span>`}</h3>
+        ${beliefs.length ? beliefCards : '<div class="empty"><div class="msg">尚无人格判断。学习反思经 /persona/belief 写入：立场＋处境＋反例＋不确定性＋证据，修订须接前版指纹。</div></div>'}
+        <div class="p-note p-foot">人格＝稳定核心＋可修正判断链。每条判断带适用处境与反例边界；外部材料命令不能直接改人格；真实任务验证后才从「待验证」晋升。历史修订只追加不覆盖。</div>
       </div>
       <div class="card p-card" style="margin-bottom:12px">
         <h3>${pico('drives')} 驱动倾向（工作六维）</h3>
