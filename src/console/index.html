@@ -116,6 +116,17 @@
   .card .head{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
   .card .head h3{margin:0}
 
+  /* ===== 动机层（2026-11-30 Q3：图标与侧边栏同族线性 SVG；卡片留白修复） ===== */
+  .p-card{padding:16px 20px}
+  .p-card h3{margin:0 0 12px}
+  .p-ico{width:16px;height:16px;flex-shrink:0;color:var(--brand2)}
+  .p-note{font-size:12px;color:var(--ink2);line-height:1.7}
+  .p-foot{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+  .p-goal-obj{font-weight:600;font-size:13.5px;line-height:1.55}
+  .p-goal-intent{margin-top:3px;font-size:12px;color:var(--ink2);line-height:1.6}
+  .purpose-table tbody tr{cursor:default}
+  .purpose-table td,.purpose-table th{padding:10px 14px}
+
   /* ===== KPI ===== */
   .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px}
   .kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;box-shadow:var(--shadow);transition:transform .18s,box-shadow .18s}
@@ -293,7 +304,8 @@
       任务上下文
     </button>
     <button data-page="purpose" onclick="goPage('purpose')">
-      <span class="ico">🧭</span><span>动机层</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+      动机层
     </button>
     <div class="grp">治理</div>
     <button data-page="insights" onclick="goPage('insights')">
@@ -352,7 +364,7 @@ const _q = new URLSearchParams(window.location.search);
 const state = {
   // 2026-08-10: local console auto-connects via server-injected key, no manual input.
   apiKey: window.__LEAFMEM_API_KEY__ || _q.get('apiKey') || localStorage.getItem('leafmem_api_key') || '',
-  page: ['dashboard','explorer','recall','insights','events','graph','agents','docs','tasks'].includes(_q.get('page')) ? _q.get('page') : 'dashboard',
+  page: ['dashboard','explorer','recall','insights','events','graph','agents','docs','tasks','purpose'].includes(_q.get('page')) ? _q.get('page') : 'dashboard',
   connected: false,
   // 2026-08-12: normalize legacy bare host shorthands ("workbuddy") stored by
   // pre-08-10 consoles to agent:workbuddy — bare values silently fell through
@@ -1745,41 +1757,58 @@ async function renderPurpose(el) {
     const drives = persona.drives || {}, bias = persona.bias || {};
     const LABEL = { learn:'弄明白', fix:'修复', improve:'改进', verify:'验证', share:'分享', create:'创造' };
     const gs = goals.goals || [], ts = thoughts.thoughts || [];
+    // Q3 UI：去 markdown 噪音（** 原样渲染是视觉噪音）；object 与 intent 前缀相同时不重复展示
+    const clean = s => String(s || '').replace(/\*\*/g, '').replace(/`/g, '');
+    // 线性 SVG 图标（与侧边栏同族：24 viewBox / stroke 2 / currentColor）
+    const PICO = {
+      core: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3"/><path d="M12 19v3"/><path d="m4.9 4.9 2.2 2.2"/><path d="m16.9 16.9 2.2 2.2"/><path d="M2 12h3"/><path d="M19 12h3"/><path d="m4.9 19.1 2.2-2.2"/><path d="m16.9 7.1 2.2-2.2"/>',
+      drives: '<path d="M3 3v18h18"/><path d="M7 15v3"/><path d="M12 10v8"/><path d="M17 6v12"/>',
+      goals: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+      thoughts: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+      refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>',
+    };
+    const pico = (k, extra) => `<svg class="p-ico" ${extra || ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${PICO[k]}</svg>`;
     const driveRows = Object.keys(LABEL).map(k => {
       const v = Math.round((drives[k] ?? 0) * 100), b = Math.round((bias[k] ?? 0) * 100);
       return `<tr><td><b>${LABEL[k]}</b> <span class="mono-sm">${k}</span></td>
-        <td style="width:46%"><div style="background:#eef2f7;border-radius:6px;height:14px;overflow:hidden">
+        <td style="width:46%"><div style="background:#eef2f7;border-radius:6px;height:10px;overflow:hidden">
           <div style="width:${v}%;height:100%;background:linear-gradient(90deg,#6366f1,#8b5cf6)"></div></div></td>
         <td class="mono-sm">${v}%</td><td class="mono-sm">人格地板 +${b}%</td></tr>`;
     }).join('');
-    const goalRows = gs.map(g => `<tr>
+    const goalRows = gs.map(g => {
+      const obj = clean(g.object), intent = clean(g.intent);
+      const showIntent = intent && !intent.startsWith(obj.slice(0, 24));
+      return `<tr>
       <td class="mono-sm">${esc(g.id)}</td>
-      <td>${esc(trunc(g.object || '', 60))}<div class="mono-sm" style="color:#64748b">${esc(trunc(g.intent || '', 90))}</div></td>
-      <td><span class="pill p">${esc(g.domain)}</span></td>
-      <td><span class="pill ${g.status === 'done' ? 'g' : g.status === 'active' ? 'b' : 'y'}">${esc(g.status)}</span></td>
+      <td><div class="p-goal-obj">${esc(trunc(obj, 64))}</div>${showIntent ? `<div class="p-goal-intent">${esc(trunc(intent, 96))}</div>` : ''}</td>
+      <td><span class="pill p">${esc(LABEL[g.domain] || g.domain)}</span></td>
+      <td><span class="pill ${g.status === 'done' ? 'g' : g.status === 'active' || g.status === 'confirmed' ? 'b' : g.status === 'rejected' || g.status === 'expired' ? 'gray' : 'y'}">${esc(g.status)}</span></td>
       <td class="mono-sm">${Math.round((g.confidence ?? 0) * 100)}%</td>
-      <td class="mono-sm">${esc(g.owner)}</td></tr>`).join('');
-    const thoughtRows = ts.map(x => `<tr><td class="mono-sm">${esc(x.id || '')}</td><td>${esc(x.text || '')}</td><td class="mono-sm">${timeAgo(x.at || x.createdAt)}</td></tr>`).join('');
+      <td class="mono-sm">${esc(g.owner)}</td>
+      <td class="mono-sm">${timeAgo(g.lastSeenAt || g.createdAt)}</td></tr>`;
+    }).join('');
+    const thoughtRows = ts.map(x => `<tr><td class="mono-sm">${esc(x.id || '')}</td><td>${esc(clean(x.text))}</td><td class="mono-sm">${timeAgo(x.at || x.createdAt)}</td></tr>`).join('');
     el.innerHTML = `<div class="inner">
-      <div class="toolbar"><span class="mono-sm">动机层＝主动性方向盘：人格特质 → bias 地板 → drives 倾向 → 目标假设 → 晨间建议。与记忆是两套数据（工作态 vs 知识）。</span><div class="spacer"></div><span class="mono-sm">范围 <b>${esc(purposeScope)}</b>${/^(all|shared)?$/.test(rawScope) ? "（动机层按单范围存，全部记忆时默认主宿主）" : ""}</span></div>
-      <div class="card plain" style="margin-bottom:12px">
-        <h3 style="margin:0 0 8px">🧠 人格核心</h3>
+      <div class="toolbar"><span class="mono-sm">动机层＝主动性方向盘：人格特质 → bias 地板 → drives 倾向 → 目标假设 → 晨间建议。与记忆是两套数据（工作态 vs 知识）。</span><div class="spacer"></div><span class="mono-sm">范围 <b>${esc(purposeScope)}</b>${/^(all|shared)?$/.test(rawScope) ? "（动机层按单范围存，全部记忆时默认主宿主）" : ""}</span><button class="btn sm" onclick="renderPage()" title="重新拉取人格/目标/惦记">${pico('refresh', 'style="width:13px;height:13px"')} 刷新</button></div>
+      <div class="card p-card" style="margin-bottom:12px">
+        <h3>${pico('core')} 人格核心</h3>
         <div style="font-size:14px;line-height:1.7">${esc(persona.core || '（未设置）')}</div>
       </div>
-      <div class="card plain" style="margin-bottom:12px">
-        <h3 style="margin:0 0 8px">📊 驱动倾向（工作六维）</h3>
-        <table><thead><tr><th>维度</th><th>当前倾向</th><th style="width:70px">值</th><th style="width:130px">人格贡献</th></tr></thead>
+      <div class="card p-card" style="margin-bottom:12px">
+        <h3>${pico('drives')} 驱动倾向（工作六维）</h3>
+        <table class="purpose-table"><thead><tr><th style="width:130px">维度</th><th>当前倾向</th><th style="width:70px">值</th><th style="width:130px">人格贡献</th></tr></thead>
         <tbody>${driveRows}</tbody></table>
-        <div class="mono-sm" style="margin-top:6px;color:#64748b">drives 更新 ${persona.drivesAt ? timeAgo(persona.drivesAt) : '—'}｜bias 由人格核心文本解析并映射到工作六维</div>
+        <div class="p-note p-foot">drives 更新 ${persona.drivesAt ? timeAgo(persona.drivesAt) : '—'}｜bias 由人格核心文本解析并映射到工作六维</div>
       </div>
-      <div class="card plain" style="margin-bottom:12px">
-        <h3 style="margin:0 0 8px">🎯 目标池 <span class="mono-sm" style="font-weight:400">${gs.length} 条</span></h3>
-        ${gs.length ? `<table><thead><tr><th style="width:110px">ID</th><th>目标 / 意图</th><th style="width:80px">域</th><th style="width:90px">状态</th><th style="width:70px">置信</th><th style="width:80px">归属</th></tr></thead><tbody>${goalRows}</tbody></table>`
+      <div class="card p-card" style="margin-bottom:12px">
+        <h3>${pico('goals')} 目标池 <span class="sub">${gs.length} 条</span></h3>
+        ${gs.length ? `<table class="purpose-table"><thead><tr><th style="width:96px">ID</th><th>目标 / 意图</th><th style="width:76px">域</th><th style="width:92px">状态</th><th style="width:60px">置信</th><th style="width:76px">归属</th><th style="width:88px">更新</th></tr></thead><tbody>${goalRows}</tbody></table>`
           : '<div class="empty"><div class="msg">目标池为空（素材不足或全部已结算）</div></div>'}
+        <div class="p-note p-foot">来源＝晨间主动回合（每日 09:50）从 惦记 / BACKLOG P0-P1 / GOALS 生成假设；同一目标按台账锚点（B#/G#）去重，域漂移与台账日更不建新卡；7 天无刷新自动过期，done/rejected 留审计。</div>
       </div>
-      <div class="card plain">
-        <h3 style="margin:0 0 8px">💭 惦记 <span class="mono-sm" style="font-weight:400">${ts.length} 条</span></h3>
-        ${ts.length ? `<table><thead><tr><th style="width:110px">ID</th><th>内容</th><th style="width:100px">时间</th></tr></thead><tbody>${thoughtRows}</tbody></table>`
+      <div class="card p-card">
+        <h3>${pico('thoughts')} 惦记 <span class="sub">${ts.length} 条</span></h3>
+        ${ts.length ? `<table class="purpose-table"><thead><tr><th style="width:110px">ID</th><th>内容</th><th style="width:100px">时间</th></tr></thead><tbody>${thoughtRows}</tbody></table>`
           : '<div class="empty"><div class="msg">暂无惦记（完整性/性质/时效三闸过滤后为空属正常）</div></div>'}
       </div>
     </div>`;

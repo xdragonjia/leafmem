@@ -12,8 +12,8 @@
  * owner 区分：self（小虾）/owner（小龙）/automation（自动化任务）。
  */
 import {
-  normalizeDrives, deriveDrives, analyzePersona, needAffinity,
-  textSimilarity, createPurposeState, normalizePurposeState,
+  normalizeDrives, deriveDrives, analyzePersona, needAffinity, textSimilarity,
+  createPurposeState, normalizePurposeState,
   applyPurposeOutcome, planNextFire, evaluatePurposeTick,
   ensurePurposeSchedule, prunePurposeState, DEFAULT_PURPOSE_CONFIG,
 } from "../purpose/engine.js";
@@ -177,12 +177,36 @@ export function workNeedAffinity(text: string): Record<WorkNeed, number> {
   return out;
 }
 
-/** 目标假设 id（内容指纹，同 surfcore hashId 思路）。 */
-function goalId(owner: string, domain: string, object: string, intent: string): string {
-  const s = `${owner}|${domain}|${object}|${intent}`;
+/** FNV-1a 32bit 指纹（同 surfcore hashId 思路）。 */
+function fnv(s: string): string {
   let h = 2166136261;
   for (const ch of s) { h ^= ch.codePointAt(0)!; h = Math.imul(h, 16777619); }
-  return `g-${(h >>> 0).toString(36)}`;
+  return (h >>> 0).toString(36);
+}
+
+/** 目标假设 id（内容指纹；thought id 亦用）。 */
+function goalId(owner: string, domain: string, object: string, intent: string): string {
+  return `g-${fnv(`${owner}|${domain}|${object}|${intent}`)}`;
+}
+
+/**
+ * 🔴 2026-11-30 Q3 目标身份去漂移：同一目标不得因域漂移/素材文本日更而重复建卡。
+ * 根因（实证 13 条 goal 含 2 组重复）：① 域由「词表亲和×drives」决定，全零亲和兜底
+ * share，同素材跨次跑可落不同域（B98 learn+verify、G2 create+fix），而 id 含域；
+ * ② 晨间素材把 BACKLOG「最近动作」列（每日变化）拼进文本 → intent 变 → id 变。
+ * 稳定身份＝台账锚点（**B60**／G2）；无锚点素材用清洗后文本指纹（去 markdown 噪音）。
+ * 域只作分类标签、不参与身份（saveGoal 合并时保留既有域，防卡片编号跨日漂移）。
+ */
+export function goalIdentityKey(owner: string, text: string): string {
+  const anchor = /\*\*(B\d+)\*\*/.exec(text) ?? /(?:^|[^A-Za-z0-9])(G\d+)(?=[：:*\s]|$)/.exec(text);
+  let base = anchor ? anchor[1]! : String(text ?? "").replace(/[*`#>]/g, "").replace(/\s+/g, " ").trim();
+  // Q3b：thought 流素材带动态主题前缀（「学习 AI记忆与人格：」随会话变化）——
+  // 身份取核心问句（前缀后≥12字），同问句跨主题不建新卡；短正文不剥（防误吞）。
+  if (!anchor) {
+    const m = /^[\u4e00-\u9fffA-Za-z0-9 /]{2,24}[：:]\s*(.{12,})$/.exec(base);
+    if (m) base = m[1]!;
+  }
+  return `k-${fnv(`${owner}|${base.toLowerCase()}`)}`;
 }
 
 export class PurposeManager {
@@ -349,18 +373,23 @@ export class PurposeManager {
       const value = clamp01(0.3 + 0.35 * (drives[best] ?? 0) + 0.2 * selfRelevance, 0.4);
       const risk = best === "fix" || best === "create" ? 0.3 : 0.1;
       const object = m.text.slice(0, 32);
-      out.push({
+      const g: WorkGoal & { goalKey?: string } = {
         id: goalId(owner, best, object, m.text.slice(0, 60)),
         owner, domain: best, object, intent: m.text.slice(0, 120),
         confidence, value, urgency: owner === "owner" ? 0.5 : 0.2, risk,
         status: "hypothesis",
         evidence: [{ id: m.id, text: m.text.slice(0, 120), source: m.source, at: m.at ?? now }],
         attempts: 0, createdAt: now, lastSeenAt: now, expiresAt: now + 7 * 86_400_000,
-      });
+      };
+      g.goalKey = goalIdentityKey(owner, m.text);
+      out.push(g);
     }
-    // 同 id 去重（同素材同域）
+    // 同身份去重（Q3：按稳定 key 而非含域 id——同素材跨域不再建两条）
     const seen = new Set<string>();
-    return out.filter((g) => (seen.has(g.id) ? false : (seen.add(g.id), true))).slice(0, 12);
+    return out.filter((g) => {
+      const k = (g as { goalKey?: string }).goalKey ?? g.id;
+      return seen.has(k) ? false : (seen.add(k), true);
+    }).slice(0, 12);
   }
 
   /** 评选：置信度/价值/风险加权＋战略对齐加分＋需求轮换防单曲循环。 */
@@ -373,6 +402,8 @@ export class PurposeManager {
       w *= 0.65 + 0.55 * (drives[g.domain] ?? 0);
       if (g.alignsTo) w *= 1.2; // 战略层对齐加分
       if (recentNeeds.includes(g.domain)) w *= 0.72; // 轮换
+      // 主动学习的新鲜认识优先于台账复述；仅候选/元数据/骨架不给此加成。
+      if (g.evidence?.some((e) => e.source === "learning")) w *= 1.35;
       // 🔴 高风险硬闸（S6 验收补，2026-11-29）：risk≥0.5 的 fix/create  goal 强制降为
       // 建议态（domain 改 share/verify），不能擅自执行——surfcore「高风险只能问」同构。
       // 原注释承诺但无代码＝缺口；morning_purpose 建议态是下游兜底，此处是源头硬闸。
@@ -399,11 +430,38 @@ export class PurposeManager {
 
   async saveGoal(goal: WorkGoal): Promise<void> {
     const records = await this.memory.list({ scopes: [this.scope], limit: 5000 });
-    const existing = records.find((r) => r.kind === "goal" && r.metadata?.goalId === goal.id);
-    const meta = { goalId: goal.id, goalOwner: goal.owner, goalDomain: goal.domain, goalStatus: goal.status, confidence: goal.confidence, value: goal.value, urgency: goal.urgency, risk: goal.risk, attempts: goal.attempts, alignsTo: goal.alignsTo ?? "", expiresAt: goal.expiresAt };
+    const goalRecords = records.filter((r) => r.kind === "goal");
+    const key = (goal as { goalKey?: string }).goalKey ?? goalIdentityKey(goal.owner, goal.intent);
+    // 🔴 Q3 三级去重：稳定身份 key → 精确 id → 同 owner 内容相似（存量无 key 记录兜底）。
+    //    原实现只按含域 id 精确匹配，域漂移/文本日更即建新卡（实证重复根因）。
+    let existing = goalRecords.find((r) => r.metadata?.goalKey === key)
+      ?? goalRecords.find((r) => r.metadata?.goalId === goal.id);
+    if (!existing) {
+      existing = goalRecords.find((r) => (r.metadata?.goalOwner ?? "self") === goal.owner
+        && textSimilarity(String(r.content ?? ""), goal.intent) >= 0.7);
+    }
     if (existing) {
-      await this.memory.update(existing.id, { metadata: { ...(existing.metadata ?? {}), ...meta }, content: goal.intent });
+      const em = existing.metadata ?? {};
+      // 合并保留既有身份与学习态：id/域/状态/尝试数不随新素材漂移，置信取高，TTL 刷新。
+      const meta = {
+        ...em, goalKey: key,
+        goalId: (em.goalId as string) ?? goal.id,
+        goalOwner: goal.owner,
+        goalDomain: (em.goalDomain as WorkNeed) ?? goal.domain,
+        goalStatus: (em.goalStatus as GoalStatus) ?? goal.status,
+        // 学习态优先：既有置信非默认值时保留（回执学习成果不被新素材重算覆盖），
+        // 缺失/默认 0.3 时才取新计算值。
+        confidence: Number(em.confidence) > 0 && Number(em.confidence) !== 0.3 ? Number(em.confidence) : goal.confidence,
+        value: Math.max(Number(em.value) || 0, goal.value),
+        evidence: goal.evidence ?? (em.evidence as WorkGoal["evidence"]) ?? [],
+        urgency: goal.urgency, risk: goal.risk,
+        attempts: Number(em.attempts) || goal.attempts,
+        alignsTo: (em.alignsTo as string) || goal.alignsTo || "",
+        expiresAt: Math.max(Number(em.expiresAt) || 0, goal.expiresAt),
+      };
+      await this.memory.update(existing.id, { metadata: meta, content: goal.intent });
     } else {
+      const meta = { goalId: goal.id, goalKey: key, goalOwner: goal.owner, goalDomain: goal.domain, goalStatus: goal.status, confidence: goal.confidence, value: goal.value, urgency: goal.urgency, risk: goal.risk, attempts: goal.attempts, alignsTo: goal.alignsTo ?? "", expiresAt: goal.expiresAt, evidence: goal.evidence ?? [] };
       await this.memory.remember({
         scope: this.scope, kind: "goal", content: goal.intent,
         summary: `目标假设｜${WORK_NEED_LABELS[goal.domain]}｜${goal.object.slice(0, 30)}`,
@@ -421,17 +479,20 @@ export class PurposeManager {
       const m = r.metadata ?? {};
       const expiresAt = Number(m.expiresAt) || 0;
       const status = (m.goalStatus as GoalStatus) ?? "hypothesis";
-      if (expiresAt && expiresAt <= now && status === "hypothesis") continue;
+      // Q3：过期过滤覆盖全状态（原只滤 hypothesis，confirmed/active 过期后永驻池面）；
+      //    done/rejected 保留供回执审计。活跃目标每次晨间 select 会刷新 TTL。
+      if (expiresAt && expiresAt <= now && status !== "done" && status !== "rejected") continue;
       out.push({
         id: (m.goalId as string) ?? r.id, owner: (m.goalOwner as GoalOwner) ?? "self",
         domain: (m.goalDomain as WorkNeed) ?? "share", object: r.content.slice(0, 32), intent: r.content,
         confidence: Number(m.confidence) || 0.3, value: Number(m.value) || 0.4,
         urgency: Number(m.urgency) || 0.2, risk: Number(m.risk) || 0.1,
-        status, evidence: [], alignsTo: (m.alignsTo as string) || undefined,
+        status, evidence: (m.evidence as WorkGoal["evidence"]) ?? [], alignsTo: (m.alignsTo as string) || undefined,
         attempts: Number(m.attempts) || 0, createdAt: Date.parse(r.createdAt), lastSeenAt: Date.parse(r.updatedAt), expiresAt,
       });
     }
-    return out;
+    // Q3：池面按最近更新排序（新鲜度可见，配合 UI 更新列）
+    return out.sort((a, b) => b.lastSeenAt - a.lastSeenAt);
   }
 
   // ── 驱动演化（deriveDrives 工作域包装） ─────────────────────────────────

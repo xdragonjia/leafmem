@@ -5,6 +5,19 @@ All notable changes to LeafMem are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-11-30（Q3 轮：动机层 UI 配套＋目标池去重/过期机制）
+
+### Fixed
+- 🔴 **目标池重复建卡**（小龙截图实证 13 条含 2 组重复）：根因三层——① 域由「词表亲和×drives」决定，双词亲和平局随 drives 翻转（B98 learn+verify、G2 create+fix 同存），而 id 指纹含域；② 晨间素材把 BACKLOG「最近动作」列（日更）拼进文本 → intent 漂移 → id 漂移；③ `saveGoal` 只按含域 id 精确去重。修法：`goalIdentityKey` 稳定身份（台账 B#/G# 锚点；无锚点用清洗文本；thought 流动态主题前缀剥离取核心问句），`saveGoal` 三级去重（goalKey→id→同 owner 内容相似≥0.7）且合并保留既有 id/域/学习态、TTL 刷新；`morning_purpose` 素材改取待办标题列。存量 2 组归并（备份 goals-before-merge-14.json）。
+- 🔴 **过期目标永驻池面**：`listGoals` 原只滤 hypothesis 过期，confirmed/active 过期后不隐藏。改全状态过期过滤（done/rejected 留审计）；池面按最近更新排序。
+- 🔴 **动机层 UI 不配套**（小龙截图）：侧边栏 🧭 emoji 与四卡头 emoji 换同族线性 SVG（compass/齿轮/柱图/靶心/气泡）；`card plain` 零内边距致标题贴边 → `.p-card` 16px 20px；目标文字去 `**` 噪音、object/intent 前缀相同不重复展示；域/状态改中文标签。
+
+### Added
+- 目标池「更新」列＋工具栏刷新按钮＋池机制说明行（来源/去重/7 天 TTL）；`?page=purpose` 深链白名单。
+
+### Verified
+380/380 测试（含 Q3 负例：跨域同身份不建卡/文本日更合并/TTL 刷新/过期全状态过滤/主题前缀剥离）；真实素材 `/v1/purpose/select` 端到端池稳定（无新卡无重复）；ego-browser 真实浏览器截图验收（图标配套/留白/无星号/12→14 条无重复/更新列/说明行）。
+
 ## [0.5.0] - 2026-11-30（Q 轮跨会话遗漏治理：动机层融入＋素材三闸＋bias 空转）
 
 ### Fixed

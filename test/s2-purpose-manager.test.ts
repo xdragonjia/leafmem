@@ -179,6 +179,96 @@ test("thoughtIntegrityCheck: identifier/filename/single-capital truncated heads 
   assert.equal(thoughtIntegrityCheck("Graphiti API 需要重建，下一步裁定。").ok, true);
 });
 
+test("selectGoal: learning insight outranks backlog restatement; evidence persists", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const drives = { learn: 0.3, fix: 0.3, improve: 0.3, verify: 0.3, share: 0.3, create: 0.3 };
+  const base = { owner: "self" as const, object: "x", confidence: 0.5, value: 0.5, urgency: 0.2, risk: 0.1, status: "hypothesis" as const, attempts: 0, createdAt: 0, lastSeenAt: 0, expiresAt: Date.now() + 86400000 };
+  const learning = { ...base, id: "g-learn", domain: "verify" as const, intent: "学习：用真实任务验证领域知识再晋升", evidence: [{ text: "真实学习证据", source: "learning", at: 0 }] };
+  const backlog = { ...base, id: "g-backlog", domain: "verify" as const, intent: "待办：复述既有任务", evidence: [{ text: "台账", source: "backlog", at: 0 }] };
+  const selected = pm.selectGoal([backlog, learning], [], drives);
+  assert.equal(selected?.id, "g-learn");
+  await pm.saveGoal(learning);
+  const stored = (await pm.listGoals()).find((g) => g.id === "g-learn");
+  assert.equal(stored?.evidence[0]?.source, "learning");
+});
+
+// Q3（2026-11-30）：目标身份去漂移——同素材跨域/文本日更不得重复建卡，过期全状态过滤。
+import { goalIdentityKey } from "../src/core/index.js";
+
+test("goalIdentityKey: stable across domain drift and daily-action text churn (Q3)", () => {
+  // 台账锚点：最近动作列日更不影响身份
+  const a = goalIdentityKey("owner", "待办 **B98**：Personal Agent 后续安排 R1-R4 已落地。｜ 11-26 四项全落地");
+  const b = goalIdentityKey("owner", "待办 **B98**：Personal Agent 后续安排 R1-R4 已落地。｜ 11-30 触发式验收首跑");
+  assert.equal(a, b);
+  // G# 锚点（全角冒号前）
+  const c = goalIdentityKey("self", "目标 G2：**写作独立完成度**：初稿→定稿修改幅度持续收窄");
+  const d = goalIdentityKey("self", "目标 G2：**写作独立完成度**：初稿→定稿修改幅度持续收窄（ACI 累积中）");
+  assert.equal(c, d);
+  // 不同台账项身份不同
+  assert.notEqual(a, goalIdentityKey("owner", "待办 **B99**：DSH 官方机制优先取证"));
+  // 无锚点素材：markdown 噪音不影响身份
+  const e = goalIdentityKey("self", "门禁黄灯还没处理，下次要查 backlog 扫描。");
+  const f = goalIdentityKey("self", "门禁黄灯还没处理，下次要查 **backlog** 扫描。");
+  assert.equal(e, f);
+  // Q3b：动态主题前缀剥离——同核心问句跨主题同身份
+  const g = goalIdentityKey("self", "学习 AI记忆与人格：领域知识需要哪些真实任务证据与复现次数，才能晋升为稳定晶体或技能？");
+  const h = goalIdentityKey("self", "领域知识需要哪些真实任务证据与复现次数，才能晋升为稳定晶体或技能？");
+  assert.equal(g, h);
+  // 不同问句仍不同身份
+  assert.notEqual(g, goalIdentityKey("self", "学习 AI记忆与人格：学习手账与领域 Wiki 怎样以最小成本保鲜，并让矛盾、过时与未覆盖部分持续可见？"));
+});
+
+test("formGoals: same material across drives/domain drift yields one goal (Q3 negative)", () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  // 真实漂移路径（DB 实证 B98 learn+verify 同存）：单词亲和素材的域随 drives 翻转——
+  // 「文档」learn 亲和 0.4，低 drives 时 learn 胜，create 高 drives 时 create 胜。
+  const mat = [{ text: "待办 **B98**：文档方案", source: "backlog", owner: "owner" as const }];
+  const dLow = { learn: 0.9, fix: 0.1, improve: 0.1, verify: 0.1, share: 0.1, create: 0.1 };
+  const dHigh = { learn: 0.1, fix: 0.1, improve: 0.1, verify: 0.1, share: 0.1, create: 0.9 };
+  const g1 = pm.formGoals(mat, dLow);
+  const g2 = pm.formGoals(mat, dHigh);
+  assert.equal(g1.length, 1);
+  assert.equal(g2.length, 1);
+  assert.notEqual(g1[0]!.domain, g2[0]!.domain, "test must exercise real domain drift");
+  // 域不同（分类标签）但稳定身份 key 相同 → 不再建两条
+  assert.equal((g1[0] as any).goalKey, (g2[0] as any).goalKey);
+  assert.notEqual(g1[0]!.id, g2[0]!.id); // 旧 id 含域必不同，正是原重复根因
+});
+
+test("saveGoal: cross-domain and text-churn merges into one record, TTL refreshed (Q3)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const drives = { learn: 0.3, fix: 0.5, improve: 0.3, verify: 0.3, share: 0.3, create: 0.3 };
+  const dLow = { learn: 0.9, fix: 0.1, improve: 0.1, verify: 0.1, share: 0.1, create: 0.1 };
+  const dHigh = { learn: 0.1, fix: 0.1, improve: 0.1, verify: 0.1, share: 0.1, create: 0.9 };
+  const first = pm.formGoals([{ text: "待办 **B98**：文档方案 ｜ 11-26 落地", source: "backlog", owner: "owner" }], dLow)[0]!;
+  await pm.saveGoal(first);
+  // 次日：域漂移（learn→create）＋最近动作列变化 → 不得新建
+  const second = pm.formGoals([{ text: "待办 **B98**：文档方案 ｜ 11-30 首验", source: "backlog", owner: "owner" }], dHigh)[0]!;
+  assert.notEqual(first.domain, second.domain);
+  await pm.saveGoal(second);
+  const list = await pm.listGoals();
+  assert.equal(list.length, 1, `duplicate goals: ${list.map((g) => g.id).join(",")}`);
+  // 身份保持首卡 id（卡片编号跨日稳定），TTL 刷新到第二次
+  assert.equal(list[0]!.id, first.id);
+  assert.ok(list[0]!.expiresAt >= second.expiresAt);
+});
+
+test("listGoals: expired non-hypothesis goals hidden, done kept (Q3)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const base = { owner: "self" as const, object: "x", intent: "某个已确认但过期的目标假设文本", confidence: 0.5, value: 0.5, urgency: 0.2, risk: 0.1, evidence: [], attempts: 1, createdAt: 0, lastSeenAt: 0 };
+  await pm.saveGoal({ ...base, id: "g-exp", domain: "verify", status: "confirmed", expiresAt: Date.now() - 1000 });
+  await pm.saveGoal({ ...base, id: "g-done", domain: "verify", status: "done", expiresAt: Date.now() - 1000, intent: "某个已完成的目标假设文本留审计" });
+  await pm.saveGoal({ ...base, id: "g-live", domain: "verify", status: "hypothesis", expiresAt: Date.now() + 86_400_000, intent: "某个仍活跃的目标假设文本" });
+  const list = await pm.listGoals();
+  assert.ok(!list.some((g) => g.id === "g-exp"), "expired confirmed must hide");
+  assert.ok(list.some((g) => g.id === "g-done"), "done kept for audit");
+  assert.ok(list.some((g) => g.id === "g-live"));
+});
+
 test("formGoals: thought-source fragments rejected, backlog/goals structured pass (B104)", () => {
   const memory = createLeafMem({ store: new InMemoryStore() });
   const pm = new PurposeManager(memory, scope);
