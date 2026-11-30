@@ -178,3 +178,17 @@ test("thoughtIntegrityCheck: identifier/filename/single-capital truncated heads 
   assert.equal(thoughtIntegrityCheck("B104 修复完成后晨间卡片才能输出完整建议。").ok, true);
   assert.equal(thoughtIntegrityCheck("Graphiti API 需要重建，下一步裁定。").ok, true);
 });
+
+test("formGoals: thought-source fragments rejected, backlog/goals structured pass (B104)", () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const drives = { learn: 0.3, fix: 0.5, improve: 0.3, verify: 0.3, share: 0.3, create: 0.3 };
+  const goals = pm.formGoals([
+    { text: '| 表格碎片 | 下一列 | 再一列 |', source: "thought", owner: "self" },
+    { text: '这个门禁判据回头要补，下次记得验证消费侧。', source: "thought", owner: "self" },
+    { text: '待办 **B60**：知识系统升级路线图剩余时间项。方向两问：适用对象=AI能力', source: "backlog", owner: "owner" },
+  ], drives);
+  // 碎片thought不生成goal；完整thought＋backlog结构化文本生成
+  assert.ok(!goals.some((g) => g.intent.includes("表格碎片")));
+  assert.ok(goals.length >= 1);
+});

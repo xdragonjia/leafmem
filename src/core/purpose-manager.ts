@@ -299,6 +299,9 @@ export class PurposeManager {
     const now = Date.now();
     const out: WorkGoal[] = [];
     for (const m of materials.slice(0, 24)) {
+      // B104：thought 来源素材须过完整性守卫（碎片不得生成 goal）；
+      // BACKLOG/GOALS 来源是结构化台账文本，不受自然语言完整性判据约束。
+      if (m.source === "thought" && !thoughtIntegrityCheck(m.text).ok) continue;
       const aff = workNeedAffinity(m.text);
       let best: WorkNeed = "share"; let bestScore = -1;
       for (const n of WORK_NEEDS) { const s = aff[n] * (0.35 + (drives[n] ?? 0)); if (s > bestScore) { bestScore = s; best = n; } }
