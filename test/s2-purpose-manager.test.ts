@@ -121,3 +121,60 @@ test("selectGoal: high-risk fix/create forced to suggestion (S6 verification gap
   assert.equal(sel2!.domain, "fix");
   assert.ok(!/建议·高风险/.test(sel2!.intent));
 });
+
+// B104（2026-11-30）：惦记素材完整性守卫——碎片拒绝，完整句放行。
+import { thoughtIntegrityCheck } from "../src/core/index.js";
+
+test("thoughtIntegrityCheck: fragments rejected, complete sentences pass", () => {
+  // 负例：各类碎片须 FAIL
+  const fragments = [
+    '| **无"心里惦记的事"** | 会话结束＝上下文丢弃',  // 表格行
+    '2-03**）＋blockers B88（未 fixed），下一步＝裁定重建',  // 截断头
+    '”的一些设置调整了，去掉了专家，改到9:10',  // 截断头引号
+    '（能当场做完立刻做完；真做不完登台账带 due+owner',  // 截断头括号
+    '的主动建议载体，默认 DSH 会话内',  // 助词开头
+    '```bash\nAID="x"\nCNT=1\n```',  // 代码块
+    '太短',  // 过短
+    'ear_dups`/`fragment_clusters` 尚未排除 purpose',  // 截断头+反引号
+  ];
+  for (const f of fragments) {
+    const r = thoughtIntegrityCheck(f);
+    assert.equal(r.ok, false, `should reject: ${f.slice(0, 30)} got ${r.reason}`);
+  }
+  // 正例：完整句须 PASS
+  const valid = [
+    "门禁黄灯还没处理，下次要查 backlog 扫描。",
+    "我突然想到一个改进点：晨间回合应该加战略对齐素材。",
+    "这个门禁判据回头要补，下次记得验证消费侧。",
+    "B104 修复完成后晨间卡片才能输出完整建议，需要跟踪。",
+  ];
+  for (const v of valid) {
+    const r = thoughtIntegrityCheck(v);
+    assert.equal(r.ok, true, `should pass: ${v.slice(0, 30)} got ${r.reason}`);
+  }
+});
+
+test("addThought: fragment returns null, valid persists (B104 gate)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const bad = await pm.addThought({ text: '| 表格残片 | 下一列 | 再一列 |', need: "fix" });
+  assert.equal(bad, null);
+  const good = await pm.addThought({ text: "晨间回合的素材源需要加完整性守卫，防止碎片污染卡片。", need: "improve" });
+  assert.ok(good);
+  assert.equal(good!.hits, 1);
+});
+
+test("thoughtIntegrityCheck: identifier/filename/single-capital truncated heads (B104 round2)", () => {
+  const moreFragments = [
+    'ear_dups`/`fragment_clusters` 尚未排除 purpose 条目',
+    'I 具体报错），继续执行主流程不中断蒸馏链',
+    '.md`/`BACKLOG.md`，带 due+owner+下一步',
+  ];
+  for (const f of moreFragments) {
+    const r = thoughtIntegrityCheck(f);
+    assert.equal(r.ok, false, `should reject: ${f.slice(0, 30)} got ${r.reason}`);
+  }
+  // 合法英文起句不受影响
+  assert.equal(thoughtIntegrityCheck("B104 修复完成后晨间卡片才能输出完整建议。").ok, true);
+  assert.equal(thoughtIntegrityCheck("Graphiti API 需要重建，下一步裁定。").ok, true);
+});

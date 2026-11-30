@@ -62,6 +62,7 @@ export async function handlePurposeRoutes(
     if (!text) { json(res, 400, { error: "text required" }); return; }
     const need = WORK_NEEDS.includes(body.need as WorkNeed) ? (body.need as WorkNeed) : undefined;
     const t = await pm.addThought({ text, need, motivation: body.motivation as string | undefined, nextOpening: body.nextOpening as string | undefined, ttlDays: body.ttlDays as number | undefined });
+    if (!t) { json(res, 422, { error: "thought rejected: incomplete fragment (B104 integrity gate)" }); return; }
     json(res, 200, t); return;
   }
   // 生成+评选目标（主动回合核心）

@@ -82,6 +82,53 @@ export interface PersonaState {
 const clamp01 = (v: number, fb = 0) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fb);
 
 /** 工作域需求亲和（词表映射，surfcore NEED_WORDS 的工作化）。 */
+/**
+ * B104（2026-11-30）：惦记素材完整性守卫 —— 碎片不得入 thought。
+ * 根因：thought_extract_hook 固定 ±30/60 字符窗口从 markdown 表格/代码块/日志里
+ * 截出残片（以 | # ` 开头、含换行表格行、截断头尾），写入方与消费方皆无闸 →
+ * 晨间卡片 intent 选中乱码片段打扰小龙。
+ * 判据（结构规则，非词表）：
+ *   - 最小长度 ≥16（去掉首尾空白后）
+ *   - 禁 markdown 结构残片：表格行 |、代码围栏 ```、标题 #、列表符 - 开头
+ *   - 禁截断头尾：以半截标点/连接词开头（」）】、…，的/和/与/或）或以未闭合引号结尾
+ *   - 禁多行表格/代码（含 \n| 或 \n``` 或 ≥2 个换行）
+ *   - 须含至少一个完整子句（有句末标点 ，。！？；或长度≥24 的连续中文）
+ * 返回 {ok, reason}；调用方据此拒绝写入并留痕。
+ */
+export function thoughtIntegrityCheck(text: string): { ok: boolean; reason: string } {
+  const t = String(text ?? "").trim();
+  if (t.length < 16) return { ok: false, reason: "too-short(<16)" };
+  // markdown 结构残片开头
+  if (/^[|`#>\-•·]/.test(t)) return { ok: false, reason: "markdown-fragment-head" };
+  // 截断头：小写字母/文件名尾开头（ear_dups/I 具体报错/.md`）＝从更长串中间截出
+  if (/^[a-z_]{2,}[`/]/.test(t)) return { ok: false, reason: "truncated-head-identifier" };
+  if (/^\.[a-z]{1,4}[`/]/.test(t)) return { ok: false, reason: "truncated-head-filename" };
+  if (/^[A-Z]\s+[\u4e00-\u9fff]/.test(t) && /^[A-Z]\s/.test(t) && !/^[A-Z][a-z]/.test(t)) return { ok: false, reason: "truncated-head-single-capital" };
+  if (/^[\]）】」』”’…，、]/.test(t)) return { ok: false, reason: "truncated-head" };
+  // 截断头：以数字/日期残片开头（2-03**）＝从更长串中间截出）或未闭合 markdown 强调
+  if (/^\d{1,4}[-/月日)）]/.test(t)) return { ok: false, reason: "truncated-head-number" };
+  const asterisks = (t.match(/\*\*/g) ?? []).length;
+  if (asterisks % 2 === 1) return { ok: false, reason: "unclosed-markdown-bold" };
+  // 截断头助词：仅匹配真正不能起句的助词/连词（这/那/此/该/本 是合法指示代词起句，排除）
+  if (/^(的|和|与|或|了|着|过|把|被|并|而|但|却|就|才|又|也|都|还|更|及|等|之)/.test(t)) return { ok: false, reason: "truncated-head-particle" };
+  // 多行表格/代码块
+  const newlines = (t.match(/\n/g) ?? []).length;
+  if (newlines >= 2) return { ok: false, reason: "multiline-block" };
+  if (/\n\s*\|/.test(t) || t.includes("```")) return { ok: false, reason: "table-or-code" };
+  // 表格行特征（≥2 个 | 分隔）
+  if ((t.match(/\|/g) ?? []).length >= 2) return { ok: false, reason: "table-row" };
+  // 截断尾：未闭合引号/括号
+  const openQuotes = (t.match(/[「『（(【\[]/g) ?? []).length;
+  const closeQuotes = (t.match(/[」』）)】\]]/g) ?? []).length;
+  if (openQuotes > closeQuotes) return { ok: false, reason: "unclosed-quote-tail" };
+  // 完整子句：有句末/句中停顿标点（，。！？；、!?;,）或足够长的连续中文。
+  // 中文短句常无句末标点（"门禁黄灯还没处理，下次要查backlog扫描"），逗号即子句边界。
+  const hasClauseEnd = /[。！？；，、!?;,]/.test(t);
+  const cjkRun = (t.match(/[\u4e00-\u9fff]{24,}/) ?? []).length > 0;
+  if (!hasClauseEnd && !cjkRun) return { ok: false, reason: "no-complete-clause" };
+  return { ok: true, reason: "" };
+}
+
 export function workNeedAffinity(text: string): Record<WorkNeed, number> {
   const t = String(text ?? "").toLowerCase();
   const words: Record<WorkNeed, string[]> = {
@@ -186,7 +233,13 @@ export class PurposeManager {
   // ── 惦记（thought kind） ────────────────────────────────────────────────
 
   /** 记惦记（重复提及 hits+1 而非新建，textSimilarity≥0.7 去重）。 */
-  async addThought(input: { text: string; need?: WorkNeed; motivation?: string; nextOpening?: string; ttlDays?: number }): Promise<WorkThought> {
+  async addThought(input: { text: string; need?: WorkNeed; motivation?: string; nextOpening?: string; ttlDays?: number }): Promise<WorkThought | null> {
+    // B104 入口完整性守卫：碎片拒绝写入（返回 null，调用方留痕）。
+    const integrity = thoughtIntegrityCheck(input.text);
+    if (!integrity.ok) {
+      process.stderr.write(`[purpose] addThought rejected (${integrity.reason}): ${String(input.text).slice(0, 40)}\n`);
+      return null;
+    }
     const now = Date.now();
     const existing = await this.listThoughts();
     const dup = existing.find((t) => textSimilarity(t.text, input.text) >= 0.7);
