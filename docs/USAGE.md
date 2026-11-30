@@ -27,6 +27,12 @@ npm test       # 运行测试
 
 DSH 通过官方插件机制接入（无 mcp.json）：`leafmem-agent install dsh` 写宿主配置 `~/.dsh/leafmem.json`，dsh-leafmem 插件（ops/dsh-plugin/）负责 recall 注入与 capture。scope 随记忆拓扑（共用→agent:workbuddy）。详见 [INSTALL-DSH.md](../INSTALL-DSH.md)。
 
+### 2c. 动机层（purpose）
+
+console 侧栏「🧭 动机层」查看人格核心/驱动六维/目标池/惦记。动机层按**单 scope** 存储，
+UI 选「全部记忆」时默认主宿主 `agent:workbuddy`。API 读路由支持 GET（`?scope=agent:workbuddy`）。
+素材质量三闸：完整性（结构碎片）／性质（助手回执元话语）／时效（与当前设置冲突）。详见 README「动机层」。
+
 ## 3. 最小可用配置
 
 最简单的接入方式只需要创建两个对象：

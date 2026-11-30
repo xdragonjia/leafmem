@@ -33,6 +33,26 @@ export const WORK_DEFAULT_DRIVES: Record<WorkNeed, number> = {
   learn: 0.25, fix: 0.2, improve: 0.25, verify: 0.3, share: 0.15, create: 0.1,
 };
 
+/**
+ * 🔴 2026-11-30 Q1 修机制空转：analyzePersona 来自移植的社交引擎（PURPOSE_NEEDS 九维：
+ * play/learn/install/connect/care/share/identity/create/consume），而 drives 已换工作六维。
+ * 原实现 bias 直接返回九维 → deriveDrives 取 bias[工作六维] 时 learn/share/create 外全为 undefined，
+ * **人格特质对动机几乎无影响**（bias 地板空转）。此处做语义映射，让特质真正参与动机。
+ * 映射依据：install(搭建/安装)→fix+improve；connect(连接/协作)→share；care(照护/守护)→verify；
+ * identity(身份/自我)→learn；play(玩/探索)→create；consume(消费/吸收)→learn。
+ */
+export function biasToWorkNeeds(socialBias: Record<string, number>): Record<WorkNeed, number> {
+  const g = (k: string): number => Number(socialBias?.[k]) || 0;
+  return {
+    learn: Math.max(g("learn"), g("identity"), g("consume")),
+    fix: g("install"),
+    improve: g("install"),
+    verify: g("care"),
+    share: Math.max(g("share"), g("connect")),
+    create: Math.max(g("create"), g("play")),
+  };
+}
+
 export type GoalOwner = "self" | "owner" | "automation";
 export type GoalStatus = "hypothesis" | "active" | "confirmed" | "rejected" | "done" | "expired";
 
@@ -126,6 +146,15 @@ export function thoughtIntegrityCheck(text: string): { ok: boolean; reason: stri
   const hasClauseEnd = /[。！？；，、!?;,]/.test(t);
   const cjkRun = (t.match(/[\u4e00-\u9fff]{24,}/) ?? []).length > 0;
   if (!hasClauseEnd && !cjkRun) return { ok: false, reason: "no-complete-clause" };
+  // 🔴 2026-11-30 Q2 补性质闸（B104 只修结构碎片，漏「完整但不是惦记」）：
+  //    元话语＝助手自己的流程回执/登记话术（"已登记 owner=… due=…"、"这条是我主动单列的"），
+  //    结构完整却不含用户意图或待办实质，进惦记池会让晨间卡片拿助手回执当建议素材。
+  if (/^已(登记|记录|同步|完成|闭环|推送|归档)/.test(t) && /owner=|due=|下一步并入|销项/.test(t)) {
+    return { ok: false, reason: "meta-receipt-not-thought" };
+  }
+  if (/这条是我主动单列的|不做脚注处理|按纪律登记/.test(t)) {
+    return { ok: false, reason: "meta-discourse" };
+  }
   return { ok: true, reason: "" };
 }
 
@@ -178,7 +207,8 @@ export class PurposeManager {
       }
     }
     const persona = analyzePersona(core);
-    return { core, bias: persona.bias, drives, drivesAt, lastEmotion };
+    // bias 映射到工作六维（原返回社交九维致 bias 地板空转，见 biasToWorkNeeds 注释）
+    return { core, bias: biasToWorkNeeds(persona.bias), drives, drivesAt, lastEmotion };
   }
 
   /** 写人格核心（pinned，变更前 changelog 快照——借 character-persona epoch 思想）。 */
@@ -302,6 +332,12 @@ export class PurposeManager {
       // B104：thought 来源素材须过完整性守卫（碎片不得生成 goal）；
       // BACKLOG/GOALS 来源是结构化台账文本，不受自然语言完整性判据约束。
       if (m.source === "thought" && !thoughtIntegrityCheck(m.text).ok) continue;
+      // 🔴 2026-11-30 Q2：元话语闸对**所有来源**生效（原只查 thought，backlog/goals 豁免
+      //    给了助手回执后门——实证 goal fb478683「已登记 owner=… due=…」进池）。
+      //    结构碎片仍豁免结构化来源（backlog 表格合法），但「回执当目标」任何来源都不合法。
+      if (/^已(登记|记录|同步|完成|闭环|推送|归档)/.test(m.text.trim())
+          && /owner=|due=|下一步并入|销项/.test(m.text)) continue;
+      if (/这条是我主动单列的|不做脚注处理|按纪律登记/.test(m.text)) continue;
       const aff = workNeedAffinity(m.text);
       let best: WorkNeed = "share"; let bestScore = -1;
       for (const n of WORK_NEEDS) { const s = aff[n] * (0.35 + (drives[n] ?? 0)); if (s > bestScore) { bestScore = s; best = n; } }

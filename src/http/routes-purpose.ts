@@ -22,8 +22,23 @@ export async function handlePurposeRoutes(
   ctx: RequestContext,
   path: string,
 ): Promise<void> {
-  if (req.method !== "POST") { json(res, 405, { error: "Method not allowed" }); return; }
-  const body = (await readBody(req)) as Record<string, unknown>;
+  // 🔴 2026-11-30 Q1：读路由（persona/goals/thoughts）支持 GET——原只接 POST 违反 HTTP 语义，
+  //    console/外部消费者按 GET 调必 405（实证：purpose 上线后 console 无法展示动机层）。
+  //    POST 读保留兼容既有 3 消费方（morning_purpose/render_soul_daily/settle_goal_outcome）。
+  const READ_PATHS = ["/v1/purpose/persona", "/v1/purpose/goals", "/v1/purpose/thoughts"];
+  const isRead = READ_PATHS.includes(path);
+  if (req.method !== "POST" && !(isRead && req.method === "GET")) {
+    json(res, 405, { error: "Method not allowed" }); return;
+  }
+  const body: Record<string, unknown> = req.method === "GET"
+    ? (() => {
+        const u = new URL(req.url ?? "", "http://localhost");
+        const s = u.searchParams.get("scope");
+        const out: Record<string, unknown> = {};
+        if (s) out.scope = s;
+        return out;
+      })()
+    : (await readBody(req)) as Record<string, unknown>;
   const scope = scopeOf(body, ctx.projectId);
   // platform 暴露 memory 实例（purpose 复用既有存储，S2 purposeMemory 访问器）
   const memory = ctx.platform.purposeMemory();

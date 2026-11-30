@@ -292,6 +292,9 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>
       任务上下文
     </button>
+    <button data-page="purpose" onclick="goPage('purpose')">
+      <span class="ico">🧭</span><span>动机层</span>
+    </button>
     <div class="grp">治理</div>
     <button data-page="insights" onclick="goPage('insights')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"/><path d="m16.2 7.8 2.9-2.9"/><path d="M18 12h4"/><path d="m16.2 16.2 2.9 2.9"/><path d="M12 18v4"/><path d="m4.9 19.1 2.9-2.9"/><path d="M2 12h4"/><path d="m4.9 4.9 2.9 2.9"/></svg>
@@ -443,7 +446,7 @@ function chrome() {
   }
   const T = { dashboard:['仪表盘','存储健康与活动概览'], explorer:['记忆浏览','检索、筛选与管理记忆'],
     recall:['召回检查','模拟智能体实际检索到的内容'], insights:['洞察','蒸馏原则与用户画像'],
-    events:['事件日志','记忆操作审计流水'], graph:['知识图谱','实体关联力导向图'], agents:['宿主接入','WorkBuddy / 昆仑小智 / DeepSeek Harness 的接入配置与修复'], docs:['帮助文档','LeafMem 完整使用手册'], tasks:['任务上下文','task_context 列表'] };
+    events:['事件日志','记忆操作审计流水'], graph:['知识图谱','实体关联力导向图'], agents:['宿主接入','WorkBuddy / 昆仑小智 / DeepSeek Harness 的接入配置与修复'], docs:['帮助文档','LeafMem 完整使用手册'], tasks:['任务上下文','task_context 列表'], purpose:['动机层','人格特质 / 驱动倾向 / 目标池 / 惦记（主动性方向盘）'] };
   document.getElementById('page-title').textContent = T[state.page][0];
   document.getElementById('page-sub').textContent = T[state.page][1];
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.page === state.page));
@@ -490,7 +493,7 @@ async function renderPage() {
   if (!state.connected) return renderConnect();
   el.classList.toggle('graph-mode', state.page === 'graph');
   await ({ dashboard: renderDashboard, explorer: renderExplorer, recall: renderRecall,
-     insights: renderInsights, events: renderEvents, graph: renderGraph, agents: renderAgents, docs: renderDocs, tasks: renderTasks })[state.page](el);
+     insights: renderInsights, events: renderEvents, graph: renderGraph, agents: renderAgents, docs: renderDocs, tasks: renderTasks, purpose: renderPurpose })[state.page](el);
   // 2026-08-12: pagination must not snap the viewport to the top.
   if (state.__keepScroll != null) {
     el.scrollTop = state.__keepScroll;
@@ -1726,6 +1729,65 @@ async function showEntityDetail(node) {
 // 任务上下文 = Agent 的工作态（transcript + rolling summary），与记忆记录是
 // 两套数据：记忆是"值得长期保留的知识"，任务上下文是"正在/曾经推进的事"。
 // 它不是记忆的一种类型，故单独成页；行点击展开该任务的工作态详情。
+async function renderPurpose(el) {
+  el.innerHTML = '<div class="loading">正在加载动机层…</div>';
+  try {
+    // 🔴 purpose 是**单 scope 状态**（人格/驱动/目标池按 scope 存），不支持 all/shared 聚合。
+    //    UI 默认「全部记忆」(all) 若直传会查空 scope → 全空假象（实证首版目标池 0 而 API 13）。
+    const rawScope = state.scope || 'all';
+    const purposeScope = /^(all|shared)?$/.test(rawScope) ? 'agent:workbuddy' : rawScope;
+    const sc = encodeURIComponent(purposeScope);
+    const [persona, goals, thoughts] = await Promise.all([
+      api('/v1/purpose/persona?scope=' + sc),
+      api('/v1/purpose/goals?scope=' + sc),
+      api('/v1/purpose/thoughts?scope=' + sc),
+    ]);
+    const drives = persona.drives || {}, bias = persona.bias || {};
+    const LABEL = { learn:'弄明白', fix:'修复', improve:'改进', verify:'验证', share:'分享', create:'创造' };
+    const gs = goals.goals || [], ts = thoughts.thoughts || [];
+    const driveRows = Object.keys(LABEL).map(k => {
+      const v = Math.round((drives[k] ?? 0) * 100), b = Math.round((bias[k] ?? 0) * 100);
+      return `<tr><td><b>${LABEL[k]}</b> <span class="mono-sm">${k}</span></td>
+        <td style="width:46%"><div style="background:#eef2f7;border-radius:6px;height:14px;overflow:hidden">
+          <div style="width:${v}%;height:100%;background:linear-gradient(90deg,#6366f1,#8b5cf6)"></div></div></td>
+        <td class="mono-sm">${v}%</td><td class="mono-sm">人格地板 +${b}%</td></tr>`;
+    }).join('');
+    const goalRows = gs.map(g => `<tr>
+      <td class="mono-sm">${esc(g.id)}</td>
+      <td>${esc(trunc(g.object || '', 60))}<div class="mono-sm" style="color:#64748b">${esc(trunc(g.intent || '', 90))}</div></td>
+      <td><span class="pill p">${esc(g.domain)}</span></td>
+      <td><span class="pill ${g.status === 'done' ? 'g' : g.status === 'active' ? 'b' : 'y'}">${esc(g.status)}</span></td>
+      <td class="mono-sm">${Math.round((g.confidence ?? 0) * 100)}%</td>
+      <td class="mono-sm">${esc(g.owner)}</td></tr>`).join('');
+    const thoughtRows = ts.map(x => `<tr><td class="mono-sm">${esc(x.id || '')}</td><td>${esc(x.text || '')}</td><td class="mono-sm">${timeAgo(x.at || x.createdAt)}</td></tr>`).join('');
+    el.innerHTML = `<div class="inner">
+      <div class="toolbar"><span class="mono-sm">动机层＝主动性方向盘：人格特质 → bias 地板 → drives 倾向 → 目标假设 → 晨间建议。与记忆是两套数据（工作态 vs 知识）。</span><div class="spacer"></div><span class="mono-sm">范围 <b>${esc(purposeScope)}</b>${/^(all|shared)?$/.test(rawScope) ? "（动机层按单范围存，全部记忆时默认主宿主）" : ""}</span></div>
+      <div class="card plain" style="margin-bottom:12px">
+        <h3 style="margin:0 0 8px">🧠 人格核心</h3>
+        <div style="font-size:14px;line-height:1.7">${esc(persona.core || '（未设置）')}</div>
+      </div>
+      <div class="card plain" style="margin-bottom:12px">
+        <h3 style="margin:0 0 8px">📊 驱动倾向（工作六维）</h3>
+        <table><thead><tr><th>维度</th><th>当前倾向</th><th style="width:70px">值</th><th style="width:130px">人格贡献</th></tr></thead>
+        <tbody>${driveRows}</tbody></table>
+        <div class="mono-sm" style="margin-top:6px;color:#64748b">drives 更新 ${persona.drivesAt ? timeAgo(persona.drivesAt) : '—'}｜bias 由人格核心文本解析并映射到工作六维</div>
+      </div>
+      <div class="card plain" style="margin-bottom:12px">
+        <h3 style="margin:0 0 8px">🎯 目标池 <span class="mono-sm" style="font-weight:400">${gs.length} 条</span></h3>
+        ${gs.length ? `<table><thead><tr><th style="width:110px">ID</th><th>目标 / 意图</th><th style="width:80px">域</th><th style="width:90px">状态</th><th style="width:70px">置信</th><th style="width:80px">归属</th></tr></thead><tbody>${goalRows}</tbody></table>`
+          : '<div class="empty"><div class="msg">目标池为空（素材不足或全部已结算）</div></div>'}
+      </div>
+      <div class="card plain">
+        <h3 style="margin:0 0 8px">💭 惦记 <span class="mono-sm" style="font-weight:400">${ts.length} 条</span></h3>
+        ${ts.length ? `<table><thead><tr><th style="width:110px">ID</th><th>内容</th><th style="width:100px">时间</th></tr></thead><tbody>${thoughtRows}</tbody></table>`
+          : '<div class="empty"><div class="msg">暂无惦记（完整性/性质/时效三闸过滤后为空属正常）</div></div>'}
+      </div>
+    </div>`;
+  } catch (err) {
+    el.innerHTML = `<div class="empty"><div class="glyph">⚠</div><div class="msg">${esc(err.message)}</div></div>`;
+  }
+}
+
 async function renderTasks(el) {
   const limit = 50, offset = (state.tasksPage || 0) * limit;
   el.innerHTML = '<div class="loading">正在加载任务上下文…</div>';

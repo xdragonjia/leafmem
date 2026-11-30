@@ -550,6 +550,32 @@ python3 ops/status_page_gen.py --backfill-superseded-by  # 给早期缺指针的
 
 ---
 
+## 🧭 动机层（purpose，2026-11-29 起）
+
+记忆解决「知道什么」，动机层解决「此刻该做什么」——它是主动性的方向盘，不是又一个记忆类型。
+
+| 层 | 内容 | 存储 |
+|---|---|---|
+| **人格核心** persona-core | 稳定特质（同一特质 ≥3 次经历佐证才沉淀） | kind=`identity`, personaRole=core |
+| **驱动** drives | 工作六维倾向：弄明白/修复/改进/验证/分享/创造 | kind=`identity`, personaRole=drives |
+| **惦记** thoughts | 未成型想法素材（过完整性/性质/时效三闸） | kind=`thought` |
+| **目标池** goals | 目标假设→评选→回执结算 | kind=`goal` |
+
+链路：人格文本 → `bias` 地板（六维）→ `drives` 倾向 → 目标假设 → 晨间建议卡片 → 回执结算。
+
+**API**（读支持 GET/POST，写 POST）：
+```
+GET /v1/purpose/persona?scope=agent:workbuddy   # core/bias/drives
+GET /v1/purpose/goals?scope=agent:workbuddy     # 目标池
+GET /v1/purpose/thoughts?scope=agent:workbuddy  # 惦记
+POST /v1/purpose/select | /thought | /outcome | /persona/core | /persona/growth
+```
+
+**消费方**：console「🧭 动机层」页 · WorkBuddy 晨间主动回合 · DSH `dsh-soul` 插件（前额叶块）· 日终复盘人格反哺。
+
+🔴 **与记忆去重隔离**：`goal`/`thought` 是状态池（按 goalId/thoughtId 主键，dedupe:false），
+同文不同 ID **不是重复**（thought→goal 晋升保留同文属设计）；周维护禁归并禁删，白名单十种 kind。
+
 ## 📈 基准测试
 
 基线测量 2026-08-08；默认配置重测 2026-08-11；**2026-10-22 部分重测**（内置档 + LME 默认配置档；原因见文末说明）。基准的三个配置层级：

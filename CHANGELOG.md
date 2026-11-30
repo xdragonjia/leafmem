@@ -5,6 +5,20 @@ All notable changes to LeafMem are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-11-30（Q 轮跨会话遗漏治理：动机层融入＋素材三闸＋bias 空转）
+
+### Fixed
+- 🔴 **bias 地板空转**：`analyzePersona`（移植社交引擎）返社交九维 bias，而 drives 已是工作六维 → `bias[工作六维]` 除 learn/share/create 外恒 undefined，**人格特质对动机几乎无影响**。新增 `biasToWorkNeeds` 语义映射（install→fix/improve、connect→share、care→verify、identity/consume→learn、play→create），复验 fix/improve 由 0 变 0.07。
+- 🔴 **purpose 读路由只接 POST**（注释「GET 态（POST 读）」名实不符）→ console/外部按 GET 调必 405，动机层无法展示。读三路由（persona/goals/thoughts）支持 GET（`?scope=`），POST 保留兼容既有 3 消费方。
+- 🔴 **惦记素材性质/时效缺口**（B104 只修结构碎片）：元话语（助手回执「已登记 owner=… due=…」）与过期素材（说「改到9:10」而现值 9:50）结构完整仍进池 → 晨间卡片拿回执/过期值当建议。入口 `thoughtIntegrityCheck` 加性质闸；`formGoals` 元话语闸**全来源生效**（原只查 thought，backlog/goals 豁免成后门）；消费侧 `morning_purpose` 同步性质闸＋`_is_stale_thought`（与 automation rrule 现值比对）。存量裁决 thought 2＋goal 1 删除（备份先行）。
+
+### Added
+- **console「🧭 动机层」视图**：人格核心／驱动六维数据条＋人格地板／目标池／惦记。purpose 按单 scope 存，UI「全部记忆」时默认主宿主（首版直传 all 致全空假象，已修）。
+- README「动机层」节＋USAGE 2c（四类状态/API/消费方/去重隔离纪律）。
+
+### Verified
+375/375 测试；GET 三路由真值；console 浏览器验收（人格核心已设置／目标池 13／bias 非零／scope 正确）；素材闸三例判据（元话语拒／过期识别／正常放行）全对。
+
 ## [Unreleased]
 
 ### Added（SurfCore 吸收 S1-S6，2026-11-29，MIT Mieksido/surfcore 机制借鉴）
