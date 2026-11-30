@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased] - 2026-11-30（主动学习消费与证据链）
+
+- selectGoal：真实 learning 证据候选优先于台账复述；证据随 goal 保存/回读，手账锚点可持续到晨间卡片与回执。
+- 首条真实学习手账进入晨间 dry-run，最终来源=learning；LeafMem 只存职责/反思/索引，不复制领域全文。
+- 全量测试 380/380；新增学习优先与证据持久化正负例。
+
+
 All notable changes to LeafMem are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
