@@ -71,6 +71,24 @@ export async function handlePurposeRoutes(
     const rec = await pm.addPersonaGrowth({ trait, evidence, experienceId: body.experienceId as string | undefined });
     json(res, 200, { id: rec.id }); return;
   }
+  // 人格信念：证据反思→立场链→真实任务验证；外部材料不能直接改人格。
+  if (path === "/v1/purpose/persona/belief") {
+    try {
+      const b = await pm.addPersonaBelief({
+        key: String(body.key ?? ""), statement: String(body.statement ?? ""),
+        reflection: String(body.reflection ?? ""), appliesWhen: String(body.appliesWhen ?? ""),
+        counterexample: String(body.counterexample ?? ""), uncertainty: String(body.uncertainty ?? ""),
+        sourceId: String(body.sourceId ?? ""), evidence: body.evidence as never,
+        expectedPreviousHash: body.expectedPreviousHash as string | undefined,
+        verify: body.verify === true,
+      });
+      json(res, 200, b);
+    } catch (e) { json(res, 422, { error: e instanceof Error ? e.message : "invalid belief" }); }
+    return;
+  }
+  if (path === "/v1/purpose/persona/verify") {
+    json(res, 200, await pm.verifyPersona()); return;
+  }
   // 记惦记
   if (path === "/v1/purpose/thought") {
     const text = String(body.text ?? "").trim();

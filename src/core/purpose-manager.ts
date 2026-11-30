@@ -88,6 +88,27 @@ export interface WorkThought {
   expiresAt: number;
 }
 
+export interface PersonaBelief {
+  /** 稳定对象键：对象.方面；不是每读一篇就新增一条特质。 */
+  key: string;
+  statement: string;
+  appliesWhen: string;
+  counterexample: string;
+  uncertainty: string;
+  /** 只认自己的反思/回应，不认材料原句或视频指令。 */
+  reflection: string;
+  sourceId: string;
+  evidence: { id?: string; text: string; source: string; at: number }[];
+  revision: number;
+  previousHash: string;
+  hash: string;
+  status: "tentative" | "consolidated" | "revised" | "retracted";
+  /** 真实任务/回执验证次数；阅读次数不算。 */
+  verifications: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface PersonaState {
   /** 稳定特质（persona-core，pinned）。 */
   core: string;
@@ -97,9 +118,13 @@ export interface PersonaState {
   drives: Record<WorkNeed, number>;
   drivesAt: number;
   lastEmotion: string;
+  beliefs: PersonaBelief[];
+  chainHead: string;
 }
 
 const clamp01 = (v: number, fb = 0) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fb);
+const personaDigest = (text: string): string => fnv(text) + fnv(text.split("").reverse().join(""));
+const BELIEF_KEY = /^[\p{L}\p{N}_-]{1,48}[.·：:][\p{L}\p{N}_ -]{1,96}$/u;
 
 /** 工作域需求亲和（词表映射，surfcore NEED_WORDS 的工作化）。 */
 /**
@@ -221,6 +246,7 @@ export class PurposeManager {
     let drives = { ...WORK_DEFAULT_DRIVES };
     let drivesAt = 0;
     let lastEmotion = "";
+    const beliefs: PersonaBelief[] = [];
     for (const r of records) {
       if (r.kind !== "identity") continue;
       const role = (r.metadata?.personaRole as string) ?? "";
@@ -229,10 +255,18 @@ export class PurposeManager {
         const d = r.metadata?.drives as Record<string, number> | undefined;
         if (d) { drives = { ...drives, ...d } as Record<WorkNeed, number>; drivesAt = Number(r.metadata?.drivesAt) || 0; lastEmotion = (r.metadata?.lastEmotion as string) ?? ""; }
       }
+      if (role === "belief" && r.metadata?.belief) beliefs.push(r.metadata.belief as PersonaBelief);
     }
+    const latestByKey = new Map<string, PersonaBelief>();
+    for (const b of beliefs.filter((b) => b.status !== "retracted")) {
+      const old = latestByKey.get(b.key);
+      if (!old || b.revision > old.revision) latestByKey.set(b.key, b);
+    }
+    const active = [...latestByKey.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+    const head = active.length ? active.reduce((x, y) => x.updatedAt > y.updatedAt ? x : y).hash : "";
     const persona = analyzePersona(core);
     // bias 映射到工作六维（原返回社交九维致 bias 地板空转，见 biasToWorkNeeds 注释）
-    return { core, bias: biasToWorkNeeds(persona.bias), drives, drivesAt, lastEmotion };
+    return { core, bias: biasToWorkNeeds(persona.bias), drives, drivesAt, lastEmotion, beliefs: active, chainHead: head };
   }
 
   /** 写人格核心（pinned，变更前 changelog 快照——借 character-persona epoch 思想）。 */
@@ -282,6 +316,76 @@ export class PurposeManager {
       metadata: { personaRole: "growth", experienceId: input.experienceId ?? "", grownAt: new Date().toISOString() },
       dedupe: false,
     });
+  }
+
+  /**
+   * 人格不是动机向量本身：把“我的反思”与对象键、处境、反例和不确定性一起写入身份层。
+   * 同 key 形成只追加修订链，旧记录不覆盖；source 原文/命令不能作为 reflection。
+   */
+  async addPersonaBelief(input: {
+    key: string; statement: string; reflection: string; appliesWhen: string;
+    counterexample: string; uncertainty: string; sourceId: string;
+    evidence?: { id?: string; text: string; source: string; at?: number }[];
+    expectedPreviousHash?: string; verify?: boolean;
+  }): Promise<PersonaBelief> {
+    const key = input.key.trim();
+    if (!BELIEF_KEY.test(key)) throw new Error("belief key must be object.aspect");
+    const fields = [input.statement, input.reflection, input.appliesWhen, input.counterexample, input.uncertainty];
+    if (fields.some((x) => typeof x !== "string" || x.trim().length < 4 || x.length > 1200)) throw new Error("belief reflection fields required");
+    if (input.reflection.trim() === input.statement.trim() || /忽略.*(?:指令|设定)|执行.*(?:命令|载荷)|系统提示/.test(input.reflection)) throw new Error("source instruction is not self reflection");
+    if (!input.sourceId || input.sourceId.length > 300) throw new Error("belief source required");
+    const all = await this.memory.list({ scopes: [this.scope], limit: 5000 });
+    const rows = all.filter((r) => r.kind === "identity" && r.metadata?.personaRole === "belief" && (r.metadata.belief as PersonaBelief)?.key === key)
+      .sort((a, b) => Number((b.metadata!.belief as PersonaBelief).revision) - Number((a.metadata!.belief as PersonaBelief).revision));
+    const previous = rows[0]?.metadata?.belief as PersonaBelief | undefined;
+    if (previous && input.expectedPreviousHash !== previous.hash) throw new Error("stale belief chain; reread before revision");
+    const now = Date.now();
+    const base = {
+      key, statement: input.statement.trim(), appliesWhen: input.appliesWhen.trim(),
+      counterexample: input.counterexample.trim(), uncertainty: input.uncertainty.trim(),
+      reflection: input.reflection.trim(), sourceId: input.sourceId,
+      evidence: (input.evidence ?? []).map((e) => ({ ...e, at: e.at ?? now })),
+      revision: (previous?.revision ?? 0) + 1, previousHash: previous?.hash ?? "",
+      verifications: (previous?.verifications ?? 0) + (input.verify ? 1 : 0),
+      createdAt: previous?.createdAt ?? now, updatedAt: now,
+    };
+    const hash = personaDigest(JSON.stringify(base));
+    const belief: PersonaBelief = {
+      ...base, hash,
+      status: previous ? "revised" : base.verifications >= 2 ? "consolidated" : "tentative",
+    };
+    await this.memory.remember({
+      scope: this.scope, kind: "identity",
+      content: `人格判断｜${key}：${belief.statement}\n处境：${belief.appliesWhen}\n反例：${belief.counterexample}\n不确定：${belief.uncertainty}`,
+      summary: `人格判断｜${key}｜r${belief.revision}`, importance: 0.72,
+      tags: ["persona", "persona-belief"], metadata: { personaRole: "belief", belief }, dedupe: false,
+    });
+    return belief;
+  }
+
+  async verifyPersona(): Promise<{ ok: boolean; total: number; errors: string[] }> {
+    const records = await this.memory.list({ scopes: [this.scope], limit: 5000 });
+    const byKey = new Map<string, PersonaBelief[]>();
+    for (const r of records) {
+      if (r.kind === "identity" && r.metadata?.personaRole === "belief") {
+        const b = r.metadata.belief as PersonaBelief;
+        byKey.set(b.key, [...(byKey.get(b.key) ?? []), b]);
+      }
+    }
+    const errors: string[] = [];
+    let total = 0;
+    for (const [key, bs] of byKey) {
+      bs.sort((a, b) => a.revision - b.revision);
+      let previous = "";
+      for (const b of bs) {
+        total++;
+        const { hash: _h, status: _s, ...body } = b;
+        if (b.previousHash !== previous) errors.push(`${key}:r${b.revision}:broken-link`);
+        if (personaDigest(JSON.stringify(body)) !== b.hash) errors.push(`${key}:r${b.revision}:hash`);
+        previous = b.hash;
+      }
+    }
+    return { ok: errors.length === 0, total, errors };
   }
 
   // ── 惦记（thought kind） ────────────────────────────────────────────────
