@@ -9,11 +9,31 @@ import { json, readBody } from "./server.js";
 import { PurposeManager, WORK_NEEDS, type WorkNeed, type GoalOwner } from "../core/purpose-manager.js";
 import type { MemoryScope } from "../core/types.js";
 
-function scopeOf(body: Record<string, unknown>, fallbackProject: string): MemoryScope {
-  const s = typeof body.scope === "string" ? body.scope : "";
-  const m = /^([a-z]+):(.+)$/.exec(s);
-  if (m) return { type: m[1] as MemoryScope["type"], id: m[2]! };
-  return { type: "project", id: fallbackProject };
+/**
+ * 动机层（persona/drives/thoughts/goals）默认落点是 **agent scope**，不是 project scope。
+ * 2026-12-01 修（scope 漂移事故）：原实现在调用方缺省/传错形态时回落
+ * `{type:"project", id: ctx.projectId}`，2026-12-01T20:48:39Z 两条 thought 就这样落进
+ * `project:proj_local_mql2p6a1`，而 purpose 层所有读写都按 agent scope 过滤 ⇒ 记录"存在但消失"
+ * （同 src/platform/context.ts 2026-08-11 事故形态：writeScope 落错层＝静默不可见）。
+ * 动机层是跨项目个人层，任何情况下都不该以项目为家：缺省一律 agent:workbuddy，
+ * 与 `src/core/memory.ts` 的 `options.scope ?? { type: "agent", id: "workbuddy" }` 同口径。
+ * 同时补收对象形态 `{type,id}`（旧实现只认字符串，对象被静默忽略）。
+ */
+const DEFAULT_SCOPE: MemoryScope = { type: "agent", id: "workbuddy" };
+
+export function scopeOf(body: Record<string, unknown>): MemoryScope {
+  const s = body.scope;
+  if (typeof s === "string") {
+    const m = /^([a-z]+):(.+)$/.exec(s);
+    if (m) return { type: m[1] as MemoryScope["type"], id: m[2]! };
+  } else if (s && typeof s === "object") {
+    const t = (s as { type?: unknown }).type;
+    const i = (s as { id?: unknown }).id;
+    if (typeof t === "string" && typeof i === "string" && t && i) {
+      return { type: t as MemoryScope["type"], id: i };
+    }
+  }
+  return DEFAULT_SCOPE;
 }
 
 export async function handlePurposeRoutes(
@@ -39,7 +59,7 @@ export async function handlePurposeRoutes(
         return out;
       })()
     : (await readBody(req)) as Record<string, unknown>;
-  const scope = scopeOf(body, ctx.projectId);
+  const scope = scopeOf(body);
   // platform 暴露 memory 实例（purpose 复用既有存储，S2 purposeMemory 访问器）
   const memory = ctx.platform.purposeMemory();
   if (!memory) { json(res, 500, { error: "purpose: memory instance unavailable" }); return; }
