@@ -86,8 +86,11 @@ export class RetrievalManager {
    * Called by the platform service after a successful delete.
    */
   async deleteVector(id: string): Promise<void> {
-    if (!this.vectorStore) return;
-    await this.vectorStore.delete([id]);
+    // 🔴 2026-12-01 修：三级联清（此前只清 vectorStore，生产未配置＝静默 no-op，
+    // memory_vectors 缓存与进程内 Map 永不清理 → 730 孤儿，DSH 验收抓出）。
+    this.docVectorCache.delete(id);
+    if (this.vectorCache?.deleteMany) this.vectorCache.deleteMany([id]);
+    if (this.vectorStore) await this.vectorStore.delete([id]);
   }
 
   async search(

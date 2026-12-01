@@ -114,4 +114,48 @@ export class SqliteVectorCache {
       return -1;
     }
   }
+
+  /** 🔴 2026-12-01 修（DSH 验收抓出）：删除记忆必须级联清缓存向量。
+   * 此前 forget()→deleteVector() 只清 vectorStore（生产未配置＝no-op），
+   * memory_vectors 永不清理 → 730 条孤儿（存量实测）。缓存是派生数据，
+   * 删除 fail-open 不阻断主删除，但必须尝试。 */
+  deleteMany(ids: string[]): number {
+    if (ids.length === 0) return 0;
+    try {
+      this.ensure();
+      const db = openSqliteDatabase(this.filePath);
+      let deleted = 0;
+      const CHUNK = 400;
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        for (let i = 0; i < ids.length; i += CHUNK) {
+          const slice = ids.slice(i, i + CHUNK);
+          const marks = slice.map(() => "?").join(",");
+          const r = db.prepare(`DELETE FROM memory_vectors WHERE id IN (${marks})`).run(...slice);
+          deleted += Number(r.changes ?? 0);
+        }
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+      return deleted;
+    } catch {
+      return 0; // fail-open：缓存清理失败不阻断删除主路径
+    }
+  }
+
+  /** 存量孤儿清理（id 不在 memory_items）。返回删除行数。 */
+  pruneOrphans(): number {
+    try {
+      this.ensure();
+      const db = openSqliteDatabase(this.filePath);
+      const r = db
+        .prepare("DELETE FROM memory_vectors WHERE id NOT IN (SELECT id FROM memory_items)")
+        .run();
+      return Number(r.changes ?? 0);
+    } catch {
+      return 0;
+    }
+  }
 }

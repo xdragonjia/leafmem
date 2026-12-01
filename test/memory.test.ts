@@ -751,3 +751,44 @@ test("E4.2: section 短语命中使同主题块上位；section 不匹配时不�
   assert.ok(!other.length || other[0].record.id !== matched.id || other.length <= 2,
     "无关查询不应因 section 存在而被抬高");
 });
+
+test("forget cascades to persistent vector cache (2026-12-01 orphan fix)", async () => {
+  const { SqliteMemoryStore } = await import("../src/core/storage.js");
+  const { SqliteVectorCache } = await import("../src/retrieval/vector-cache.js");
+  const dir = await mkdtemp(join(tmpdir(), "leafmem-vecdel-"));
+  const dbPath = join(dir, "memory.sqlite");
+  const store = new SqliteMemoryStore(dbPath);
+  const vectorCache = new SqliteVectorCache(dbPath);
+  const memory = createLeafMem({
+    store,
+    // 非 hash provider 才走 embedDocuments→putMany 缓存填充路径（hash 有早退分支）
+    retrieval: { vectorCache, embeddingProvider: { id: "test-embed", async embedQuery(t) { return [t.length % 7 / 7, 0.5, 0.25]; }, async embedDocuments(ts) { return ts.map((t) => [t.length % 7 / 7, 0.5, 0.25]); } } },
+  });
+  const scope = { type: "agent" as const, id: "vecdel-test" };
+  const record = await memory.remember({
+    scope, kind: "lesson",
+    content: "删除级联测试记录：forget 必须清 memory_vectors 缓存行，防孤儿向量累积（2026-12-01 DSH 验收抓出 730 条存量孤儿）。",
+    dedupe: false,
+  });
+  // 触发缓存填充：retrieval.recall（生产真实通道）走 searchBuiltin→embedDocuments→putMany；
+  // memory.search 是 lexical 层不触向量缓存（2026-12-01 调试确认）
+  await (memory as any).retrieval.recall("删除级联测试", { scopes: [scope], maxResults: 5 });
+  assert.ok(vectorCache.count() >= 1, "search 后缓存应有向量行（分母守卫）");
+  const before = vectorCache.count();
+
+  await memory.forget(record.id);
+
+  // 正例：被删记录的缓存行必须消失
+  const { openSqliteDatabase } = await import("../src/system/sqlite.js");
+  using db = openSqliteDatabase(dbPath);
+  const row = db.prepare("SELECT COUNT(*) AS n FROM memory_vectors WHERE id = ?").get(record.id) as { n: number };
+  assert.equal(row.n, 0, "forget 后该 id 的缓存向量必须被级联删除");
+  assert.ok(vectorCache.count() < before, "缓存总行数应下降");
+
+  // 负例注入：手工造孤儿行，pruneOrphans 必须清掉
+  db.prepare("INSERT INTO memory_vectors (id, model_id, updated_at, dims, vector) VALUES (?, ?, ?, ?, ?)")
+    .run("orphan-test-id", "test:model", new Date().toISOString(), 1, Buffer.alloc(4));
+  assert.equal(vectorCache.pruneOrphans(), 1, "pruneOrphans 应恰好清掉 1 条孤儿");
+  const orphanLeft = db.prepare("SELECT COUNT(*) AS n FROM memory_vectors WHERE id NOT IN (SELECT id FROM memory_items)").get() as { n: number };
+  assert.equal(orphanLeft.n, 0, "清理后全库孤儿必须为 0");
+});

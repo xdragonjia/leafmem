@@ -50,5 +50,7 @@ export type RetrievalManagerOptions = {
   vectorCache?: {
     getMany(ids: string[], modelId: string): Map<string, { updatedAt: string; modelId: string; vector: number[] }>;
     putMany(entries: Array<{ id: string; updatedAt: string; modelId: string; vector: number[] }>): void;
+    /** 2026-12-01：删除级联清缓存（防孤儿向量）。可选以兼容旧实现。 */
+    deleteMany?(ids: string[]): number;
   };
 };
