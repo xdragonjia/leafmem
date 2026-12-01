@@ -559,7 +559,7 @@ async function renderDashboard(el) {
         <div class="kpi c4" style="cursor:pointer" onclick="jumpTasks()" title="去任务上下文（工作态，非记忆类型）"><div class="lbl">任务上下文</div><div class="val">${stats.taskCount ?? 0}</div><div class="sub">工作态 · 非记忆类型 · ${Object.keys(stats.scopes || {}).length} 个范围</div></div>
       </div>
       <div class="grid2" style="grid-template-columns:1fr 1fr 1fr;grid-template-areas:'types sources events' 'profile profile events';align-items:start">
-        <div class="card" style="grid-area:types">
+        <div class="card" style="grid-area:types;align-self:stretch">
           <h3>记忆类型分布 <span class="sub">${esc(scopeName(state.scope))}</span></h3>
           ${kinds.length ? kinds.slice(0, 8).map(([k, n]) => `
             <div class="bar-row" style="cursor:pointer" onclick="jumpExplorer('${esc(k)}')" title="按类型筛选 ${esc(k)}">
@@ -568,7 +568,7 @@ async function renderDashboard(el) {
               <span class="num" title="${n} 条 · ${((n / (stats.totalMemories || 1)) * 100).toFixed(1)}%">${n}</span>
             </div>`).join('') : '<div class="empty"><div class="msg">该范围暂无记忆</div></div>'}
         </div>
-        <div class="card" style="grid-area:sources">
+        <div class="card" style="grid-area:sources;align-self:stretch">
           <h3>来源分布 <span class="sub">${fmtDate(stats.oldestMemory)} → ${fmtDate(stats.newestMemory)}</span></h3>
           ${Object.entries(stats.sources || {}).sort((a,b)=>b[1]-a[1]).slice(0,SOURCE_TOP_N).map(([k,n]) => `
             <div class="bar-row" style="cursor:pointer" onclick="jumpExplorer(null,'${esc(k)}')" title="按来源筛选 ${esc(k)}">
