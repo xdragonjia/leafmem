@@ -1,3 +1,10 @@
+## [Unreleased] - 2026-12-01（dsh-leafmem 写入能力：remember/update 工具＋lossless 修复）
+
+- dsh-leafmem 新增 `leafmem_memory_remember`/`leafmem_memory_update` 工具（小龙授权「给 DSH 写入能力」）。机械守卫在插件层：scope 硬绑定拓扑字符串 agent:<scopeId>（禁模型传 scope 防错池）；kind 白名单六类；content 100–6000 字符；写后 GET 核 createdAt/mergedOver 分辨 created/merged（B89 纪律）；source=manual＋metadata.writer=dsh 溯源；不开 delete 面。
+- 🔴 P0 修复（DSH 验收抓出）：成功路径 `warning: undefined` 致返回值非 lossless JSON，DSH 工具层拒收——所有未合并写入（绝大多数）调用方收到 ToolCallError 而服务端已写成功。改按需挂字段；index.mjs/index.ts 同步。
+- 真实验收四件套：官方 Node 导入＋三负例（kind/短/长）；DSH 真实会话 remember→recall 命中 score 0.99＋recallCount 反向印证；修复后复验 remember/update/DELETE 三步全过（204→404）；测试记录双条已清。
+- 教训：工具返回值禁含 undefined 键（lossless JSON 是 DSH 工具层硬约束）；「未测分支静默」再现——合并路径正常、未合并路径全错。
+
 ## [Unreleased] - 2026-11-30（人格判断链：从动机数值到可修正人格）
 
 - PersonaState 增加 beliefs：对象键、陈述、处境、反例、不确定性、自身反思、证据、验证次数与只追加指纹修订；同一对象只显示最新版本，历史用于验证与回顾。

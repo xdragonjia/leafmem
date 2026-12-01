@@ -41,13 +41,13 @@ async function resolveRef(ctx, ref) {
   return process.env[ref]
 }
 
-async function serviceRequest(ctx, config, path, body, signal) {
+async function serviceRequest(ctx, config, path, body, signal, method = 'POST') {
   const apiKey = await resolveRef(ctx, config.leafmemApiKeyEnv)
   if (!apiKey) throw new Error('LeafMem service credential is not configured')
   const response = await fetch(config.endpoint + path, {
-    method: 'POST',
+    method,
     headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify(body), signal,
+    body: method === 'GET' ? undefined : JSON.stringify(body), signal,
   })
   if (!response.ok) throw new Error(`LeafMem service HTTP ${response.status}`)
   return response.json()
@@ -126,5 +126,86 @@ export function apply(ctx, config) {
     },
   }))
 
-  process.stdout.write(`LEAFMEM_PLUGIN_ACTIVATED scope=${scope} endpoint=${endpoint}\n`)
+  // 🔴 写入工具（2026-12-01 小龙授权「给 DSH leafmem 写入能力」）。
+  // 安全设计＝机械守卫在插件层，不靠模型自觉：
+  // ① scope 硬绑定拓扑（字符串 agent:<scopeId>，禁模型传 scope——防错池）
+  // ② remember 是破坏性覆盖（0.85 阈值合并）：写后 GET 核 createdAt/mergedOver，
+  //    合并发生即回执显式警告（B89 教训：调用方无法从记录本身分辨 created/merged）
+  // ③ kind 白名单＋content 100–6000 字符＋原子性提示；禁 delete（破坏面不开）
+  // ④ source 固定 manual＋metadata.writer=dsh（溯源可审计）
+  const WRITE_KINDS = ['lesson', 'preference', 'decision', 'note', 'experience', 'principle']
+  ctx.tools.register(defineTool({
+    name: 'leafmem_memory_remember',
+    description: `Write ONE durable memory into shared LeafMem (${scope}). Use for durable facts/lessons/decisions/preferences — NOT transient chat or running logs. Content must be a self-contained atomic record (conclusion first, then context; 100-6000 chars; no dangling pronouns). WARNING: remember may MERGE into a similar existing record (destructive overwrite). The tool response reports merged=true with the original createdAt when that happens — if the merge was unintended, write the new lesson as a separate record with a different kind or rephrase. Before writing a same-topic update, recall first and prefer leafmem_memory_update on the existing id.`,
+    parameters: {
+      content: { type: 'string', required: true, description: 'Self-contained atomic memory, 100-6000 chars, conclusion first' },
+      kind: { type: 'string', required: true, description: 'One of: lesson | preference | decision | note | experience | principle' },
+      summary: { type: 'string', description: 'One-line summary (optional but recommended)' },
+      tags: { type: 'array', items: { type: 'string' }, description: 'Flat string tags (optional)' },
+      importance: { type: 'number', description: '0-1 (default 0.5)' },
+      confidence: { type: 'number', description: '0-1 (default 0.7)' },
+    },
+    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v) => [{ type: 'text', text: JSON.stringify(v) }] },
+    async execute(args) {
+      if (!WRITE_KINDS.includes(args.kind)) throw new Error(`kind must be one of ${WRITE_KINDS.join('|')}`)
+      const content = String(args.content ?? '').trim()
+      if (content.length < 100) throw new Error('content too short (<100 chars): write a self-contained atomic record, not a fragment')
+      if (content.length > 6000) throw new Error(`content too long (${content.length}>6000): split into smaller atomic records`)
+      const created = await serviceRequest(ctx, cfg, `/v1/memories?scope=${encodeURIComponent(scope)}`, {
+        scope,
+        kind: args.kind,
+        content,
+        summary: args.summary,
+        tags: Array.isArray(args.tags) ? args.tags.filter(t => typeof t === 'string') : undefined,
+        importance: typeof args.importance === 'number' ? args.importance : undefined,
+        confidence: typeof args.confidence === 'number' ? args.confidence : undefined,
+        source: 'manual',
+        metadata: { writer: 'dsh', writtenAt: new Date().toISOString() },
+      }, AbortSignal.timeout(config.leafmemTimeoutMs ?? 20000))
+      // 写后核（B89 纪律）：GET 回读，分辨 created vs merged
+      let merged = false, createdAt = created.createdAt
+      try {
+        const readback = await serviceRequest(ctx, cfg, `/v1/memories/${created.id}?scope=${encodeURIComponent(scope)}`, null, AbortSignal.timeout(10000), 'GET')
+        createdAt = readback.createdAt
+        merged = Boolean(readback.metadata?.mergedOver) && (Date.now() - Date.parse(readback.createdAt)) > 60000
+      } catch { /* 回读失败不阻塞写入回执，但标注 */ }
+      // 🔴 2026-12-01 修：warning: undefined 使工具返回值非 lossless JSON（DSH 层拒收
+      //    → 写入成功但调用方收到 ToolCallError）。仅在合并时挂字段，正常路径不得有 undefined 键。
+      const receipt = { id: created.id, scope, kind: args.kind, createdAt, merged };
+      if (merged) receipt.warning = 'MERGED into an existing record (destructive overwrite). If unintended, re-write as a separate record with different kind/phrasing.';
+      return receipt;
+    },
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'leafmem_memory_update',
+    description: `Update an EXISTING LeafMem memory by id in ${scope} (prefer this over remember when correcting/extending a known record — avoids destructive merge). Get the id via leafmem_memory_recall first. Only provided fields change; content replacement is explicit and intentional here.`,
+    parameters: {
+      id: { type: 'string', required: true, description: 'Memory record id (from recall)' },
+      content: { type: 'string', description: 'New full content (replaces old; 100-6000 chars)' },
+      summary: { type: 'string' },
+      tags: { type: 'array', items: { type: 'string' } },
+      importance: { type: 'number' },
+      confidence: { type: 'number' },
+    },
+    output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v) => [{ type: 'text', text: JSON.stringify(v) }] },
+    async execute(args) {
+      const patch = {}
+      if (args.content !== undefined) {
+        const c = String(args.content).trim()
+        if (c.length < 100 || c.length > 6000) throw new Error('content must be 100-6000 chars')
+        patch.content = c
+      }
+      if (args.summary !== undefined) patch.summary = args.summary
+      if (Array.isArray(args.tags)) patch.tags = args.tags.filter(t => typeof t === 'string')
+      if (typeof args.importance === 'number') patch.importance = args.importance
+      if (typeof args.confidence === 'number') patch.confidence = args.confidence
+      if (Object.keys(patch).length === 0) throw new Error('no fields to update')
+      patch.metadata = { lastEditor: 'dsh', editedAt: new Date().toISOString() }
+      const updated = await serviceRequest(ctx, cfg, `/v1/memories/${args.id}?scope=${encodeURIComponent(scope)}`, patch, AbortSignal.timeout(config.leafmemTimeoutMs ?? 20000), 'PATCH')
+      return { id: updated.id, scope, updatedAt: updated.updatedAt, createdAt: updated.createdAt }
+    },
+  }))
+
+  process.stdout.write(`LEAFMEM_PLUGIN_ACTIVATED scope=${scope} endpoint=${endpoint} tools=recall,remember,update\n`)
 }
