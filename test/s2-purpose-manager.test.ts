@@ -65,11 +65,11 @@ test("goals: form from materials, select with risk/rotation, outcome learning", 
   assert.ok(sel);
   // 回执：采纳→confirmed+置信度升
   await pm.saveGoal(sel!);
-  const after = await pm.applyOutcome(sel!, "adopted");
+  const after = (await pm.applyOutcome(sel!, "adopted")).goal;
   assert.equal(after.status, "confirmed");
   assert.ok(after.confidence > sel!.confidence);
   // 拒绝→rejected+置信度降
-  const rej = await pm.applyOutcome(after, "rejected");
+  const rej = (await pm.applyOutcome(after, "rejected")).goal;
   assert.equal(rej.status, "rejected");
   assert.ok(rej.confidence < after.confidence);
   // rejected 不再被评选
@@ -189,8 +189,8 @@ test("selectGoal: learning insight outranks backlog restatement; evidence persis
   const selected = pm.selectGoal([backlog, learning], [], drives);
   assert.equal(selected?.id, "g-learn");
   await pm.saveGoal(learning);
-  const stored = (await pm.listGoals()).find((g) => g.id === "g-learn");
-  assert.equal(stored?.evidence[0]?.source, "learning");
+  const stored = (await pm.listGoals()).find((g) => g.intent === learning.intent);
+  assert.equal(stored?.evidence[0]?.source, "learning", "稳定 ID 应能回读原记录及 learning 证据");
 });
 
 // Q3（2026-11-30）：目标身份去漂移——同素材跨域/文本日更不得重复建卡，过期全状态过滤。
@@ -217,6 +217,9 @@ test("goalIdentityKey: stable across domain drift and daily-action text churn (Q
   assert.equal(g, h);
   // 不同问句仍不同身份
   assert.notEqual(g, goalIdentityKey("self", "学习 AI记忆与人格：学习手账与领域 Wiki 怎样以最小成本保鲜，并让矛盾、过时与未覆盖部分持续可见？"));
+  // 仅末尾补充进度不得改变稳定身份；真正更换问句仍须不同。
+  const withProgress = "学习 AI记忆与人格：领域知识需要哪些真实任务证据与复现次数，才能晋升为稳定晶体或技能？（11-30已验证）";
+  assert.equal(g, goalIdentityKey("self", withProgress));
 });
 
 test("formGoals: same material across drives/domain drift yields one goal (Q3 negative)", () => {
@@ -232,9 +235,9 @@ test("formGoals: same material across drives/domain drift yields one goal (Q3 ne
   assert.equal(g1.length, 1);
   assert.equal(g2.length, 1);
   assert.notEqual(g1[0]!.domain, g2[0]!.domain, "test must exercise real domain drift");
-  // 域不同（分类标签）但稳定身份 key 相同 → 不再建两条
+  // 域不同（分类标签）但稳定身份 key 与公开 ID 均相同。
   assert.equal((g1[0] as any).goalKey, (g2[0] as any).goalKey);
-  assert.notEqual(g1[0]!.id, g2[0]!.id); // 旧 id 含域必不同，正是原重复根因
+  assert.equal(g1[0]!.id, g2[0]!.id);
 });
 
 test("saveGoal: cross-domain and text-churn merges into one record, TTL refreshed (Q3)", async () => {
@@ -260,13 +263,13 @@ test("listGoals: expired non-hypothesis goals hidden, done kept (Q3)", async () 
   const memory = createLeafMem({ store: new InMemoryStore() });
   const pm = new PurposeManager(memory, scope);
   const base = { owner: "self" as const, object: "x", intent: "某个已确认但过期的目标假设文本", confidence: 0.5, value: 0.5, urgency: 0.2, risk: 0.1, evidence: [], attempts: 1, createdAt: 0, lastSeenAt: 0 };
-  await pm.saveGoal({ ...base, id: "g-exp", domain: "verify", status: "confirmed", expiresAt: Date.now() - 1000 });
-  await pm.saveGoal({ ...base, id: "g-done", domain: "verify", status: "done", expiresAt: Date.now() - 1000, intent: "某个已完成的目标假设文本留审计" });
-  await pm.saveGoal({ ...base, id: "g-live", domain: "verify", status: "hypothesis", expiresAt: Date.now() + 86_400_000, intent: "某个仍活跃的目标假设文本" });
+  const expired = await pm.saveGoal({ ...base, id: "g-exp", domain: "verify", status: "confirmed", expiresAt: Date.now() - 1000 });
+  const done = await pm.saveGoal({ ...base, id: "g-done", domain: "verify", status: "done", expiresAt: Date.now() - 1000, intent: "某个已完成的目标假设文本留审计" });
+  const live = await pm.saveGoal({ ...base, id: "g-live", domain: "verify", status: "hypothesis", expiresAt: Date.now() + 86_400_000, intent: "某个仍活跃的目标假设文本" });
   const list = await pm.listGoals();
-  assert.ok(!list.some((g) => g.id === "g-exp"), "expired confirmed must hide");
-  assert.ok(list.some((g) => g.id === "g-done"), "done kept for audit");
-  assert.ok(list.some((g) => g.id === "g-live"));
+  assert.ok(!list.some((g) => g.id === expired.id), "expired confirmed must hide");
+  assert.ok(list.some((g) => g.id === done.id), "done kept for audit");
+  assert.ok(list.some((g) => g.id === live.id));
 });
 
 test("formGoals: thought-source fragments rejected, backlog/goals structured pass (B104)", () => {
@@ -281,6 +284,48 @@ test("formGoals: thought-source fragments rejected, backlog/goals structured pas
   // 碎片thought不生成goal；完整thought＋backlog结构化文本生成
   assert.ok(!goals.some((g) => g.intent.includes("表格碎片")));
   assert.ok(goals.length >= 1);
+});
+
+test("goal identity: stable public id, legacy alias, outcome persistence and idempotent receipt", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const text = "学习 AI记忆与人格：哪些人格判断应在两次独立真实任务验证后固化，哪些应因反例撤回？";
+  const low = { learn: 0.9, fix: 0.1, improve: 0.1, verify: 0.1, share: 0.1, create: 0.1 };
+  const high = { learn: 0.1, fix: 0.1, improve: 0.1, verify: 0.9, share: 0.1, create: 0.1 };
+  const first = pm.formGoals([{ text, source: "learning", id: "learn-proof", owner: "self" }], low)[0]!;
+  const saved = await pm.saveGoal(first);
+  assert.equal(saved.id, first.id);
+  assert.equal(saved.goalKey, first.goalKey);
+
+  // 存量坏卡片 ID 登记为别名；权威公开 ID 不变。
+  saved.legacyIds = ["g-wv329y"];
+  const aliased = await pm.saveGoal(saved);
+  assert.deepEqual(aliased.legacyIds, ["g-wv329y"]);
+  assert.equal(aliased.id, saved.id);
+
+  const drifted = pm.formGoals([{ text, source: "learning", id: "learn-proof", owner: "self" }], high)[0]!;
+  assert.equal(drifted.id, saved.id, "domain drift must not change public id");
+  const adopted = await pm.applyOutcome(drifted, "adopted", "receipt-20261201");
+  assert.equal(adopted.idempotent, false);
+  assert.equal(adopted.goal.status, "confirmed");
+  assert.equal(adopted.goal.attempts, 1);
+  assert.ok(Math.abs(adopted.goal.confidence - (drifted.confidence + 0.03)) < 1e-12);
+
+  // 负例一：普通 select 素材重刷不得把回执状态覆盖回 hypothesis。
+  const refreshed = pm.formGoals([{ text, source: "learning", id: "learn-proof", owner: "self" }], low)[0]!;
+  const afterRefresh = await pm.saveGoal(refreshed);
+  assert.equal(afterRefresh.status, "confirmed");
+  assert.equal(afterRefresh.attempts, 1);
+  assert.equal(afterRefresh.confidence, adopted.goal.confidence);
+
+  // 负例二：同回执重试幂等；同键不同结论必须冲突。
+  const duplicate = await pm.applyOutcome(afterRefresh, "adopted", "receipt-20261201");
+  assert.equal(duplicate.idempotent, true);
+  assert.equal(duplicate.goal.attempts, 1);
+  await assert.rejects(() => pm.applyOutcome(duplicate.goal, "rejected", "receipt-20261201"), /different outcome/);
+  const final = (await pm.listGoals()).find((g) => g.id === saved.id)!;
+  assert.equal(final.status, "confirmed");
+  assert.equal(final.attempts, 1);
 });
 
 test("persona belief: own reflection, contextual chain, verification and tamper detection", async () => {

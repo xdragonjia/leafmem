@@ -123,25 +123,45 @@ export async function handlePurposeRoutes(
     const persona = await pm.getPersona();
     const materials = (Array.isArray(body.materials) ? body.materials : []) as { text: string; source: string; owner?: GoalOwner; at?: number; id?: string }[];
     const drives = pm.evolveDrives(persona, materials, Number(body.hoursSinceOwner) || 24);
-    await pm.saveDrives(drives, String(body.emotion ?? ""));
-    const goals = pm.formGoals(materials, drives);
-    for (const g of goals) await pm.saveGoal(g);
-    const recent = await pm.listGoals();
-    const selected = pm.selectGoal(goals, recent.slice(-5), drives);
-    json(res, 200, { drives, goals, selected }); return;
+    const dryRun = body.dryRun === true;
+    // dry-run 只读：不得演化 drives、建/刷 goal 或延长 TTL（晨间预演不是生产写入）。
+    if (!dryRun) {
+      await pm.saveDrives(drives, String(body.emotion ?? ""));
+      const fresh = pm.formGoals(materials, drives);
+      // 卡片只能消费保存并回读后的权威对象，不能用 fresh 的临时 ID。
+      for (const g of fresh) await pm.saveGoal(g);
+    }
+    const candidates = await pm.listGoals();
+    const selected = pm.selectGoal(candidates, candidates.slice(-5), drives);
+    json(res, 200, { drives, goals: candidates, selected, dryRun }); return;
   }
   // 回执学习
   if (path === "/v1/purpose/outcome") {
     const goalId = String(body.goalId ?? "");
+    const receiptKey = String(body.receiptKey ?? "");
     const outcome = String(body.outcome ?? "") as "adopted" | "ignored" | "rejected" | "done";
     if (!goalId || !["adopted", "ignored", "rejected", "done"].includes(outcome)) {
       json(res, 400, { error: "goalId and valid outcome required" }); return;
     }
     const goals = await pm.listGoals();
-    const goal = goals.find((g) => g.id === goalId);
+    const goal = goals.find((g) => g.id === goalId || (g.legacyIds ?? []).includes(goalId));
     if (!goal) { json(res, 404, { error: "goal not found" }); return; }
-    const next = await pm.applyOutcome(goal, outcome);
-    json(res, 200, next); return;
+    // 即使调用方拿旧别名，也按当前权威记录查幂等键，避免回读失败后重试重复计数。
+    const allRecords = await memory.list({ scopes: [scope], limit: 5000 });
+    const record = allRecords.find((r) => r.kind === "goal" && r.metadata?.goalId === goal.id);
+    const previous = ((record?.metadata?.outcomeReceipts ?? []) as { key: string; outcome: string }[])
+      .find((r) => r.key === receiptKey);
+    if (previous) {
+      if (previous.outcome !== outcome) { json(res, 409, { error: "receipt key already used with a different outcome" }); return; }
+      json(res, 200, { ...goal, requestedGoalId: goalId, idempotent: true }); return;
+    }
+    try {
+      const { goal: next, idempotent } = await pm.applyOutcome(goal, outcome, receiptKey);
+      // 对 HTTP 调用方保持原 WorkGoal 字段兼容，并显式返回权威 ID/幂等结果。
+      json(res, 200, { ...next, requestedGoalId: goalId, idempotent }); return;
+    } catch (e) {
+      json(res, 409, { error: e instanceof Error ? e.message : "outcome conflict" }); return;
+    }
   }
 
   json(res, 404, { error: "Unknown purpose route" });

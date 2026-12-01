@@ -67,6 +67,10 @@ export interface WorkGoal {
   urgency: number;
   risk: number;
   status: GoalStatus;
+  /** 稳定业务身份；domain、素材日更措辞均不参与。 */
+  goalKey?: string;
+  /** 历史卡片生成的错误/旧格式 ID，只用于回执别名解析。 */
+  legacyIds?: string[];
   evidence: { id?: string; text: string; source: string; at: number }[];
   /** 战略层对齐（GOALS.md G1-G5），value 加分依据。 */
   alignsTo?: string;
@@ -209,9 +213,9 @@ function fnv(s: string): string {
   return (h >>> 0).toString(36);
 }
 
-/** 目标假设 id（内容指纹；thought id 亦用）。 */
-function goalId(owner: string, domain: string, object: string, intent: string): string {
-  return `g-${fnv(`${owner}|${domain}|${object}|${intent}`)}`;
+/** 目标公开 ID 只由稳定业务身份派生，禁止 domain/object 等易变字段进入。 */
+function goalId(owner: string, _domain: string, _object: string, intent: string): string {
+  return `g-${fnv(goalIdentityKey(owner, intent))}`;
 }
 
 /**
@@ -224,7 +228,7 @@ function goalId(owner: string, domain: string, object: string, intent: string): 
  */
 export function goalIdentityKey(owner: string, text: string): string {
   const anchor = /\*\*(B\d+)\*\*/.exec(text) ?? /(?:^|[^A-Za-z0-9])(G\d+)(?=[：:*\s]|$)/.exec(text);
-  let base = anchor ? anchor[1]! : String(text ?? "").replace(/[*`#>]/g, "").replace(/\s+/g, " ").trim();
+  let base = anchor ? anchor[1]! : String(text ?? "").replace(/\s*[（(]\d{1,2}[-/]\d{1,2}[^（）()]*[）)]\s*$/, "").replace(/[*`#>]/g, "").replace(/\s+/g, " ").trim();
   // Q3b：thought 流素材带动态主题前缀（「学习 AI记忆与人格：」随会话变化）——
   // 身份取核心问句（前缀后≥12字），同问句跨主题不建新卡；短正文不剥（防误吞）。
   if (!anchor) {
@@ -521,57 +525,87 @@ export class PurposeManager {
     return scored[0]?.g ?? null;
   }
 
-  /** 回执学习（小龙采纳/忽略/纠正→置信度±、状态迁移）。 */
-  async applyOutcome(goal: WorkGoal, outcome: "adopted" | "ignored" | "rejected" | "done"): Promise<WorkGoal> {
-    const next = { ...goal, attempts: goal.attempts + 1, lastSeenAt: Date.now() };
-    if (outcome === "adopted") { next.confidence = Math.min(0.95, goal.confidence + 0.03); next.status = "confirmed"; }
-    else if (outcome === "ignored") { next.confidence = Math.max(0.05, goal.confidence - 0.01); }
-    else if (outcome === "rejected") { next.confidence = Math.max(0.05, goal.confidence - 0.03); next.status = "rejected"; }
+  /** 幂等回执：相同 receiptKey 重试不增加 attempts；同键异结论返回冲突。 */
+  async applyOutcome(goal: WorkGoal, outcome: "adopted" | "ignored" | "rejected" | "done", receiptKey = ""): Promise<{ goal: WorkGoal; idempotent: boolean }> {
+    const key = receiptKey.trim();
+    const records = await this.memory.list({ scopes: [this.scope], limit: 5000 });
+    const current = records.find((r) => r.kind === "goal" && r.metadata?.goalId === goal.id);
+    if (!current) throw new Error("goal record missing");
+    const receipts = (current.metadata?.outcomeReceipts ?? []) as { key: string; outcome: string; at: string }[];
+    const previous = key ? receipts.find((r) => r.key === key) : undefined;
+    if (previous) {
+      if (previous.outcome !== outcome) throw new Error("receipt key already used with a different outcome");
+      const latest = (await this.listGoals()).find((g) => g.id === goal.id);
+      if (!latest) throw new Error("goal receipt readback failed");
+      return { goal: latest, idempotent: true };
+    }
+    // 以最新权威记录计算，防止旧快照覆盖学习结果。
+    const stored = (await this.listGoals()).find((g) => g.id === goal.id);
+    if (!stored) throw new Error("goal not active");
+    const next = { ...stored, attempts: stored.attempts + 1, lastSeenAt: Date.now() } as WorkGoal & { outcomeReceipts?: { key: string; outcome: string; at: string }[] };
+    if (outcome === "adopted") { next.confidence = Math.min(0.95, stored.confidence + 0.03); next.status = "confirmed"; }
+    else if (outcome === "ignored") { next.confidence = Math.max(0.05, stored.confidence - 0.01); }
+    else if (outcome === "rejected") { next.confidence = Math.max(0.05, stored.confidence - 0.03); next.status = "rejected"; }
     else if (outcome === "done") { next.status = "done"; }
-    await this.saveGoal(next);
-    return next;
+    if (key) next.outcomeReceipts = [...receipts, { key, outcome, at: new Date().toISOString() }].slice(-50);
+    const verified = await this.persistGoal(next, true);
+    if (verified.status !== next.status || verified.attempts !== next.attempts
+        || Math.abs(verified.confidence - next.confidence) > 1e-12) {
+      throw new Error("goal outcome readback mismatch");
+    }
+    return { goal: verified, idempotent: false };
   }
 
-  async saveGoal(goal: WorkGoal): Promise<void> {
+  async saveGoal(goal: WorkGoal): Promise<WorkGoal> {
+    return this.persistGoal(goal, false);
+  }
+
+  private async persistGoal(goal: WorkGoal & { outcomeReceipts?: { key: string; outcome: string; at: string }[] }, fromOutcome: boolean): Promise<WorkGoal> {
     const records = await this.memory.list({ scopes: [this.scope], limit: 5000 });
     const goalRecords = records.filter((r) => r.kind === "goal");
-    const key = (goal as { goalKey?: string }).goalKey ?? goalIdentityKey(goal.owner, goal.intent);
-    // 🔴 Q3 三级去重：稳定身份 key → 精确 id → 同 owner 内容相似（存量无 key 记录兜底）。
-    //    原实现只按含域 id 精确匹配，域漂移/文本日更即建新卡（实证重复根因）。
-    let existing = goalRecords.find((r) => r.metadata?.goalKey === key)
-      ?? goalRecords.find((r) => r.metadata?.goalId === goal.id);
-    if (!existing) {
-      existing = goalRecords.find((r) => (r.metadata?.goalOwner ?? "self") === goal.owner
-        && textSimilarity(String(r.content ?? ""), goal.intent) >= 0.7);
-    }
+    const key = goal.goalKey ?? goalIdentityKey(goal.owner, goal.intent);
+    const legacyIds = [...new Set([goal.id, ...(goal.legacyIds ?? [])].filter((id) => id && !id.startsWith("g-g-")))];
+    // 稳定 key 是唯一的逻辑身份；不再用模糊文本相似度合并不同问题。
+    // 旧 id 匹配只用于兼容尚未回填 key 的存量记录，匹配后立即规范化 key。
+    const existing = goalRecords.find((r) => r.metadata?.goalKey === key)
+      ?? goalRecords.find((r) => !r.metadata?.goalKey && r.metadata?.goalId === goal.id);
+    const meta = {
+      ...(existing?.metadata ?? {}), goalKey: key,
+      goalId: `g-${fnv(key)}`, goalOwner: goal.owner,
+      // 候选刷新只更新分类；学习状态/置信度/attempts 保留权威值。
+      // outcome 通道则必须完整保存新学习态，不能走“旧值优先”。
+      goalDomain: goal.domain,
+      goalStatus: fromOutcome ? goal.status : ((existing?.metadata?.goalStatus as GoalStatus) ?? goal.status),
+      confidence: fromOutcome ? goal.confidence : (Number(existing?.metadata?.confidence) > 0 ? Number(existing?.metadata?.confidence) : goal.confidence),
+      value: Math.max(Number(existing?.metadata?.value) || 0, goal.value),
+      evidence: goal.evidence ?? (existing?.metadata?.evidence as WorkGoal["evidence"]) ?? [],
+      urgency: goal.urgency, risk: goal.risk,
+      attempts: fromOutcome ? goal.attempts : (Number(existing?.metadata?.attempts) || goal.attempts),
+      outcomeReceipts: goal.outcomeReceipts ?? (existing?.metadata?.outcomeReceipts ?? []),
+      legacyIds: [...new Set([...((existing?.metadata?.legacyIds as string[]) ?? []), ...legacyIds])].filter((id) => id !== `g-${fnv(key)}`),
+      alignsTo: goal.alignsTo ?? (existing?.metadata?.alignsTo as string) ?? "",
+      expiresAt: Math.max(Number(existing?.metadata?.expiresAt) || 0, goal.expiresAt),
+    };
     if (existing) {
-      const em = existing.metadata ?? {};
-      // 合并保留既有身份与学习态：id/域/状态/尝试数不随新素材漂移，置信取高，TTL 刷新。
-      const meta = {
-        ...em, goalKey: key,
-        goalId: (em.goalId as string) ?? goal.id,
-        goalOwner: goal.owner,
-        goalDomain: (em.goalDomain as WorkNeed) ?? goal.domain,
-        goalStatus: (em.goalStatus as GoalStatus) ?? goal.status,
-        // 学习态优先：既有置信非默认值时保留（回执学习成果不被新素材重算覆盖），
-        // 缺失/默认 0.3 时才取新计算值。
-        confidence: Number(em.confidence) > 0 && Number(em.confidence) !== 0.3 ? Number(em.confidence) : goal.confidence,
-        value: Math.max(Number(em.value) || 0, goal.value),
-        evidence: goal.evidence ?? (em.evidence as WorkGoal["evidence"]) ?? [],
-        urgency: goal.urgency, risk: goal.risk,
-        attempts: Number(em.attempts) || goal.attempts,
-        alignsTo: (em.alignsTo as string) || goal.alignsTo || "",
-        expiresAt: Math.max(Number(em.expiresAt) || 0, goal.expiresAt),
-      };
       await this.memory.update(existing.id, { metadata: meta, content: goal.intent });
     } else {
-      const meta = { goalId: goal.id, goalKey: key, goalOwner: goal.owner, goalDomain: goal.domain, goalStatus: goal.status, confidence: goal.confidence, value: goal.value, urgency: goal.urgency, risk: goal.risk, attempts: goal.attempts, alignsTo: goal.alignsTo ?? "", expiresAt: goal.expiresAt, evidence: goal.evidence ?? [] };
       await this.memory.remember({
         scope: this.scope, kind: "goal", content: goal.intent,
         summary: `目标假设｜${WORK_NEED_LABELS[goal.domain]}｜${goal.object.slice(0, 30)}`,
         importance: 0.6, tags: ["goal"], metadata: meta, dedupe: false,
       });
     }
+    // 保存返回值必须来自权威存储，禁止返回调用方的临时对象冒充落库成功。
+    // 保存后从底层记录构造对象：活跃池会过滤过期项，过期 done/rejected 仍需可审计。
+    const stored = (await this.memory.list({ scopes: [this.scope], limit: 5000 }))
+      .find((r) => r.kind === "goal" && r.metadata?.goalId === meta.goalId);
+    if (!stored) throw new Error(`goal save verification failed: ${meta.goalId}`);
+    return {
+      ...goal, id: meta.goalId, goalKey: key, legacyIds: meta.legacyIds,
+      // 普通候选刷新保留权威学习态；返回对象也必须与存储一致。
+      status: meta.goalStatus, confidence: meta.confidence, attempts: meta.attempts,
+      intent: stored.content, createdAt: Date.parse(stored.createdAt), lastSeenAt: Date.parse(stored.updatedAt),
+    };
   }
 
   async listGoals(): Promise<WorkGoal[]> {
@@ -593,6 +627,8 @@ export class PurposeManager {
         urgency: Number(m.urgency) || 0.2, risk: Number(m.risk) || 0.1,
         status, evidence: (m.evidence as WorkGoal["evidence"]) ?? [], alignsTo: (m.alignsTo as string) || undefined,
         attempts: Number(m.attempts) || 0, createdAt: Date.parse(r.createdAt), lastSeenAt: Date.parse(r.updatedAt), expiresAt,
+        goalKey: (m.goalKey as string) ?? goalIdentityKey((m.goalOwner as GoalOwner) ?? "self", r.content),
+        legacyIds: (m.legacyIds as string[]) ?? [],
       });
     }
     // Q3：池面按最近更新排序（新鲜度可见，配合 UI 更新列）
