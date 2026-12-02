@@ -215,8 +215,19 @@ export async function installAgent(
       const cfg = await readJsonObject(AGENTS[agent].configPath(options.home));
       const env = asObject(asObject(asObject(cfg.mcpServers).leafmem).env);
       const hookScopeId = stringValue(env.LEAFMEM_SCOPE_ID) ?? AGENTS[agent].scopeId;
-      const { installHostHooks } = await import("./hooks.js");
-      await installHostHooks(agent, { home: options.home, scopeId: hookScopeId });
+      const { installHostHooks, leafmemCliPath } = await import("./hooks.js");
+      const hookResult = await installHostHooks(agent, { home: options.home, scopeId: hookScopeId });
+      // 安装结果不能只靠上游 try/catch：CLI 是自动化主通道，部署文件必须在位。
+      // 读路径存在性与权限；内容一致校验由 installLeafmemCli 在复制时完成。
+      const { stat, readFile: readCli } = await import("node:fs/promises");
+      const cliPath = leafmemCliPath(options.home);
+      const cliStat = await stat(cliPath);
+      if (!cliStat.isFile() || (cliStat.mode & 0o111) === 0) {
+        throw new Error(`leafmem-cli not executable after install: ${cliPath}`);
+      }
+      const source = await readCli(new URL("../../ops/leafmem-cli.sh", import.meta.url));
+      const deployed = await readCli(cliPath);
+      if (!source.equals(deployed)) throw new Error("leafmem-cli deployed content mismatch");
       result.hooks = "installed";
     } catch {
       // Hook registration is best-effort; the SOUL.md rules remain the
