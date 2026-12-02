@@ -18,11 +18,14 @@
 
 ## 📖 目录
 
-1. [系统介绍](#-一系统介绍) —— 架构、四大 MCP 工具、分层记忆、自动化任务、纪律文件、主动加载通道
-2. [安装与升级](#-二安装与升级) —— 引导你的 Agent 完成安装 / 升级
-3. [使用说明](#-三使用说明) —— 用户怎么用、Agent 怎么用
-4. [基准测试](#-基准测试)
-5. [文档索引](#-文档索引)
+1. [系统介绍](#-一系统介绍) —— 整体架构 / 四大 MCP 工具 / 分层记忆与 scope / 召回引擎 / 周期性维护 / 纪律文件与 Hook / 自动化 CLI 通道 / **动机层（人格·驱动·惦记·目标）**
+2. [安装与升级](#-二安装与升级) —— Agent 引导安装升级 / 命令行 / 控制台与服务 / API Key / 环境变量总表
+3. [使用说明](#-三使用说明) —— 用户怎么用 / Agent 怎么用 / 纪律约定 / 实体词表 / 记忆链接与取代 / 日志回流 / 状态页
+4. [基准测试](#-四基准测试) —— LongMemEval / LoCoMo 三档配置实测
+5. [附录 A · 文档索引](#-附录-a-文档索引)
+6. [附录 B · 包入口](#-附录-b-包入口sdk-编程接入)
+7. [附录 C · 能力边界](#-附录-c-能力边界)
+8. [附录 D · 许可](#-附录-d-许可)
 
 ---
 
@@ -153,7 +156,7 @@ LeafMem 把记忆操作收敛为**四个面向闭环环节**的工具，每个�
 3. **task 层** —— 任务窗口（如有 taskId）
 4. **palace/retrieval 层** —— 加权检索结果
 
-加权信号：**词法重叠 + hash 向量 + 实体图谱加权 + FTS5 BM25 + recency + importance + principle 加成**，过期记录自动降权。**BGE-M3 向量化 + bge-reranker-v2-m3 重排为默认配置**：安装引导默认帮你配好（硅基流动免费额度即可，无需付费），开启后 LongMemEval R@10 从 93.4%（内置）提升到 98.2%（2026-10-22 重测，见[基准测试](#-基准测试)）；不配任何 Key 也能用内置检索运行，只是精度按基准表"内置"一行的水平。
+加权信号：**词法重叠 + hash 向量 + 实体图谱加权 + FTS5 BM25 + recency + importance + principle 加成**，过期记录自动降权。**BGE-M3 向量化 + bge-reranker-v2-m3 重排为默认配置**：安装引导默认帮你配好（硅基流动免费额度即可，无需付费），开启后 LongMemEval R@10 从 93.4%（内置）提升到 98.2%（见[基准测试](#-四基准测试)）；不配任何 Key 也能用内置检索运行，只是精度按基准表"内置"一行的水平。
 
 **蒸馏与画像默认免费**：reflect 蒸馏原则、profile 画像刷新由 `leafmem-maintenance` 运维技能驱动**宿主模型**完成，不需要任何额外 API Key（见 1.5）。SDK 编程接入场景另可在代码里给 `createLeafMem` 传自定义 inferencer 函数（见 [`docs/USAGE.md`](docs/USAGE.md)）；不配置时蒸馏降级关闭，核心召回不受影响。
 
@@ -190,13 +193,13 @@ LeafMem 把记忆操作收敛为**四个面向闭环环节**的工具，每个�
 - **UserPromptSubmit** → 自动调用 LeafMem 召回相关记忆，注入当前上下文（模型无需记得"先 recall"）；
 - **Stop** → 回合结束时自动 capture 本轮要点（显式"记住"请求、偏好等），不再依赖模型收尾时自觉 commit。
 
-这解决了纯规则模式下 `task_append` 不触发、commit 时机不可控的老问题——**记忆的写入与召回由机制保障，而非依赖模型自觉**。桥脚本零依赖、失败静默、心跳写 `~/.leafmem/hooks.log`；宿主不触发 hook 时自动降级回 SOUL.md 规则路径，两条路互为保险。
+**记忆的写入与召回由机制保障，不依赖模型自觉**。桥脚本零依赖、失败静默、心跳写 `~/.leafmem/hooks.log`；宿主不触发 hook 时自动降级回 SOUL.md 规则路径，两条路互为保险。
 
 > 🔒 **纪律铁律**：写入时 `importance`/`confidence` 必须是数字而非字符串；`tags` 是扁平数组。违反会被拒收。
 
 ### 1.7 自动化记忆通道：CLI-first（0.3.21）
 
-**问题背景**：自动化/定时会话中 `mcp__leafmem__*` 工具**恒不可用**——一次性自动化实测（2026-09-04，5.5.1 与 5.5.3 一致）直连调用返回 absent：宿主把自定义 MCP 工具塞进 deferred 索引后寻址失效，既不能直连也无法经 ToolSearch 发现。交互会话直连正常，两条路径的工具注册机制不同。**宿主行为不可控，自动化必须把独立通道作为主通道，而不是降级备胎。**
+自动化/定时会话中宿主 MCP 工具（`mcp__leafmem__*`）**恒不可用（预期行为，非故障）**，因此自动化通道以独立 CLI 为主通道，不依赖宿主工具注册。
 
 **leafmem-cli**：安装/升级时自动部署到 `~/.leafmem/leafmem-cli.sh`，封装 launchd 常驻 agent service（127.0.0.1:3377）的 HTTP API，与宿主 MCP 工具注册完全解耦。字段面对齐 HTTP 路由全集（tags/confidence/source/metadata/kinds/cursor 均支持）：
 
@@ -217,6 +220,35 @@ LeafMem 把记忆操作收敛为**四个面向闭环环节**的工具，每个�
 **自动化 CLI-first 纪律**（已写入 SOUL 模板，新安装/升级自动获得）：自动化会话读写 LeafMem **首选 leafmem-cli**；`mcp__leafmem__*` 恰在函数表时可顺带直调，但其缺席是**预期行为**而非故障，不得静默重试或判异常；CLI 不可达时先查 launchd 服务与 `~/.leafmem/agent-service.json`，最后才降级宿主会话搜索（只读）。
 
 > 写/删默认落 `agent:<scopeId>` scope（URL `?scope=` 参数）；`task_append` 无直接 HTTP 路由，用 `remember` + metadata.taskId 近似；tags 逗号分隔，metadata 传 JSON 对象字符串。
+
+### 1.8 动机层（purpose）
+
+记忆解决「知道什么」，动机层解决「此刻该做什么」——它是主动性的方向盘，不是又一个记忆类型。
+
+| 层 | 内容 | 存储 |
+|---|---|---|
+| **人格核心** persona-core | 稳定特质（同一特质 ≥3 次经历佐证才沉淀） | kind=`identity`, personaRole=core |
+| **人格判断链** beliefs | 可修正立场：对象键＋处境＋反例＋不确定性＋自身反思＋证据＋指纹修订 | kind=`identity`, personaRole=belief |
+| **驱动** drives | 工作六维倾向：弄明白/修复/改进/验证/分享/创造 | kind=`identity`, personaRole=drives |
+| **惦记** thoughts | 未成型想法素材（过完整性/性质/时效三闸） | kind=`thought` |
+| **目标池** goals | 目标假设→评选→回执结算 | kind=`goal` |
+
+链路：人格文本 → `bias` 地板（六维）→ `drives` 倾向 → 目标假设 → 晨间建议卡片 → 回执结算。
+人格判断链是「人格已被塑造成什么样」的集中账本：学习反思经 `/persona/belief` 写入，
+同 key 修订必须带前版指纹（`expectedPreviousHash`），外部材料原句/命令会被拒绝；
+真实任务验证（`verify:true`）累计后才从 tentative 晋升 verified；篡改旧版使 `/persona/verify` 变红。
+
+**API**（读支持 GET/POST，写 POST；完整字段与校验规则见 [`docs/API.md`](docs/API.md) §HTTP Purpose Routes）：
+```
+GET  /v1/purpose/persona | /goals | /thoughts     # 人格（core/bias/drives/beliefs）/ 目标池 / 惦记
+POST /v1/purpose/select | /thought | /outcome     # 目标评选 / 写惦记 / 回执结算
+POST /v1/purpose/persona/core | /growth | /belief | /verify   # 人格写入与修订链校验
+```
+
+**消费方**：console「🧭 动机层」页（人格核心＋**人格判断链卡**＋驱动＋目标池＋惦记）· WorkBuddy 晨间主动回合 · DSH `dsh-soul` 插件（前额叶块）· 日终复盘人格反哺 · SOUL daily 活页（当前判断＋反例）。
+
+🔴 **与记忆去重隔离**：`goal`/`thought` 是状态池（按 goalId/thoughtId 主键，dedupe:false），
+同文不同 ID **不是重复**（thought→goal 晋升保留同文属设计）；周维护禁归并禁删，白名单十种 kind。
 
 ---
 
@@ -338,19 +370,18 @@ LeafMem 开箱即用（不配任何 Key 时用内置检索工作）。在此基�
 | `LEAFMEM_EMBEDDINGS_PROVIDER` / `MODEL` / `BASE_URL` / `API_KEY` | 无 | 远程 embedding（默认建议 BGE-M3 / 硅基流动） |
 | `LEAFMEM_RERANK_URL` / `MODEL` / `API_KEY` / `TIMEOUT_MS` | 无 / — / 3000 | 交叉编码器重排（建议 bge-reranker-v2-m3） |
 
-#### 打分调优（v0.3.24 起，默认值已按实测调优）
+#### 打分调优（v0.3.24 起）
 
 | 变量 | 默认 | 作用与依据 |
 |---|---|---|
-| `LEAFMEM_LEXICAL_LEN_NORM` | **`sqrt`** | 词法长度归一。`off` 恢复旧行为。原实现是「查询覆盖率」，长文档恒得满分（5,100 字记录 `lexical=1.000`） |
-| `LEAFMEM_PRINCIPLE_BOOST_MODE` | **`tiebreak`** | `flat`=旧行为（`kind=principle` 无条件 +0.1）/ `off`=不加 / `tiebreak`=分差 ≤0.01 时才优先 |
+| `LEAFMEM_LEXICAL_LEN_NORM` | **`sqrt`** | 词法长度归一方式；`off` 恢复旧行为（查询覆盖率） |
+| `LEAFMEM_PRINCIPLE_BOOST_MODE` | **`tiebreak`** | principle 加成：`flat`=无条件 +0.1 / `off`=不加 / `tiebreak`=分差 ≤0.01 时才优先 |
 | `LEAFMEM_SECTION_BOOST` | **`0.2`** | section/aliases 的 3-gram 短语命中加成；`0` 关闭 |
-| `LEAFMEM_RERANK_TOP_K` | **`20`** | 每次送入重排的候选数（原 40）。实测 20 的质量不降、p50 少 700ms |
-| `LEAFMEM_RERANK_DOC_CHARS` | **`4000`** | 送入重排的每篇文档截断长度（原先整篇送）。实测截断越狠质量越差，4000 是饱和点 |
-| `LEAFMEM_STATUS_PAGE_MAX` | **`0`（关）** | 状态页目录注入上限。`0`＝不注入；设 `12` 恢复注入（每条约 640 字上下文，实测对检索指标无影响，见 §3.7） |
+| `LEAFMEM_RERANK_TOP_K` | **`20`** | 每次送入重排的候选数 |
+| `LEAFMEM_RERANK_DOC_CHARS` | **`4000`** | 送入重排的每篇文档截断长度（字符） |
+| `LEAFMEM_STATUS_PAGE_MAX` | **`0`（关）** | 状态页目录注入上限。`0`＝不注入；设 `12` 开启（见 §3.7） |
 
-> 🔴 **升级注意**：上面 5 项默认值相对 0.3.23 有变化，检索排序会变。需要完全恢复旧行为，把前三项分别设为
-> `off` / `flat` / `0`。
+> **升级注意**：前 5 项默认值自 0.3.24 起调整，检索排序会变化。恢复 0.3.23 行为：前三项分别设 `off` / `flat` / `0`。
 
 #### 诊断
 
@@ -451,9 +482,9 @@ LeafMem 的使用分两类场景：**用户日常触发** 与 **Agent 自主使�
 
 **外部权威源增强（宿主集成模式）**：词表文件是 LeafMem 预留的增强接口——宿主可把自己的权威实体库（如知识图谱中来自结构化登记的人员/组织）导出为词表条目（`source: graph_authoritative`），使记忆抽取直接被权威源校准，而不是只靠文本启发式。词表在服务启动时加载，更新后需重启服务生效。同名冲突时宿主应保证权威源覆盖启发式条目。
 
-### 3.5 记忆链接、召回保温与取代（v0.3.24 起，2026 开源记忆系统借鉴）
+### 3.5 记忆链接、召回保温与取代（v0.3.24 起）
 
-三个借鉴自 A-MEM（NeurIPS 2025）/ Zep / Retrieval-Driven Reconsolidation 的存储-演化特性：
+三个存储-演化特性（借鉴 A-MEM / Zep 等开源记忆系统）：
 
 | 特性 | 机制 | 用户/Agent 视角 |
 |------|------|----------------|
@@ -461,7 +492,7 @@ LeafMem 的使用分两类场景：**用户日常触发** 与 **Agent 自主使�
 | **召回保温** | recency 评分取 updatedAt 与 lastRecalledAt 的较新者 | 常被召回使用的记忆自然保温，不再只按写入时间衰减（人类记忆特性，零成本） |
 | **supersede** | `memory_govern(action=supersede, id=旧, supersededBy=新)`：旧条链新条+降权，**不删除**（invalidate-don't-delete，历史可查） | 记忆被新裁定取代时用此动作，召回旧条会标注已被取代并指向新条 |
 
-**建链策略（成本纪律）**：引擎不在写入时调 LLM 建链（2026 调研点名的成本陷阱：每条新记忆 k 次 LLM 调用）。宿主按自己的节奏建链：规则建链（如共享标签≥2→same_topic）每日跑，LLM 判断建链/记忆演化（A-MEM evolution）每周低频跑。链接表由引擎在 recall 时消费，旧库无表时静默降级（fail-open）。
+**建链策略（成本纪律）**：引擎不在写入时调 LLM 建链。宿主按自己的节奏建链：规则建链（如共享标签≥2→same_topic）每日跑，LLM 判断建链/记忆演化每周低频跑。链接表由引擎在 recall 时消费，旧库无表时静默降级（fail-open）。
 
 **受控词表热加载**：`entity-vocab.json` 按 mtime 检测变化，更新词表**无需重启服务**，下一条记忆写入即生效（见 3.4 词表增强通道）。
 
@@ -479,30 +510,19 @@ python3 ops/ingest-daily-logs.py --rebuild-state                # state 丢失�
 ```
 
 - 按 `## ` 节切分，只收日期命名文件
-- **结构分块（v3）**：段落 / 列表 / 表格 / 代码块为天然边界（表格与代码块原子不切），超长再按句边界细分；目标 900 字、下限 350、硬上限 5200。**不做 embedding 语义分块**——NAACL 2025 实证其成本换不来稳定收益，且易过碎
-- **面包屑标题前缀写进正文**：`[2026-10-21·节标题·2/7]`，向量与词法两路检索都能命中标题词（Anthropic contextual retrieval 同族做法，零 LLM 成本）
+- **结构分块**：段落 / 列表 / 表格 / 代码块为天然边界（表格与代码块原子不切），超长再按句边界细分；目标 900 字、下限 350、硬上限 5200。不做 embedding 语义分块
+- **面包屑标题前缀写进正文**：`[2026-10-21·节标题·2/7]`，向量与词法两路检索都能命中标题词，零 LLM 成本
 - **父块锚点**：metadata 带 `source_file / section / chunk{seq,span,chars,continued}`，命中小块可回读整节或原文区间
 - **无损不变量**：所有块正文按序拼接（去空白）必须与原文逐字符相等，`--selftest` 对全部源文件断言；不通过则该节跳过写库并报错
 - **增量按字符偏移续写**：节尾追加只入新增区间，块尾天然落在结构/句边界；块指纹（`state.seen`）吸收回退重叠
-- **写入传 `dedupe:false`**：分块摄入按块精确幂等，服务端 0.85 模糊合并会把同节兄弟块（实测相邻块相似度均值 0.647、极值 0.917）覆盖成一条
+- **写入传 `dedupe:false`**：分块摄入按块精确幂等；服务端模糊合并会把同节相邻块误并为一条，必须关闭
 - 状态文件默认 `~/.leafmem/daily-ingest-state.json`，只在写入成功后才记账（失败下轮重试）；**state 缺失时脚本拒绝运行**（防整批重导），可先 `--rebuild-state` 从库内 metadata 反推
 
 ### 3.7 状态页（memory status pages，v0.3.24 引入，当前**默认关闭**）
 
-> 🔴 **当前状态（2026-10-22 实测后调整）**：这套机制**默认不启用**，也不随周检自动生成。
-> 原因：把库内 10 条状态页全部下线后重跑同一套 41 题 golden 评测，
-> core R@1 28/28、R@8 38/38、retrieval R@1 31/31、R@8 39/39、MRR 0.827 vs 0.828 —— **逐项相同**，
-> 即对「回答原始问题」的检索贡献为 0；同时 `recallCount` 显示这些页从未被真实召回。
-> 它的唯一可量化价值是把 3.1 条源记忆（约 2,160 字）压成 1 条约 270 字（7.9 倍压缩），
-> 属于「低频状态查询」的预生成缓存。**若你确认自己的场景是"经常问某件事现在怎么样了"，再按下面方式手动启用。**
->
-> 保留而非删除的理由：① 机制本身（结论先行 + 问题式标题 + 溯源 + 演化指针）经实测有效
-> （陈述式标题命中 0/3，问题式 3/3）；② `source_refs` 与知识系统资产契约同构；
-> ③ 一旦出现高频状态查询场景可直接复用，不必重写。
+> **当前默认关闭**（不随周检自动生成）。实测对检索指标无增益，价值在「低频状态查询」的预生成缓存（约 7.9 倍压缩）。**适合「经常问某件事现在怎么样了」的场景**，确认后再按下面方式手动启用。机制论证与实测数据见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
-这类问题（进展/状态/跑到第几批）靠纯检索经常答不准——因为**问句的谓词与记录的谓词不同词**
-（问"有没有成功"，记录写"ok:true"）。状态页是把流水记忆压成**可检索的状态答案**的轻量机制，**不是独立的信念层**：
-它就是普通记忆，复用现有检索链。
+状态页把流水记忆压成**可检索的状态答案**（进展/状态/跑到第几批这类问题，问句与记录的谓词常不同词，纯检索易失准）。它是普通记忆（`kind=experience`），复用现有检索链，不是独立存储层。
 
 **形态**
 
@@ -510,28 +530,19 @@ python3 ops/ingest-daily-logs.py --rebuild-state                # state 丢失�
 |---|---|
 | `kind` | `experience` |
 | `metadata.kindOfSnapshot` | `weekly-status`（用于识别与目录注入） |
-| `metadata.section` | **问题式标题**（如「备份有没有成功」）——实测陈述式标题命中 0/3，问题式 3/3 |
-| `metadata.aliases` | 3 个不同**措辞粒度**的问法（正式 / 口语 / 领域词）——换词才有用，换语序无用 |
+| `metadata.section` | **问题式标题**（如「备份有没有成功」；问题式显著优于陈述式） |
+| `metadata.aliases` | 3 个不同**措辞粒度**的问法（正式 / 口语 / 领域词；须换词，换语序无效） |
 | `metadata.supports` | 支撑本结论的源记忆 id 列表（禁编造，写入前机械校验） |
-| `metadata.source_refs` | 与知识系统资产契约同构的 `[{doc_id,title,modified_at,anchor}]`，供跨系统消费 |
+| `metadata.source_refs` | 溯源引用 `[{doc_id,title,modified_at,anchor}]`，供跨系统消费 |
 | 正文 | 结论先行（正常/已完成/进行中/阻塞…）+ 关键数字 + 要不要处理 |
 
 **检索如何吃到它**：`section` 与 `aliases` 一起参与 3-gram 短语匹配（`LEAFMEM_SECTION_BOOST`）。
 
-**目录注入默认关闭**：原设计会把 active 状态页标题作为短目录塞进 `stableContext`（最多 12 条、60s 缓存）。
-2026-10-22 实测该注入对 41 题检索指标零影响、且占用每次请求的上下文，故默认关闭
-（`LEAFMEM_STATUS_PAGE_MAX` 默认 `0`；需要时设为 `12` 打开，实测注入约 640 字 / 10 条）。
+**目录注入默认关闭**：可将 active 状态页标题作为短目录注入 `stableContext`（最多 12 条、60s 缓存，约 640 字）。`LEAFMEM_STATUS_PAGE_MAX` 默认 `0`（不注入）；需要时设 `12` 打开。
 
-**演化（不重写旧内容）**：同一主题出新一期 → 旧一期标 `status=superseded` + `supersededBy`，
-正文一字不改（符合 invalidate-don't-delete）。同一主题的判定优先用模型显式给的 `supersedes`
-（支持 8 位以上唯一前缀），否则回落到**问题式标题的 3-gram 覆盖率 ≥0.6**——
-不用 topic 字符串（LLM 每期生成的 topic 名不稳定）。
+**演化（不重写旧内容）**：同一主题出新一期 → 旧一期标 `status=superseded` + `supersededBy`，正文一字不改。同主题判定优先用显式 `supersedes`（支持 8 位以上唯一前缀），否则回落到问题式标题的 3-gram 覆盖率 ≥0.6。
 
-**增量模式（默认开启）**：`--since N` 是滚动窗口，第 N 期的窗口会覆盖上一期的源记忆。
-若不告诉模型"这些主题已归纳过"，它会把同一批主题每期重写一遍（旧版全标 superseded、
-新版内容几乎相同）。因此生成时会把上一期 active 清单喂进 prompt，并对
-**`supports` 里没有「上期生成之后新记忆」的重写**做机械拦截（回落沿用、不写库）。
-判据用确定性信号，不信模型自述——实测它会同时给出 `reuse` 和重写（自相矛盾）。
+**增量模式（默认开启）**：`--since N` 为滚动窗口。生成时把上一期 active 清单喂进 prompt，并对 `supports` 里没有「上期生成之后新记忆」的重写做机械拦截（回落沿用、不写库），防止同批主题每期重写。
 
 **写入纪律**：走 HTTP API + `dedupe:false`（状态页必须独立成条，不能被 0.85 相似度合并）；
 更新元数据带 `preserveUpdatedAt:true`（否则 recency 被抬高）。
@@ -550,41 +561,10 @@ python3 ops/status_page_gen.py --backfill-superseded-by  # 给早期缺指针的
 
 ---
 
-## 🧭 动机层（purpose，2026-11-29 起）
 
-记忆解决「知道什么」，动机层解决「此刻该做什么」——它是主动性的方向盘，不是又一个记忆类型。
+## 📈 四、基准测试
 
-| 层 | 内容 | 存储 |
-|---|---|---|
-| **人格核心** persona-core | 稳定特质（同一特质 ≥3 次经历佐证才沉淀） | kind=`identity`, personaRole=core |
-| **人格判断链** beliefs | 可修正立场：对象键＋处境＋反例＋不确定性＋自身反思＋证据＋指纹修订（2026-11-30） | kind=`identity`, personaRole=belief |
-| **驱动** drives | 工作六维倾向：弄明白/修复/改进/验证/分享/创造 | kind=`identity`, personaRole=drives |
-| **惦记** thoughts | 未成型想法素材（过完整性/性质/时效三闸） | kind=`thought` |
-| **目标池** goals | 目标假设→评选→回执结算 | kind=`goal` |
-
-链路：人格文本 → `bias` 地板（六维）→ `drives` 倾向 → 目标假设 → 晨间建议卡片 → 回执结算。
-人格判断链是「人格已被塑造成什么样」的集中账本：学习反思经 `/persona/belief` 写入，
-同 key 修订必须带前版指纹（`expectedPreviousHash`），外部材料原句/命令会被拒绝；
-真实任务验证（`verify:true`）累计后才从 tentative 晋升 verified；篡改旧版使 `/persona/verify` 变红。
-
-**API**（读支持 GET/POST，写 POST）：
-```
-GET /v1/purpose/persona?scope=agent:workbuddy   # core/bias/drives/beliefs/chainHead
-GET /v1/purpose/goals?scope=agent:workbuddy     # 目标池
-GET /v1/purpose/thoughts?scope=agent:workbuddy  # 惦记
-POST /v1/purpose/select | /thought | /outcome | /persona/core | /persona/growth
-POST /v1/purpose/persona/belief                 # 写人格判断（key/statement/reflection/appliesWhen/counterexample/uncertainty/evidence/expectedPreviousHash/verify）
-POST /v1/purpose/persona/verify                 # 修订链完整性校验（ok/total/errors）
-```
-
-**消费方**：console「🧭 动机层」页（人格核心＋**人格判断链卡**＋驱动＋目标池＋惦记）· WorkBuddy 晨间主动回合 · DSH `dsh-soul` 插件（前额叶块）· 日终复盘人格反哺 · SOUL daily 活页（当前判断＋反例）。
-
-🔴 **与记忆去重隔离**：`goal`/`thought` 是状态池（按 goalId/thoughtId 主键，dedupe:false），
-同文不同 ID **不是重复**（thought→goal 晋升保留同文属设计）；周维护禁归并禁删，白名单十种 kind。
-
-## 📈 基准测试
-
-基线测量 2026-08-08；默认配置重测 2026-08-11；**2026-10-22 部分重测**（内置档 + LME 默认配置档；原因见文末说明）。基准的三个配置层级：
+三个检索配置层级的实测结果（测量时间与口径见文末注记）：
 
 - **内置（零配置）**：不配任何 embedding / rerank 模型与 API Key，仅内置 hash 向量 + 五维加权评分；
 - **+ BGE-M3 embedding（未含重排）**：在内置评分上叠加 BGE-M3 向量相似度（0.65/0.35 融合），走硅基流动免费 API；
@@ -601,17 +581,11 @@ POST /v1/purpose/persona/verify                 # 修订链完整性校验（ok/
 | LoCoMo (1986q) | + BGE-M3 embedding（未含重排） | 88.4% | 94.9% | 0.790 | 是（硅基流动免费） |
 | LoCoMo (1986q) | 默认配置（+ 重排） | 90.3% | 95.8% | 0.819 | 是（硅基流动免费） |
 
-> 🔴 **2026-10-22 重测说明**（加粗行为本次实测，其余为 2026-08-11 历史值）：
-> 1. **LongMemEval 不可与旧数字直接比较**：`remember` 自 2026-09-11 起有单条 6,000 字上限，
->    而 LME 数据里有 15,058 字会话 ⇒ 原「1 session = 1 条记录」跑法已无法执行（旧基准实际已失效）。
->    本次按上限切块入库（更接近真实形态），记录粒度变细、R@10 更难命中，故 R@10 略降**主因是方法变化**。
-> 2. **LoCoMo 方法未变**（数据无超长记录）：84.2 / 92.0 / 0.734 与旧值 84.1 / 92.0 / 0.733 持平
->    ⇒ 2026-10-22 的检索打分改动（词法长度归一、principle tie-break）在外部数据集上无实质影响。
-> 3. 完整方法与逐类目分解见 [`benchmarks/BENCHMARKS.md`](benchmarks/BENCHMARKS.md)。
+> **口径注记**：加粗行为 2026-10-22 实测，其余为 2026-08-11 历史值。LongMemEval 自 2026-09-11 起受单条 6,000 字写入上限约束，按上限切块入库（记录粒度变细），**不可与旧数字直接比较**；LoCoMo 方法未变、与旧值持平。完整方法、重测论证与逐类目分解见 [`benchmarks/BENCHMARKS.md`](benchmarks/BENCHMARKS.md)。
 
 ---
 
-## 📂 文档索引
+## 📂 附录 A · 文档索引
 
 | 文档 | 内容 |
 |------|------|
@@ -628,7 +602,7 @@ POST /v1/purpose/persona/verify                 # 修订链完整性校验（ok/
 
 ---
 
-## 📦 包入口
+## 📦 附录 B · 包入口（SDK 编程接入）
 
 ```text
 @xdragonjia/leafmem            # 主入口
@@ -646,7 +620,7 @@ POST /v1/purpose/persona/verify                 # 修订链完整性校验（ok/
 
 ---
 
-## ⚠️ 能力边界（如实说明）
+## ⚠️ 附录 C · 能力边界
 
 - **零外部依赖即可运行**：不配任何 API Key 也能召回（内置检索），精度按基准表「内置」一行；配上默认的硅基流动向量化+重排（免费额度）即达「默认配置」一行的水平
 - **蒸馏类能力**：默认且唯一的产品路径是 `leafmem-maintenance` 运维技能由宿主模型蒸馏（免费）。SDK 编程接入可另传自定义 inferencer 函数（见 docs/USAGE.md）；未配置时蒸馏降级关闭，不影响基础记忆与召回
@@ -656,7 +630,7 @@ POST /v1/purpose/persona/verify                 # 修订链完整性校验（ok/
 
 ---
 
-## 🔒 许可
+## 🔒 附录 D · 许可
 
 专有许可（Proprietary）。LeafMem 当前以私有许可分发，详见 [`LICENSE`](./LICENSE)。
 

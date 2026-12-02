@@ -250,4 +250,23 @@ describe("Console API routes", () => {
     const html = await res.text();
     assert.ok(html.includes("LeafMem Console"));
   });
+
+  // 2026-12-02 帮助文档信息架构回归（README 重排：动机层归编 1.8＋附录 A-D）：
+  // ① console TOC 判据必须收 h3（level<=2 会让 1.8 等 22 个子节从目录静默消失）；
+  // ② README 章节骨架断言（人群守卫≥25 个 h2/h3，防扫描面归零永真）。
+  it("help doc: console TOC includes h3 and README chapter skeleton is numbered", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const consoleHtml = await readFile("src/console/index.html", "utf8");
+    assert.ok(consoleHtml.includes("if (level <= 3) toc +="), "console TOC 须收 h3（1.8 动机层等子节目录可见）");
+    const readme = await readFile("README.md", "utf8");
+    const heads = [...readme.matchAll(/^(#{2,3})\s+(.+)$/gm)];
+    assert.ok(heads.length >= 25, `人群守卫：h2/h3 应≥25，实际 ${heads.length}`);
+    const h2 = heads.filter((m) => m[1].length === 2).map((m) => m[2]);
+    for (const need of ["一、系统介绍", "二、安装与升级", "三、使用说明", "四、基准测试",
+                        "附录 A · 文档索引", "附录 B · 包入口", "附录 C · 能力边界", "附录 D · 许可"]) {
+      assert.ok(h2.some((x) => x.includes(need)), `README 缺章节：${need}`);
+    }
+    assert.ok(heads.some((m) => m[1].length === 3 && m[2].includes("1.8 动机层")), "动机层须为系统介绍子节 1.8");
+    assert.ok(!/^## .*动机层/m.test(readme), "动机层禁再以无编号 h2 追加章存在");
+  });
 });

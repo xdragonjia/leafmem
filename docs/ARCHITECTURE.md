@@ -9,6 +9,7 @@ LeafMem is a layered memory subsystem for AI agents. It keeps durable records, c
 | 长期记忆（Palace） | Durable long-term memory records | `memory_items` |
 | Active memory | Compressed current context and reusable experience | `active_documents` |
 | Task context | Per-task transcript entries, rolling summary, and decisions | `task_context*` tables |
+| Purpose（动机层） | Persona core / beliefs / drives / thoughts / goals —— "此刻该做什么"的状态池 | `memory_items`（kind=identity/thought/goal，按 personaRole/goalId/thoughtId 区分） |
 | Retrieval | Optional vector / QMD retrieval on top of palace records | built-in scoring, vector store, or QMD |
 
 ## Module Structure
@@ -156,3 +157,45 @@ The six-file installer import is no longer mechanical line-sharding (which produ
 - Larger collections should use the retrieval stack with remote embeddings or QMD.
 - Active memory is stored in SQLite. Markdown bridge adapters mirror durable memory files for host compatibility.
 - Generic adapters stay thin. Host-specific wrappers should reuse the host's model/provider/auth where possible.
+
+## Purpose Layer（动机层）
+
+记忆解决「知道什么」，动机层解决「此刻该做什么」。五个状态池均落 `memory_items`，但与长期记忆**去重隔离**：`goal`/`thought` 按 goalId/thoughtId 主键（`dedupe:false`），同文不同 ID 不是重复（thought→goal 晋升保留同文属设计）；周维护禁归并禁删。
+
+链路：人格文本 → bias 地板（六维）→ drives 倾向 → 目标假设 → 晨间建议卡片 → 回执结算。人格判断链（beliefs）为 append-only 修订链：同 key 修订须带前版指纹（expectedPreviousHash），reflection 须自著（外部材料原句/命令拒收），verify:true 累计真实任务验证后 tentative→verified；篡改任一历史版本使 `/persona/verify` 失败。路由与字段全表见 `docs/API.md` §HTTP Purpose Routes。
+
+消费方：console 动机层页 · WorkBuddy 晨间主动回合 · DSH dsh-soul 插件（前额叶块）· 日终复盘人格反哺 · SOUL daily 活页。
+
+## Design Decisions（实测论证存档）
+
+> 本节收录从 README（用户手册）迁出的设计论证与实测数据。README 只留用户面事实；「为什么这样设计」的证据链在此与 CHANGELOG。
+
+### 自动化 CLI-first（2026-09-04 实测）
+
+自动化/定时会话中 `mcp__leafmem__*` 恒不可用：一次性自动化实测（5.5.1 与 5.5.3 一致）直连返回 absent——宿主把自定义 MCP 工具塞进 deferred 索引后寻址失效，既不能直连也无法经 ToolSearch 发现；交互会话直连正常，两条路径的工具注册机制不同。宿主行为不可控 ⇒ 自动化把独立 CLI 通道作为主通道而非降级备胎。
+
+### Hook 双保险（0.3.0）
+
+纯规则模式下 task_append 不触发、commit 时机不可控。生命周期 hook（UserPromptSubmit 召回注入 / Stop capture）把写入与召回改为机制保障；SOUL.md 规则路径保留为降级保险。
+
+### 检索打分调优（v0.3.24，2026-10 实测）
+
+- 词法长度归一 `sqrt`：原「查询覆盖率」实现下长文档恒得满分（5,100 字记录 lexical=1.000）；
+- principle 加成 `tiebreak`：flat（无条件 +0.1）会让 principle 挤掉更相关记录，改为分差 ≤0.01 时才优先；
+- RERANK_TOP_K 40→20：实测质量不降、p50 少 700ms；RERANK_DOC_CHARS=4000 为质量饱和点（截断越狠质量越差）。
+
+### 状态页默认关闭（2026-10-22 实测）
+
+库内 10 条状态页全部下线后重跑同一套 41 题 golden 评测：core R@1 28/28、R@8 38/38、retrieval R@1 31/31、R@8 39/39、MRR 0.827 vs 0.828——逐项相同，对「回答原始问题」检索贡献为 0；recallCount 显示这些页从未被真实召回。唯一可量化价值＝约 7.9 倍压缩（3.1 条源记忆约 2,160 字 → 1 条约 270 字），属低频状态查询的预生成缓存。保留而非删除的理由：①机制（结论先行＋问题式标题＋溯源＋演化指针）实测有效（陈述式标题命中 0/3，问题式 3/3）；②source_refs 与知识系统资产契约同构；③高频状态查询场景可直接复用。目录注入（stableContext 短目录）同因默认关闭（LEAFMEM_STATUS_PAGE_MAX=0；设 12 开启，约 640 字/10 条）。
+
+### 日志回流不做语义分块（NAACL 2025 借鉴）
+
+embedding 语义分块成本换不来稳定收益且易过碎 ⇒ 结构分块（段落/列表/表格/代码块天然边界）。面包屑标题前缀写进正文为 Anthropic contextual retrieval 同族做法（零 LLM 成本）。分块写入 dedupe:false：服务端 0.85 模糊合并会把同节兄弟块覆盖成一条（实测相邻块相似度均值 0.647、极值 0.917）。
+
+### 建链成本纪律（2026 开源记忆系统调研）
+
+写入时调 LLM 建链是调研点名的成本陷阱（每条新记忆 k 次 LLM 调用）⇒ 引擎不做，宿主按节奏：规则建链每日、LLM 判断建链/演化（A-MEM evolution）每周低频。
+
+### LongMemEval 重测口径（2026-10-22）
+
+remember 自 2026-09-11 起单条 6,000 字上限，LME 数据含 15,058 字会话 ⇒ 原「1 session=1 条记录」跑法失效。按上限切块入库（更接近真实形态），记录粒度变细、R@10 更难命中，R@10 略降主因是方法变化，不可与旧数字直接比较。LoCoMo 方法未变（84.2/92.0/0.734 vs 旧 84.1/92.0/0.733 持平）⇒ v0.3.24 打分改动在外部数据集无实质影响。

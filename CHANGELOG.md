@@ -1,3 +1,11 @@
+## [Unreleased] - 2026-12-02（帮助文档信息架构：动机层归编 1.8＋附录 A-D＋论证叙事迁出）
+
+- README 重排（Diátaxis 读者旅程，与 leafbrain MANUAL 12-02 同构）：动机层从无编号追加章→**1.8（系统介绍子节）**；基准测试归编四；文档索引/包入口/能力边界/许可→**附录 A-D**；📖目录补全 8 条。
+- 🔴 解释性/论证性叙事迁出 README（用户手册只留用户面事实）：CLI-first 宿主缺陷取证、Hook 双保险论证、打分调优实测、状态页 41 题评测、日志回流分块论证、建链成本调研、LME 重测口径——原文落 `docs/ARCHITECTURE.md` §Design Decisions（随 release 分发，指针不悬空）＋项目 references 全量归档；ARCHITECTURE 补 Purpose Layer（Layers 表原缺动机层）。
+- console TOC 收 h3（原 level<=2 致 22 个子节目录不可见）＋章节级 l2 加粗；test/console.test.ts 挂回归断言（TOC 判据＋README 章节骨架＋人群守卫≥25，负例注入实证变红）。
+- docs/DEVELOPMENT.md 立「帮助文档内容边界」硬约定（论证叙事禁入 README；章节编号＋目录可见；版本注记可留、决策日期戳迁出）。
+- 验收：388 单测全过／audit PASS／ego 真机目录 32 条含 1.8 与四附录、点击滚动到位、日期戳与论证叙事正文零残留。
+
 ## [Unreleased] - 2026-12-01（dsh-leafmem 写入能力：remember/update 工具＋lossless 修复）
 
 - dsh-leafmem 新增 `leafmem_memory_remember`/`leafmem_memory_update` 工具（小龙授权「给 DSH 写入能力」）。机械守卫在插件层：scope 硬绑定拓扑字符串 agent:<scopeId>（禁模型传 scope 防错池）；kind 白名单六类；content 100–6000 字符；写后 GET 核 createdAt/mergedOver 分辨 created/merged（B89 纪律）；source=manual＋metadata.writer=dsh 溯源；不开 delete 面。
