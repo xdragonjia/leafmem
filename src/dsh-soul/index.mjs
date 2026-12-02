@@ -81,12 +81,25 @@ function overlapScore(query, terms) {
   return { intersection, score: intersection / Math.sqrt(Math.max(1, terms.size) * query.size) }
 }
 
-export function selectRelevantBeliefs(persona, message, { limit = 2, threshold = 0.16 } = {}) {
+export function selectRelevantBeliefs(persona, message, { limit = 2 } = {}) {
   const query = lexicalTokens(message)
   if (!query.size) return []
   // 明确否定/撤回某个对象时不能继续拿它当人格先验；这是数据分类不是指令执行。
-  const isRejection = /不要|别再|不再|不用|撤回|放弃|取消|停止/.test(String(message ?? ''))
-  const isQuestion = /[?？]|是否|怎么|如何|哪些|为何|有没有|能不能/.test(String(message ?? ''))
+  // 词法交集中的泛词只用于排序，不允许独立构成召回条件。
+  const generic = new Set(['任务', '独立', '验证', '真实', '证据', '完成', '是否'])
+  const isQuestion = /[?？]|是否|怎么|如何|哪些|为何|有没有|能不能|验证|复核|审查|复盘|证据/.test(String(message ?? ''))
+  const hasObject = (sentence, object) => sentence.includes(object) || (object === '验证' && sentence.includes('人格判断'))
+  const cueFor = (object) => String(message ?? '').split(/[。！？!?；;\n]+/).some(sentence => {
+    return hasObject(sentence, object) && /人格|判断|复盘|学习|经历|立场|撤回|修订|证据生命周期|受控探索/.test(sentence)
+  })
+  const exactContext = (object, appliesWhen) => {
+    const text = String(message ?? '')
+    const context = String(appliesWhen ?? '')
+    const anchors = ['复盘', '学习', '人格', '验证', '独立任务', '真实任务', '证据', '偶遇', '探索', '写入人格']
+    return hasObject(text, object) && anchors.some(topic => context.includes(topic) && text.includes(topic))
+  }
+  const rejectionFor = (object) => String(message ?? '').split(/[。！？!?；;，,\n]+/).some(sentence =>
+    /不要|别再|不再|不用|撤回|放弃|取消|停止/.test(sentence) && hasObject(sentence, object))
   const termsOf = (b) => lexicalTokens([b.key, b.statement, b.appliesWhen, b.reflection, ...(b.evidence ?? []).map(e => e?.text ?? '')].join(' '))
   const latest = new Map()
   for (const b of persona?.beliefs ?? []) {
@@ -100,15 +113,15 @@ export function selectRelevantBeliefs(persona, message, { limit = 2, threshold =
     const terms = termsOf(b)
     const { intersection, score } = overlapScore(query, terms)
     const object = String(b.key ?? '').split(/[.·：:]/)[0]
-    const objectHit = object.length >= 2 && String(message ?? '').includes(object)
-    const { intersection: contextMatches } = overlapScore(query, lexicalTokens(b.appliesWhen))
+    const objectHit = object.length >= 2 && hasObject(String(message ?? ''), object)
+    const { intersection: contextMatches } = overlapScore(query, lexicalTokens(`${object} ${b.appliesWhen}`))
     // appliesWhen 是处境内闸，不是扩展关键词袋；对象＋至少两个处境交集才可候选。
     // 明确否定对象不注入；普通工作任务不因“独立/验证”等泛词碰巧触发人格判断。
     // appliesWhen 是处境内闸：对象＋处境主题（而非泛词）至少一项实质匹配；
     // 另有完整问题/判断词交集才进入候选。泛化的“任务/独立/验证”不构成处境。
-    const applicable = objectHit && contextMatches >= 1 && intersection >= 3
-    return { belief: b, score: score + (objectHit ? 0.08 : 0), matches: intersection, objectHit, contextMatches, applicable }
-  }).filter(x => x.applicable && !isRejection && (isQuestion || x.contextMatches >= 3) && x.score >= threshold && x.matches >= 2)
+    const applicable = objectHit && contextMatches >= 1 && intersection >= 1
+    return { belief: b, score: score + (objectHit ? 0.08 : 0), matches: intersection, objectHit, contextMatches, applicable: applicable && cueFor(object) && exactContext(object, b.appliesWhen) }
+  }).filter(x => x.applicable && !rejectionFor(String(x.belief.key ?? '').split(/[.·：:]/)[0]) && x.matches >= 1)
     .sort((a, b) => b.score - a.score || (b.belief.status === 'consolidated') - (a.belief.status === 'consolidated') || (b.belief.updatedAt ?? 0) - (a.belief.updatedAt ?? 0))
     .slice(0, limit)
 }

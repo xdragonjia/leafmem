@@ -132,8 +132,6 @@
     "ops/entity-relink.mjs",
     "ops/observation.py",
     "ops/ingest-daily-logs.py",
-    "ops/build-release.sh",
-    "ops/publish-release.sh",
     "ops/status_page_gen.py"
   ],
   "scripts": {

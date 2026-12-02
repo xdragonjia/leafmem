@@ -1,6 +1,6 @@
 ---
 name: leafmem-maintenance
-version: "1.12.2"
+version: "1.12.3"
 agent_created: true
 author: xiaoxia
 description: >

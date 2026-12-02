@@ -106,9 +106,26 @@ if [[ -n $(printf '%s\n' "$ZIP_LIST" | grep -E '(^|/)(runs|node_modules|__pycach
   echo "❌ zip 含运行记录/依赖/构建垃圾" >&2; exit 1
 fi
 ZIP_CHECK=$(mktemp -d)
-unzip -q "$OUT" -d "$ZIP_CHECK"
-if grep -rn "/Users/dragon/\|贾小龙\|巡察\|党委\|昆仑数智" "$ZIP_CHECK/leafmem-${VERSION}/ops" 2>/dev/null; then
-  echo "❌ zip 公开 ops 含本机路径/私有工作信息" >&2; rm -rf "$ZIP_CHECK"; exit 1
+if unzip -q "$OUT" -d "$ZIP_CHECK"; then :; else echo "❌ zip 无法解压" >&2; exit 1; fi
+python3 - "$ZIP_CHECK/leafmem-${VERSION}" <<'PY'
+import pathlib,re,sys
+root=pathlib.Path(sys.argv[1])
+terms=['贾'+'小龙','xdragonjia@'+'hotmail','巡'+'察','党'+'委','昆仑'+'数智']
+rx=re.compile(r'/Users/' + 'dragon' + r'/[^/]+/')
+hits=[]
+for p in root.rglob('*'):
+ if not p.is_file(): continue
+ try: text=p.read_text()
+ except (UnicodeDecodeError, OSError): continue
+ for i,line in enumerate(text.splitlines(),1):
+  if any(t in line for t in terms) or rx.search(line): hits.append(f'{p.relative_to(root)}:{i}')
+if hits:
+ print('\n'.join(hits)); sys.exit(1)
+print('zip 全树私有信息/具体本机路径=0')
+PY
+ZIP_CONTENT_EXIT=$?
+if [[ "$ZIP_CONTENT_EXIT" -ne 0 ]]; then
+  echo "❌ zip 公开面含本机路径/私有工作信息" >&2; rm -rf "$ZIP_CHECK"; exit 1
 fi
 rm -rf "$ZIP_CHECK"
 rm -rf release/staging

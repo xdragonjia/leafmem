@@ -48,6 +48,9 @@ test("belief selection: coincidental vocabulary and explicit negation do not act
   assert.deepEqual(selectRelevantBeliefs({beliefs}, "这个任务需要独立验证一下"), [], "generic work request is not persona-review context");
   assert.deepEqual(selectRelevantBeliefs({beliefs}, "不要再用那套人格判断验证了"), [], "rejection suppresses rather than injects the rejected belief");
   assert.deepEqual(selectRelevantBeliefs({beliefs}, "随便聊聊"), []);
+  assert.ok(selectRelevantBeliefs({beliefs}, "不用担心，帮我验证一下人格判断的证据是否独立任务完成").some(x=>x.belief.key==="验证.证据"), "polite reassurance is not rejection");
+  assert.ok(selectRelevantBeliefs({beliefs}, "别再提学习偶遇了，验证一下人格判断证据是否独立任务完成").some(x=>x.belief.key==="验证.证据"), "rejection is scoped to its object");
+  assert.ok(selectRelevantBeliefs({beliefs}, "复盘这次人格判断的证据验证，独立真实任务已完成").some(x=>x.belief.key==="验证.证据"), "declarative retrospective remains relevant");
 });
 
 test("soul rendering: thoughts are relevance-filtered, not arbitrary recent instructions", () => {

@@ -9,7 +9,7 @@
 ## 执行序列
 
 1. `python3 scripts/dreaming_check.py --sample 20`（只读；确定性抽样 seed=ISO周号，同周复跑同批可复核，跨周轮换覆盖全库；人群守卫 <50 exit 2 禁报绿）。
-2. 读 `runs/dreaming_check_<date>.json` 的 `drift_candidates`（正文引用的本机路径已不存在）。
+2. 读 `~/.leafmem/runs/dreaming_check_<date>.json` 的 `drift_candidates`（正文引用的本机路径已不存在）。运行产物默认归运行目录，或显式 `--out` 归项目档案，不进入公开源码/npm/zip 分发面。
 3. 🔴 **裁决（宿主语义判断，脚本永不直接改记忆）**：missing path ≠ 记忆错误——文件可能合法改名/归档。逐条对照证据源（现行技能/文件现状/DB）：
    - 确认漂移 → `memory_govern(update)` 顶部加订正块（「🔴 YYYY-MM-DD dreaming 校验订正：旧 X 已失效，现行＝Y，以 Z 为准」），旧内容保留作历史标失效，**禁删**（三不碰：preference/含路径/触发词类核心内容）。
    - 确认合法迁移 → 同样补订正指向新位置。

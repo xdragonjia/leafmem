@@ -16,7 +16,7 @@
 
 用法：
   python3 dreaming_check.py [--sample 20] [--json] [--out PATH] [--self-test]
-输出：stdout 摘要 + JSON（默认 runs/dreaming_check_<date>.json，技能目录下）。
+输出：stdout 摘要 + JSON（默认 ~/.leafmem/runs/dreaming_check_<date>.json；可用 --out 显式归项目档案）。
 exit：0=正常（含 0 候选的可信零）；2=人群守卫失败/自测失败。
 """
 import argparse
@@ -192,7 +192,7 @@ def main():
         sys.exit(self_test())
     code, report = run(args.sample)
     if report is not None:
-        out = pathlib.Path(args.out) if args.out else pathlib.Path(__file__).parent.parent / "runs" / f"dreaming_check_{report['date']}.json"
+        out = pathlib.Path(args.out) if args.out else DB.parent / "runs" / f"dreaming_check_{report['date']}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(report, ensure_ascii=False, indent=1))
         print(f"REPORT={out}")

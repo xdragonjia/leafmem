@@ -1,4 +1,13 @@
-## [1.12.2] - 2026-11-29（4c 允许清单订正：六种 → 八种，消除对运行时 `fact` 的假阳性）
+## [1.12.3] - 2026-12-02（运行产物与公开分发隔离）
+
+### Fixed
+- `dreaming_check` 默认报告落 `~/.leafmem/runs/`（可用 `--out` 指向项目档案）；不再写入公开源码/技能目录。旧运行记录迁至 leafmem-productization 项目档案，B98 证据指针同步重指。
+- 文档中的具体个人路径改为 `$HOME`/占位形式；npm `files` 收窄至实际公开脚本、说明和 references，不带运行记录/缓存。
+
+### Verified
+- `dreaming_check.py --self-test` 8/8；`checkpoint_lint.py` 全 8 checkpoint 证据可达；发布审计含包内容而非只查文件名。
+
+
 
 ### Fixed
 - 4c「非标准 kind」允许清单原写六种（`lesson/preference/decision/note/experience/principle`），与代码真值脱节：`MemoryKind`（`src/core/types.ts:11-21`）实为 `fact/preference/decision/identity/experience/lesson/note` 七种＋`(string & {})`，`identity` 另由 `profile` 通道消费。

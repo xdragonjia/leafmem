@@ -46,7 +46,7 @@ export async function runMemoryMcpStdioServer(
   //
   // 2026-08-11 (isolation fix): unit tests pass an in-memory `memory` and no
   // `storagePath`, and the unconditional fallback pointed the audit store at
-  // the REAL ~/.leafmem/memory.sqlite — phantom "memory_written" events
+  // the REAL per-user LeafMem SQLite database — phantom "memory_written" events
   // landed in the live audit log while the records died with the test process
   // (console showed events with no matching memory; incident 61d8652c).
   // Callers may now inject their own store; tests inject InMemory.

@@ -6,9 +6,9 @@
 
 | 文件 | 职责 | 调度方 |
 |------|------|--------|
-| `consolidation.js` | v8.1 记忆整理：去重合并、importance 升标、experience 蒸馏、删除后级联清理 supports、镜像同步 | 每周自动化「LeafMem 每周健康检查+深度整理」 |
+| `consolidation.js` | 已退役：语义整理由 `ops/skills/leafmem-maintenance/` 的宿主模型流程承担；归档保留于项目档案，不在公开分发包 | 不再调度；独立镜像备份可手动执行 `mirror-sync.js` |
 | `observation.py` | 只读治理指标采集 + 告警（含 supports 断链检测） | 每日观测/周度观察自动化 |
-| `mirror-sync.js` | 导出全量记忆到 backups/leafmem-mirror/（MCP 降级兜底） | consolidation 自动调用；可手动跑 |
+| `mirror-sync.js` | 导出全量记忆到 `~/.leafmem/mirror/`（MCP 降级兜底） | 可手动跑；勿把镜像误放公开分发目录 |
 | `sqlite-backup.sh` | SQLite 每日 .backup + 7 天轮转 | launchd 每日 03:15 |
 | `launchd/com.leafmem.sqlite-backup.plist.template` | 备份任务的 launchd 模板（__LEAFMEM_HOME__/__LEAFMEM_REPO__ 占位符，部署时替换） | 部署于 ~/Library/LaunchAgents/com.leafmem.sqlite-backup.plist |
 | `launchd/com.leafmem.agent.plist.template` | 常驻服务 plist 模板（Key 为占位符，不入库） | install-agent-plist.sh 注入后部署 |
@@ -16,10 +16,10 @@
 | `publish-audit.sh` | 发布卫生审计：密钥/个人数据/数据文件/软链/marvmem 残留，发现即阻断 | npm prepublishOnly + CI + 手动 |
 | `check-purpose-text-overlap.mjs` | 真实浏览器文字 Range 跨列重叠探针；含非空/长 ID 守卫，重叠或页面失败 exit 2 | 动机层 UI 改动后手动运行；不能用单元格矩形代替 |
 
-## 部署位置（软链接，勿在部署位置直接改文件）
+## 部署位置（安装产物或软链接，勿在部署位置直接改源码）
 
 ```
-~/WorkBuddy/scripts/leafmem_consolidation.js  → ops/consolidation.js
+~/.leafmem/leafmem-cli.sh ← 安装器从 ops/leafmem-cli.sh 复制并校验
 ~/WorkBuddy/scripts/leafmem_observation.py    → ops/observation.py
 ~/WorkBuddy/scripts/leafmem_sqlite_backup.sh  → ops/sqlite-backup.sh
 ```

@@ -106,7 +106,7 @@ export function createLeafMemServer(options: LeafMemServerOptions) {
       return;
     }
 
-    if (pathname.startsWith("/v1/purpose/") && origin && !isTrustedConsoleOrigin(origin, host, port)) {
+    if (pathname.startsWith("/v1/purpose/") && origin && !isTrustedConsoleOrigin(origin, req.headers.host ?? `${host}:${port}`)) {
       json(res, 403, { error: "cross-origin purpose API access denied" }); return;
     }
 
@@ -192,13 +192,14 @@ export function createLeafMemServer(options: LeafMemServerOptions) {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function isTrustedConsoleOrigin(origin: string, host: string, port: number): boolean {
+function isTrustedConsoleOrigin(origin: string, requestHost: string): boolean {
   try {
     const parsed = new URL(origin);
+    const requested = new URL(`http://${requestHost}`);
     return ["http:", "https:"].includes(parsed.protocol)
       && ["127.0.0.1", "localhost", "::1"].includes(parsed.hostname)
-      && parsed.hostname === (host === "0.0.0.0" ? parsed.hostname : host)
-      && Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80)) === port;
+      && ["127.0.0.1", "localhost", "::1"].includes(requested.hostname)
+      && parsed.host === requested.host;
   } catch { return false; }
 }
 
