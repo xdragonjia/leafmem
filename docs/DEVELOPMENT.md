@@ -27,7 +27,12 @@
 
 ## 三、发布卫生审计检查什么
 
-`ops/publish-audit.sh` 覆盖：明文凭据、个人/工作敏感信息、记忆数据文件、git 索引中的软链、**产品品牌残留**、`dist/` 存在性、npm 打包清单洁净度。
+`ops/publish-audit.sh` 覆盖：明文凭据、个人/工作敏感信息、记忆数据文件、git 索引中的软链、**产品品牌残留**、`dist/` 存在性、npm 打包清单洁净度、**design/ 项目档案与本机绝对路径隔离**。
+
+### 三区边界（2026-12-02 小龙明确）
+- 私有设计、决策叙事、项目评审归 `~/WorkBuddy/outputs/项目/leafmem-productization/design/`，不得入本仓或发布包；
+- 本仓只放可分发实现、公开文档与测试；真实记忆/会话/运行配置归 `~/.leafmem/`，不得当源码；
+- CLI 源为 `ops/leafmem-cli.sh`；`~/.leafmem/leafmem-cli.sh` 是安装后的稳定部署位置。安装须回读字节与权限，失败不可静默留旧版。
 
 其中**品牌残留检查的扫描面**包括 `dist/`、`src/`、`ops/`、`docs/`、`README.md`、`package.json`——注意 `ops/skills/**` 会随 npm 包发布，因此技能文档（含 CHANGELOG）也在检查范围内。
 
