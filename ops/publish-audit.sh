@@ -42,7 +42,7 @@ if [[ -n "$NPM_TOKEN" ]]; then bad "发现 npm token"; else ok "无 npm token"; 
 
 # ---- 2. 个人数据（姓名/真实邮箱/工作内容）----
 PRIV=$(grep -rn "贾小龙\|xdragonjia@hotmail\|巡察\|昆仑数智\|党委\|玉门" \
-  dist/ src/ docs/ README.md package.json 2>/dev/null | grep -v "node_modules" | shippable_only)
+  dist/ src/ docs/ design/ README.md package.json 2>/dev/null | grep -v "node_modules" | shippable_only)
 if [[ -n "$PRIV" ]]; then bad "发现个人/工作敏感信息:\n$PRIV"; else ok "无个人敏感信息"; fi
 
 # ---- 3. 数据文件（记忆库/镜像不该被打包发布）----
@@ -66,6 +66,20 @@ MARV=$(grep -rn "marvmem" dist/ src/ ops/ docs/ README.md package.json 2>/dev/nu
   | grep -v "mermaid" | grep -v node_modules | grep -v "publish-audit.sh" | shippable_only)
 if [[ -n "$MARV" ]]; then bad "发现 marvmem 品牌残留:\n$MARV"; else ok "无 marvmem 残留"; fi
 
+# ---- 5.5 目录边界（设计/私有项目档案不进入发布面）----
+# 2026-12-02：原审计不含 design/，人格私有设计因此进入本机提交。
+# 私有项目档案在 outputs/项目/leafmem-productization；源码仓只允许公开用户文档。
+if git ls-files | grep -q '^design/'; then
+  bad "git 索引存在 design/ 项目档案（应迁 outputs 项目，不进入发布面）"
+else ok "无 design/ 项目档案入库"; fi
+if [[ -d design ]]; then
+  bad "工作树存在 design/（即使未跟踪也须迁移/清理，防误提交）"
+fi
+if grep -rn "/Users/dragon/\|/Users/[^/]*/WorkBuddy/\|~/.leafmem/memory.sqlite" \
+  src/ ops/ docs/ README.md 2>/dev/null | grep -v "publish-audit.sh" | shippable_only | grep -q .; then
+  bad "公开源码/文档含本机绝对路径或真实运行库路径"
+else ok "公开面无本机绝对路径/真实运行库引用"; fi
+
 # ---- 6. dist 是否存在且为最新构建 ----
 if [[ ! -d dist ]]; then bad "dist/ 不存在，先 npm run build"; else ok "dist/ 存在"; fi
 
@@ -83,6 +97,10 @@ if command -v npm >/dev/null 2>&1; then
     # 匹配不到实际文件名。凡是包内出现非 template 的 .plist 即视为风险。
     echo "$PACK_LIST" | grep -iE "\.plist" | grep -qivE "\.plist\.template" && BAD_PACK="${BAD_PACK}${BAD_PACK:+；}部署 plist（可能含密钥）"
     echo "$PACK_LIST" | grep -qiE "marvmem" && BAD_PACK="${BAD_PACK}${BAD_PACK:+；}marvmem 残留"
+    # 设计/项目档案不是用户交付面；真实会话、运行库与本机绝对路径不得入包。
+    echo "$PACK_LIST" | grep -qE "package/(design|projects|memory|backups|tmp|logs)/" && BAD_PACK="${BAD_PACK}${BAD_PACK:+；}项目/运行私有目录"
+    echo "$PACK_LIST" | grep -qE "package/(agent-service\.json|memory\.sqlite|capture-state\.json)$" && BAD_PACK="${BAD_PACK}${BAD_PACK:+；}运行数据/凭据"
+    echo "$PACK_LIST" | grep -qE "package/design/" && BAD_PACK="${BAD_PACK}${BAD_PACK:+；}设计档案"
     if [[ -n "$BAD_PACK" ]]; then
       bad "npm 打包产物不干净：$BAD_PACK"
     else

@@ -54,6 +54,7 @@ for f in \
   "$STAGE/dist/core/synonyms.json" \
   "$STAGE/dist/agents/hooks.js" \
   "$STAGE/ops/hooks/leafmem-hooks.mjs" \
+  "$STAGE/ops/leafmem-cli.sh" \
   "$STAGE/ops/skills/leafmem-maintenance/SKILL.md" \
   "$STAGE/ops/automations/weekly-maintenance.md" \
   "$STAGE/ops/automations/daily-sentinel.md" \
@@ -66,6 +67,15 @@ for f in \
   fi
 done
 echo "✅ 关键文件齐全"
+# CLI 是安装后的主通道：包内/源文件字节一致，且可在隔离 HOME 中做只读冒烟。
+cmp ops/leafmem-cli.sh "$STAGE/ops/leafmem-cli.sh"
+test -x "$STAGE/ops/leafmem-cli.sh"
+LEAFMEM_SMOKE_HOME=$(mktemp -d)
+if HOME="$LEAFMEM_SMOKE_HOME" "$STAGE/ops/leafmem-cli.sh" health >/dev/null 2>&1; then
+  echo "❌ 无服务配置时 CLI health 不应成功" >&2; rm -rf "$LEAFMEM_SMOKE_HOME"; exit 1
+fi
+rm -rf "$LEAFMEM_SMOKE_HOME"
+echo "✅ CLI 包内同源、可执行、无凭据时拒绝写路径"
 
 # ---- 5. 冒烟：用 release 里的 dist 跑一次 --help ----
 node "$STAGE/dist/bin/leafmem-agent.js" --help >/dev/null

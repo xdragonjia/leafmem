@@ -343,9 +343,10 @@ test("persona belief: own reflection, contextual chain, verification and tamper 
   const first = await pm.addPersonaBelief(base);
   assert.equal(first.revision, 1);
   await assert.rejects(() => pm.addPersonaBelief(base), /stale belief chain/);
-  const second = await pm.addPersonaBelief({ ...base, statement: "偶遇是学习补盲机制，不是每日凑数指标。", expectedPreviousHash: first.hash, verify: true });
+  const second = await pm.addPersonaBelief({ ...base, statement: "偶遇是学习补盲机制，不是每日凑数指标。", expectedPreviousHash: first.hash, verify: true, verificationKey: "task-1" });
   assert.equal(second.previousHash, first.hash);
   assert.equal(second.revision, 2);
+  assert.equal(second.status, "revised");
   const p = await pm.getPersona();
   assert.equal(p.beliefs.length, 1);
   assert.equal(p.beliefs[0].revision, 2);
@@ -354,4 +355,36 @@ test("persona belief: own reflection, contextual chain, verification and tamper 
   const rec = all.find((r) => r.metadata?.personaRole === "belief" && (r.metadata.belief as any).revision === 1)!;
   (rec.metadata!.belief as any).statement = "tampered";
   assert.equal((await pm.verifyPersona()).ok, false);
+});
+
+test("persona lifecycle: two independent tasks support, replay dedupes, valid counterexample retracts", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const base = {
+    key: "验证.自述加载面", statement: "规则变更先用自述加载面诊断，再验真实产物。",
+    reflection: "我应在产物出错前问清实际读取了哪份规则，并以真实读取和新行为核验。",
+    appliesWhen: "规则、配置或技能变更后需要判断执行上下文是否加载时。",
+    counterexample: "自述只作诊断，业务产物仍须独立验收，不能用回答代替事实。",
+    uncertainty: "跨会话注入须另行回读，本会话读取不代表长期生效。",
+    sourceId: "g-vd3tvj", evidence: [{ id: "learn-a7b4cfbd3e09c5c8", text: "手账提出两次独立验证与反例撤回问题", source: "learning" }],
+  };
+  const first = await pm.addPersonaBelief(base);
+  assert.equal(first.status, "tentative");
+  await assert.rejects(() => pm.addPersonaBelief({ ...base, expectedPreviousHash: first.hash, verify: true }), /verificationKey/);
+  const one = await pm.addPersonaBelief({ ...base, expectedPreviousHash: first.hash, verify: true, verificationKey: "task-read-surface" });
+  assert.equal(one.status, "revised");
+  const replay = await pm.addPersonaBelief({ ...base, expectedPreviousHash: one.hash, verify: true, verificationKey: "task-read-surface" });
+  assert.equal(replay.verifications, 1, "same event replay cannot count as independent evidence");
+  assert.equal(replay.status, "revised");
+  const two = await pm.addPersonaBelief({ ...base, expectedPreviousHash: replay.hash, verify: true, verificationKey: "task-landing-claim-gate" });
+  assert.equal(two.status, "consolidated");
+  assert.equal(two.verifications, 2);
+  await assert.rejects(() => pm.retractPersonaBelief({ key: base.key, expectedPreviousHash: two.hash, reason: "证据不足", evidence: [] }), /reason and evidence/);
+  const withdrawn = await pm.retractPersonaBelief({ key: base.key, expectedPreviousHash: two.hash,
+    reason: "真实任务证明自述可能迎合，不能作为事实源",
+    evidence: [{ id: "case-41", text: "文件存在或自述已读但找不到新判据", source: "verification" }] });
+  assert.equal(withdrawn.status, "retracted");
+  assert.equal((await pm.getPersona()).beliefs.length, 0, "retracted belief must leave active view");
+  assert.equal((await pm.verifyPersona()).ok, true);
+  await assert.rejects(() => pm.addPersonaBelief({ ...base, expectedPreviousHash: withdrawn.hash }), /retracted belief/);
 });

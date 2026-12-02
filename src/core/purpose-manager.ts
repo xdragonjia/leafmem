@@ -109,6 +109,11 @@ export interface PersonaBelief {
   status: "tentative" | "consolidated" | "revised" | "retracted";
   /** 真实任务/回执验证次数；阅读次数不算。 */
   verifications: number;
+  /** consolidated 所需的独立任务证据；两次同一事件重放不算。 */
+  verificationKeys?: string[];
+  /** 撤回原因与证据；旧版本不删除，读取侧排除。 */
+  retractionReason?: string;
+  retractionEvidence?: { id?: string; text: string; source: string; at: number }[];
   createdAt: number;
   updatedAt: number;
 }
@@ -262,11 +267,11 @@ export class PurposeManager {
       if (role === "belief" && r.metadata?.belief) beliefs.push(r.metadata.belief as PersonaBelief);
     }
     const latestByKey = new Map<string, PersonaBelief>();
-    for (const b of beliefs.filter((b) => b.status !== "retracted")) {
+    for (const b of beliefs) {
       const old = latestByKey.get(b.key);
       if (!old || b.revision > old.revision) latestByKey.set(b.key, b);
     }
-    const active = [...latestByKey.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+    const active = [...latestByKey.values()].filter((b) => b.status !== "retracted").sort((a, b) => b.updatedAt - a.updatedAt);
     const head = active.length ? active.reduce((x, y) => x.updatedAt > y.updatedAt ? x : y).hash : "";
     const persona = analyzePersona(core);
     // bias 映射到工作六维（原返回社交九维致 bias 地板空转，见 biasToWorkNeeds 注释）
@@ -290,10 +295,12 @@ export class PurposeManager {
     });
   }
 
-  /** 更新驱动状态（deriveDrives 后落盘）。 */
+  /** 更新驱动状态（deriveDrives 后落盘）。lastEmotion 仅用于兼容旧记录展示，
+   * 不接受自由文本情绪覆盖人格；当前处境/用户感受不是由此字段推断。 */
   async saveDrives(drives: Record<WorkNeed, number>, lastEmotion = ""): Promise<void> {
     const existing = await this.findPersonaRecord("drives");
-    const meta = { personaRole: "drives", drives, drivesAt: Date.now(), lastEmotion };
+    const previousEmotion = String(existing?.metadata?.lastEmotion ?? "");
+    const meta = { personaRole: "drives", drives, drivesAt: Date.now(), lastEmotion: previousEmotion };
     if (existing) {
       await this.memory.update(existing.id, { metadata: { ...(existing.metadata ?? {}), ...meta }, content: `驱动状态：${WORK_NEEDS.map((n) => `${WORK_NEED_LABELS[n]}${Math.round((drives[n] ?? 0) * 100)}%`).join(" ")}` });
     } else {
@@ -330,7 +337,7 @@ export class PurposeManager {
     key: string; statement: string; reflection: string; appliesWhen: string;
     counterexample: string; uncertainty: string; sourceId: string;
     evidence?: { id?: string; text: string; source: string; at?: number }[];
-    expectedPreviousHash?: string; verify?: boolean;
+    expectedPreviousHash?: string; verify?: boolean; verificationKey?: string;
   }): Promise<PersonaBelief> {
     const key = input.key.trim();
     if (!BELIEF_KEY.test(key)) throw new Error("belief key must be object.aspect");
@@ -342,7 +349,14 @@ export class PurposeManager {
     const rows = all.filter((r) => r.kind === "identity" && r.metadata?.personaRole === "belief" && (r.metadata.belief as PersonaBelief)?.key === key)
       .sort((a, b) => Number((b.metadata!.belief as PersonaBelief).revision) - Number((a.metadata!.belief as PersonaBelief).revision));
     const previous = rows[0]?.metadata?.belief as PersonaBelief | undefined;
+    if (previous?.status === "retracted") throw new Error("retracted belief requires a new object key or explicit restoration review");
     if (previous && input.expectedPreviousHash !== previous.hash) throw new Error("stale belief chain; reread before revision");
+    const verificationKeys = [...(previous?.verificationKeys ?? [])];
+    if (input.verify) {
+      const k = String(input.verificationKey ?? "").trim();
+      if (!k) throw new Error("independent verificationKey required");
+      if (!verificationKeys.includes(k)) verificationKeys.push(k);
+    }
     const now = Date.now();
     const base = {
       key, statement: input.statement.trim(), appliesWhen: input.appliesWhen.trim(),
@@ -350,13 +364,13 @@ export class PurposeManager {
       reflection: input.reflection.trim(), sourceId: input.sourceId,
       evidence: (input.evidence ?? []).map((e) => ({ ...e, at: e.at ?? now })),
       revision: (previous?.revision ?? 0) + 1, previousHash: previous?.hash ?? "",
-      verifications: (previous?.verifications ?? 0) + (input.verify ? 1 : 0),
+      verifications: verificationKeys.length, verificationKeys,
       createdAt: previous?.createdAt ?? now, updatedAt: now,
     };
     const hash = personaDigest(JSON.stringify(base));
     const belief: PersonaBelief = {
       ...base, hash,
-      status: previous ? "revised" : base.verifications >= 2 ? "consolidated" : "tentative",
+      status: !previous ? "tentative" : verificationKeys.length >= 2 ? "consolidated" : "revised",
     };
     await this.memory.remember({
       scope: this.scope, kind: "identity",
@@ -364,6 +378,35 @@ export class PurposeManager {
       summary: `人格判断｜${key}｜r${belief.revision}`, importance: 0.72,
       tags: ["persona", "persona-belief"], metadata: { personaRole: "belief", belief }, dedupe: false,
     });
+    return belief;
+  }
+
+  /** 有效反例触发撤回：保留旧链供审计，读取侧不再把该判断当人格先验。 */
+  async retractPersonaBelief(input: {
+    key: string; expectedPreviousHash: string; reason: string;
+    evidence: { id?: string; text: string; source: string; at?: number }[];
+  }): Promise<PersonaBelief> {
+    const all = await this.memory.list({ scopes: [this.scope], limit: 5000 });
+    const rows = all.filter((r) => r.kind === "identity" && r.metadata?.personaRole === "belief"
+      && (r.metadata.belief as PersonaBelief)?.key === input.key.trim())
+      .sort((a, b) => Number((b.metadata!.belief as PersonaBelief).revision) - Number((a.metadata!.belief as PersonaBelief).revision));
+    const previous = rows[0]?.metadata?.belief as PersonaBelief | undefined;
+    if (!previous) throw new Error("belief not found");
+    if (previous.status === "retracted") return previous;
+    if (input.expectedPreviousHash !== previous.hash) throw new Error("stale belief chain; reread before retraction");
+    if (input.reason.trim().length < 8 || input.evidence.length === 0 || input.evidence.some((e) => !e.text.trim())) {
+      throw new Error("retraction requires reason and evidence");
+    }
+    const now = Date.now();
+    const { hash: _oldHash, status: _oldStatus, ...previousBody } = previous;
+    const base = { ...previousBody, revision: previous.revision + 1, previousHash: previous.hash,
+      updatedAt: now, retractionReason: input.reason.trim(),
+      retractionEvidence: input.evidence.map((e) => ({ ...e, at: e.at ?? now })) };
+    const belief: PersonaBelief = { ...base, hash: personaDigest(JSON.stringify(base)), status: "retracted" };
+    await this.memory.remember({ scope: this.scope, kind: "identity",
+      content: `人格判断撤回｜${belief.key}：${input.reason}\n原判断：${previous.statement}`,
+      summary: `人格判断撤回｜${belief.key}｜r${belief.revision}`, importance: 0.8,
+      tags: ["persona", "persona-belief", "retracted"], metadata: { personaRole: "belief", belief }, dedupe: false });
     return belief;
   }
 
@@ -386,6 +429,8 @@ export class PurposeManager {
         const { hash: _h, status: _s, ...body } = b;
         if (b.previousHash !== previous) errors.push(`${key}:r${b.revision}:broken-link`);
         if (personaDigest(JSON.stringify(body)) !== b.hash) errors.push(`${key}:r${b.revision}:hash`);
+        if (b.status === "consolidated" && (b.verificationKeys?.length ?? 0) < 2) errors.push(`${key}:r${b.revision}:insufficient-independent-verification`);
+        if (b.status === "retracted" && (!b.retractionReason || !b.retractionEvidence?.length)) errors.push(`${key}:r${b.revision}:retraction-evidence-missing`);
         previous = b.hash;
       }
     }

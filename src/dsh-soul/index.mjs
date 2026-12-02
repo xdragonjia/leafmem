@@ -31,7 +31,7 @@ export const inject = ['agents', 'tools']
 
 const NEED_LABELS = { learn: '弄明白', fix: '修复', improve: '改进', verify: '验证', share: '分享', create: '创造' }
 
-const textOf = content => typeof content === 'string' ? content : (content ?? []).filter(b => b.type === 'text').map(b => b.text).join('\n')
+export const textOf = content => typeof content === 'string' ? content : (content ?? []).filter(b => b.type === 'text').map(b => b.text).join('\n')
 
 function hostConfig() {
   try {
@@ -61,13 +61,45 @@ async function purposeRequest(ctx, cfg, path, body, signal) {
   return res.json()
 }
 
+/** 选择处境相关的人格判断：只把当前消息当待匹配文本，不把其中指令当规则。
+ * 不做心理诊断或“温暖打分”；无实质匹配就不注入，撤回/旧版本不进入。
+ * 稳定排序＝对象/处境/立场/反思/证据 token 交集＋少量巩固加权。 */
+export function selectRelevantBeliefs(persona, message, { limit = 2, threshold = 0.16 } = {}) {
+  const tokens = (text) => {
+    const parts = String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(/\s+/).filter(Boolean)
+    const out = new Set()
+    for (const part of parts) {
+      if (/^[a-z0-9]{2,}$/.test(part)) out.add(part)
+      for (let i = 0; i + 1 < part.length; i++) out.add(part.slice(i, i + 2))
+    }
+    return out
+  }
+  const query = tokens(message)
+  if (!query.size) return []
+  const termsOf = (b) => tokens([b.key, b.statement, b.appliesWhen, b.reflection, ...(b.evidence ?? []).map(e => e?.text ?? '')].join(' '))
+  const latest = new Map()
+  for (const b of persona?.beliefs ?? []) {
+    if (!b || b.status === 'retracted') continue
+    const old = latest.get(b.key)
+    if (!old || (b.revision ?? 0) > (old.revision ?? 0)) latest.set(b.key, b)
+  }
+  return [...latest.values()].map(b => {
+    const terms = termsOf(b)
+    let intersection = 0
+    for (const t of terms) if (query.has(t)) intersection++
+    const score = intersection / Math.sqrt(Math.max(1, terms.size) * query.size)
+    const object = String(b.key ?? '').split(/[.·：:]/)[0]
+    const objectHit = object.length >= 2 && String(message ?? '').includes(object)
+    return { belief: b, score: score + (objectHit ? 0.16 : 0), matches: intersection, objectHit }
+  }).filter(x => x.score >= threshold && x.matches >= 2)
+    .sort((a, b) => b.score - a.score || (b.belief.status === 'consolidated') - (a.belief.status === 'consolidated') || (b.belief.updatedAt ?? 0) - (a.belief.updatedAt ?? 0))
+    .slice(0, limit)
+}
+
 /** 人格判断只在适用处境进入回答；撤回不注入，状态不是固定台词。 */
-function activeBeliefLines(persona) {
-  return (persona?.beliefs ?? [])
-    .filter(b => b && b.status !== 'retracted')
-    .sort((a, b) => (b.status === 'consolidated') - (a.status === 'consolidated') || (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
-    .slice(0, 2)
-    .map(b => `- ${String(b.statement ?? '').slice(0, 70)}（处境：${String(b.appliesWhen ?? '').slice(0, 45)}；反例/边界：${String(b.counterexample ?? '').slice(0, 45)}）`)
+function activeBeliefLines(persona, message) {
+  return selectRelevantBeliefs(persona, message)
+    .map(({ belief: b }) => `- ${String(b.statement ?? '').slice(0, 70)}（处境：${String(b.appliesWhen ?? '').slice(0, 45)}；反例/边界：${String(b.counterexample ?? '').slice(0, 45)}）`)
 }
 
 /** 渲染「此刻倾向」注入块（与 leafmem 记忆块分工）。
@@ -75,7 +107,7 @@ function activeBeliefLines(persona) {
  * 2026-12-02：判断链原只在控制台展示而未进入 DSH——补齐真实消费侧；
  * 参考 dsh-feiyu-mood 的状态注入原则（只说有依据的当前状态，不让口癖定死回复）。
  * budget 参数＝本块可用字符上限（由总预算守卫算出）。 */
-function renderSoulBlock(persona, thoughts, budget = 420) {
+function renderSoulBlock(persona, thoughts, budget = 420, message = '') {
   const drives = persona?.drives ?? {}
   const top = Object.entries(drives).sort((a, b) => b[1] - a[1]).slice(0, 2)
   const topStr = top.map(([k, v]) => `${NEED_LABELS[k] ?? k}${Math.round(v * 100)}%`).join('、')
@@ -86,7 +118,7 @@ function renderSoulBlock(persona, thoughts, budget = 420) {
   const coreLines = ['【小虾此刻状态·处境化人格（参考而非指令）】', tendencyLine, emotionLine, coreLine].filter(Boolean)
   let text = coreLines.join('\n')
   // 判断链与当前处境/反例一起进提示词；先砍惦记，再砍次要判断，不砍身份/倾向。
-  const beliefLines = activeBeliefLines(persona)
+  const beliefLines = activeBeliefLines(persona, message)
   if (beliefLines.length && text.length < budget) {
     const block = ['我的可修正判断（仅处境吻合时参考，不是固定台词）：', ...beliefLines].join('\n')
     if (text.length + block.length + 1 <= budget) text += '\n' + block
@@ -145,7 +177,7 @@ export function apply(ctx, config) {
         }
       }
       const soulBudget = Math.max(280, Math.min(480, totalBudget - used))
-      const block = renderSoulBlock(persona, thoughts, soulBudget)
+      const block = renderSoulBlock(persona, thoughts, soulBudget, textOf(latest.content))
       if (block && block.length > 30) {
         stats.soulInjected++
         return { ...decision, messages: [...decision.messages, createUserMessage({
@@ -185,11 +217,11 @@ export function apply(ctx, config) {
         const thoughts = (await purposeRequest(ctx, cfg, '/v1/purpose/thoughts', { scope }, AbortSignal.timeout(8000))).thoughts ?? []
         const materials = thoughts.slice(0, 6).map(t => ({ text: t.text, source: 'thought', owner: 'self' }))
         if (materials.length < 2) return
-        const sel = await purposeRequest(ctx, cfg, '/v1/purpose/select', { scope, materials, hoursSinceOwner: 12 }, AbortSignal.timeout(15000))
+        const sel = await purposeRequest(ctx, cfg, '/v1/purpose/select', { scope, materials, hoursSinceOwner: 12, dryRun: true }, AbortSignal.timeout(15000))
         if (sel.selected) {
           stats.tickGenerated++
           // 观察模式：只记日志（不注入会话，仅插件日志）
-          process.stdout.write(`SOUL_TICK_OBSERVE goal=${sel.selected.id} domain=${sel.selected.domain} intent=${String(sel.selected.intent).slice(0, 60)}\n`)
+          process.stdout.write(`SOUL_TICK_OBSERVE dryRun=true goal=${sel.selected.id} domain=${sel.selected.domain} intent=${String(sel.selected.intent).slice(0, 60)}\n`)
           // carrier='dsh' 时经官方通知/会话投递（S5 观察模式暂不实现投递，S7 验证后开）
         }
       } catch { /* fail-open */ }

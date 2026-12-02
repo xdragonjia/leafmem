@@ -20,6 +20,7 @@
  */
 
 import { chmod, copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,16 +67,18 @@ function bundledCliSource(): string {
   return join(current, "..", "..", "ops", "leafmem-cli.sh");
 }
 
-/** Copy leafmem-cli.sh to its stable home (idempotent, best-effort). */
+/** Copy leafmem-cli.sh to its stable home and verify the exact deployed bytes.
+ * 2026-12-02：旧实现失败静默保留旧副本，install 仍报成功；CLI 是自动化主通道，
+ * 不能让发布包与运行侧悄悄分叉。复制→回读 SHA-256→chmod→权限复核，失败抛错。 */
 async function installLeafmemCli(home: string): Promise<void> {
   const dest = leafmemCliPath(home);
-  try {
-    await mkdir(dirname(dest), { recursive: true });
-    await copyFile(bundledCliSource(), dest);
-    await chmod(dest, 0o755);
-  } catch {
-    // Best-effort: if the bundled source is missing, leave any existing copy.
-  }
+  await mkdir(dirname(dest), { recursive: true });
+  const source = bundledCliSource();
+  const expected = createHash("sha256").update(await readFile(source)).digest("hex");
+  await copyFile(source, dest);
+  const actual = createHash("sha256").update(await readFile(dest)).digest("hex");
+  if (actual !== expected) throw new Error(`leafmem-cli deploy mismatch: ${dest}`);
+  await chmod(dest, 0o755);
 }
 
 function hostSettingsPath(agent: AgentId, home = homedir()): string {

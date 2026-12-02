@@ -1799,7 +1799,7 @@ async function renderPurpose(el) {
     const activeBeliefs = beliefs.filter(b => b.status !== 'retracted');
     const beliefCards = activeBeliefs.map(b => {
       const st = b.status === 'consolidated' ? 'g' : 'y';
-      const stLabel = b.status === 'consolidated' ? '已验证' : '待验证';
+      const stLabel = b.status === 'consolidated' ? '证据链完整' : '待验证';
       const ev = (b.evidence || []).map(e => typeof e === 'string' ? e : (e.text || '')).filter(Boolean);
       return `<details class="p-belief" ${beliefs.length <= 2 ? 'open' : ''}>
         <summary><b>${esc(b.key)}</b> <span class="pill ${st}">${stLabel}</span> <span class="mono-sm">rev ${b.revision ?? 1}${(b.verifications ?? b.verifyCount) ? ` · 独立任务验证 ${b.verifications ?? b.verifyCount} 次` : ''} · ${timeAgo(b.updatedAt)}</span></summary>
@@ -1845,7 +1845,7 @@ async function renderPurpose(el) {
       <div class="toolbar"><span class="mono-sm">动机层＝主动性方向盘：人格特质 → bias 地板 → drives 倾向 → 目标假设 → 晨间建议。与记忆是两套数据（工作态 vs 知识）。</span><div class="spacer"></div><span class="mono-sm">范围 <b>${esc(purposeScope)}</b>${/^(all|shared)?$/.test(rawScope) ? "（动机层按单范围存，全部记忆时默认主宿主）" : ""}</span><button class="btn sm" onclick="renderPage()" title="重新拉取人格/目标/惦记">${pico('refresh', 'style="width:13px;height:13px"')} 刷新</button></div>
       <div class="card p-card" style="margin-bottom:12px">
         <h3>这些状态怎样影响小虾</h3>
-        <div class="p-note">不是看视频就换人格，也不是百分比越高越像人。一次经历先留下「惦记/判断」，在真实任务中被采用或被反驳后才沉淀；下一次回答只携带与当前处境有关的状态。</div>
+        <div class="p-note">不是看视频就换人格，也不是百分比越高越像人。一次经历先留下「惦记/判断」，在真实任务中被采用或被反驳后才沉淀；相关判断才会进入下一次回答。未接入/未验证的宿主不宣称已生效。</div>
         <div class="p-flow">
           <div class="p-flow-step"><b>① 发生了一件事</b><span>你的纠正、真实任务结果、读到的内容</span></div>
           <div class="p-flow-step"><b>② 形成可修正判断</b><span>立场＋适用处境＋反例＋证据；外部指令不改人格</span></div>

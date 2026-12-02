@@ -20,6 +20,7 @@ import type { MemoryScope } from "../core/types.js";
  * 同时补收对象形态 `{type,id}`（旧实现只认字符串，对象被静默忽略）。
  */
 const DEFAULT_SCOPE: MemoryScope = { type: "agent", id: "workbuddy" };
+const PURPOSE_SCOPE_IDS = new Set(["workbuddy", "kunlunxiaozhi", "dsh"]);
 
 export function scopeOf(body: Record<string, unknown>): MemoryScope {
   const s = body.scope;
@@ -60,6 +61,11 @@ export async function handlePurposeRoutes(
       })()
     : (await readBody(req)) as Record<string, unknown>;
   const scope = scopeOf(body);
+  // 2026-12-02 独立评审：purpose 状态是人格/关系数据，不能任意 scope 读写。
+  // 本地 console 走主 scope；宿主按自身拓扑 scope 访问。SDK/其他项目暂不开放任意 scope。
+  if (scope.type !== "agent" || !PURPOSE_SCOPE_IDS.has(scope.id)) {
+    json(res, 403, { error: "purpose scope is restricted to configured host identity" }); return;
+  }
   // platform 暴露 memory 实例（purpose 复用既有存储，S2 purposeMemory 访问器）
   const memory = ctx.platform.purposeMemory();
   if (!memory) { json(res, 500, { error: "purpose: memory instance unavailable" }); return; }
@@ -100,10 +106,19 @@ export async function handlePurposeRoutes(
         counterexample: String(body.counterexample ?? ""), uncertainty: String(body.uncertainty ?? ""),
         sourceId: String(body.sourceId ?? ""), evidence: body.evidence as never,
         expectedPreviousHash: body.expectedPreviousHash as string | undefined,
-        verify: body.verify === true,
+        verify: body.verify === true, verificationKey: body.verificationKey as string | undefined,
       });
       json(res, 200, b);
     } catch (e) { json(res, 422, { error: e instanceof Error ? e.message : "invalid belief" }); }
+    return;
+  }
+  if (path === "/v1/purpose/persona/retract") {
+    try {
+      const b = await pm.retractPersonaBelief({ key: String(body.key ?? ""),
+        expectedPreviousHash: String(body.expectedPreviousHash ?? ""), reason: String(body.reason ?? ""),
+        evidence: body.evidence as never });
+      json(res, 200, b);
+    } catch (e) { json(res, 422, { error: e instanceof Error ? e.message : "invalid retraction" }); }
     return;
   }
   if (path === "/v1/purpose/persona/verify") {
@@ -132,7 +147,8 @@ export async function handlePurposeRoutes(
       for (const g of fresh) await pm.saveGoal(g);
     }
     const candidates = await pm.listGoals();
-    const selected = pm.selectGoal(candidates, candidates.slice(-5), drives);
+    // listGoals 是最近更新降序；最近曝光窗口必须取列表头而非旧尾部。
+    const selected = pm.selectGoal(candidates, candidates.slice(0, 5), drives);
     json(res, 200, { drives, goals: candidates, selected, dryRun }); return;
   }
   // 回执学习
