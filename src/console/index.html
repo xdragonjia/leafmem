@@ -126,9 +126,11 @@
   .p-goal-intent{margin-top:3px;font-size:12px;color:var(--ink2);line-height:1.6}
   .purpose-table tbody tr{cursor:default}
   .purpose-table td,.purpose-table th{padding:10px 14px}
-  /* 2026-12-02：ID/时间换行会侵入下一列（截图实证）；内容列才允许断行。 */
+  /* 2026-12-02 二次实证：只 nowrap 不够——长 UUID 的 word-break 仍让文字越界。
+     ID 改为短码，完整值保留 title；ellipsis 同时约束块与文本节点，防“框不撞但字撞”。 */
   .purpose-table td:not(:nth-child(2)),.purpose-table th:not(:nth-child(2)){white-space:nowrap}
   .purpose-table td:nth-child(2){overflow-wrap:anywhere;word-break:break-word;line-height:1.65}
+  .p-id{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .p-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0 2px}
   .p-flow-step{min-width:0;padding:10px 12px;border-left:2px solid #c7d2fe;background:#f8faff;border-radius:0 8px 8px 0}
   .p-flow-step b{display:block;font-size:12.5px;margin-bottom:4px}
@@ -1832,7 +1834,12 @@ async function renderPurpose(el) {
       <td class="mono-sm">${esc(g.owner)}</td>
       <td class="mono-sm">${timeAgo(g.lastSeenAt || g.createdAt)}</td></tr>`;
     }).join('');
-    const thoughtRows = ts.map(x => `<tr><td class="mono-sm">${esc(x.id || '')}</td><td>${esc(clean(x.text))}</td><td class="mono-sm">${timeAgo(x.at || x.createdAt)}</td></tr>`).join('');
+    const thoughtRows = ts.map(x => {
+      const id = String(x.id || '');
+      // 长 UUID 完整值只进 title；短码用于列表识别，不让机器标识挤占内容。
+      const shortId = id.length > 18 ? id.slice(0, 8) + '…' : id;
+      return `<tr><td class="mono-sm" title="${esc(id)}"><span class="p-id" data-full-id="${esc(id)}">${esc(shortId)}</span></td><td>${esc(clean(x.text))}</td><td class="mono-sm">${timeAgo(x.at || x.createdAt)}</td></tr>`;
+    }).join('');
     const sampleBelief = activeBeliefs[0];
     el.innerHTML = `<div class="inner">
       <div class="toolbar"><span class="mono-sm">动机层＝主动性方向盘：人格特质 → bias 地板 → drives 倾向 → 目标假设 → 晨间建议。与记忆是两套数据（工作态 vs 知识）。</span><div class="spacer"></div><span class="mono-sm">范围 <b>${esc(purposeScope)}</b>${/^(all|shared)?$/.test(rawScope) ? "（动机层按单范围存，全部记忆时默认主宿主）" : ""}</span><button class="btn sm" onclick="renderPage()" title="重新拉取人格/目标/惦记">${pico('refresh', 'style="width:13px;height:13px"')} 刷新</button></div>
