@@ -177,7 +177,10 @@ export function apply(ctx, config) {
         }
       }
       const soulBudget = Math.max(280, Math.min(480, totalBudget - used))
+      const selectedBeliefs = selectRelevantBeliefs(persona, textOf(latest.content))
       const block = renderSoulBlock(persona, thoughts, soulBudget, textOf(latest.content))
+      // 决策回放只记 key/分数/数量，不复制用户消息或敏感信念正文。
+      process.stdout.write(`SOUL_SELECT beliefs=${JSON.stringify(selectedBeliefs.map(x => ({ key: x.belief.key, score: Number(x.score.toFixed(3)), matches: x.matches })))} injected=${block.length}\n`)
       if (block && block.length > 30) {
         stats.soulInjected++
         return { ...decision, messages: [...decision.messages, createUserMessage({
