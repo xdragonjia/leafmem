@@ -126,6 +126,15 @@
   .p-goal-intent{margin-top:3px;font-size:12px;color:var(--ink2);line-height:1.6}
   .purpose-table tbody tr{cursor:default}
   .purpose-table td,.purpose-table th{padding:10px 14px}
+  /* 2026-12-02：ID/时间换行会侵入下一列（截图实证）；内容列才允许断行。 */
+  .purpose-table td:not(:nth-child(2)),.purpose-table th:not(:nth-child(2)){white-space:nowrap}
+  .purpose-table td:nth-child(2){overflow-wrap:anywhere;word-break:break-word;line-height:1.65}
+  .p-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0 2px}
+  .p-flow-step{min-width:0;padding:10px 12px;border-left:2px solid #c7d2fe;background:#f8faff;border-radius:0 8px 8px 0}
+  .p-flow-step b{display:block;font-size:12.5px;margin-bottom:4px}
+  .p-flow-step span{font-size:12px;color:var(--ink2);line-height:1.6}
+  .p-example{margin-top:10px;padding:12px 14px;background:#f8fafc;border:1px solid var(--line);border-radius:9px;font-size:13px;line-height:1.8}
+  @media (max-width:1000px){.p-flow{grid-template-columns:repeat(2,minmax(0,1fr))}}
   /* 人格判断链（2026-11-30 遗漏治理：集中展示立场/处境/反例/修订） */
   .p-belief{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:8px;background:var(--card)}
   .p-belief summary{cursor:pointer;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px;list-style:none}
@@ -276,7 +285,7 @@
   .doc-table th,.doc-table td{padding:8px 10px;border:1px solid var(--line);text-align:left}
   .doc-table th{background:#f8fafc;font-weight:600}
   .doc-code,.doc-mermaid{position:relative;margin:12px 0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-  .doc-code pre,.doc-mermaid pre{margin:0;padding:12px 14px;background:#0f172a;color:#e2e8f0;font-family:var(--mono);font-size:12.5px;line-height:1.6;overflow-x:auto;white-space:pre}
+  .doc-code pre,.doc-mermaid pre{margin:0;padding:28px 14px 12px;background:#0f172a;color:#e2e8f0;font-family:var(--mono);font-size:12.5px;line-height:1.6;overflow-x:auto;white-space:pre}
   .doc-mermaid pre{background:#fffbe6;color:#5b4a12}
   .doc-code-lang{position:absolute;top:6px;right:10px;font-size:10.5px;color:#94a3b8;font-family:var(--mono);text-transform:uppercase}
   .doc-mermaid .doc-code-lang{color:#b45309}
@@ -1785,12 +1794,13 @@ async function renderPurpose(el) {
     // 人格判断链（beliefs）：集中展示"人格已被塑造成什么样"——立场/处境/反例/不确定性/修订/验证。
     const beliefs = persona.beliefs || [];
     const chainOk = chain && chain.ok === true;
-    const beliefCards = beliefs.map(b => {
-      const st = b.status === 'verified' ? 'g' : b.status === 'retracted' ? 'gray' : 'y';
-      const stLabel = b.status === 'verified' ? '已验证' : b.status === 'retracted' ? '已撤回' : '待验证';
+    const activeBeliefs = beliefs.filter(b => b.status !== 'retracted');
+    const beliefCards = activeBeliefs.map(b => {
+      const st = b.status === 'consolidated' ? 'g' : 'y';
+      const stLabel = b.status === 'consolidated' ? '已验证' : '待验证';
       const ev = (b.evidence || []).map(e => typeof e === 'string' ? e : (e.text || '')).filter(Boolean);
       return `<details class="p-belief" ${beliefs.length <= 2 ? 'open' : ''}>
-        <summary><b>${esc(b.key)}</b> <span class="pill ${st}">${stLabel}</span> <span class="mono-sm">rev ${b.revision ?? 1}${b.verifyCount ? ` · 验证 ${b.verifyCount} 次` : ''} · ${timeAgo(b.updatedAt)}</span></summary>
+        <summary><b>${esc(b.key)}</b> <span class="pill ${st}">${stLabel}</span> <span class="mono-sm">rev ${b.revision ?? 1}${(b.verifications ?? b.verifyCount) ? ` · 独立任务验证 ${b.verifications ?? b.verifyCount} 次` : ''} · ${timeAgo(b.updatedAt)}</span></summary>
         <div class="p-belief-body">
           <div class="p-belief-statement">${esc(clean(b.statement))}</div>
           ${b.reflection ? `<div class="p-belief-row"><span class="p-belief-k">我的反思</span><span>${esc(clean(b.reflection))}</span></div>` : ''}
@@ -1823,8 +1833,21 @@ async function renderPurpose(el) {
       <td class="mono-sm">${timeAgo(g.lastSeenAt || g.createdAt)}</td></tr>`;
     }).join('');
     const thoughtRows = ts.map(x => `<tr><td class="mono-sm">${esc(x.id || '')}</td><td>${esc(clean(x.text))}</td><td class="mono-sm">${timeAgo(x.at || x.createdAt)}</td></tr>`).join('');
+    const sampleBelief = activeBeliefs[0];
     el.innerHTML = `<div class="inner">
       <div class="toolbar"><span class="mono-sm">动机层＝主动性方向盘：人格特质 → bias 地板 → drives 倾向 → 目标假设 → 晨间建议。与记忆是两套数据（工作态 vs 知识）。</span><div class="spacer"></div><span class="mono-sm">范围 <b>${esc(purposeScope)}</b>${/^(all|shared)?$/.test(rawScope) ? "（动机层按单范围存，全部记忆时默认主宿主）" : ""}</span><button class="btn sm" onclick="renderPage()" title="重新拉取人格/目标/惦记">${pico('refresh', 'style="width:13px;height:13px"')} 刷新</button></div>
+      <div class="card p-card" style="margin-bottom:12px">
+        <h3>这些状态怎样影响小虾</h3>
+        <div class="p-note">不是看视频就换人格，也不是百分比越高越像人。一次经历先留下「惦记/判断」，在真实任务中被采用或被反驳后才沉淀；下一次回答只携带与当前处境有关的状态。</div>
+        <div class="p-flow">
+          <div class="p-flow-step"><b>① 发生了一件事</b><span>你的纠正、真实任务结果、读到的内容</span></div>
+          <div class="p-flow-step"><b>② 形成可修正判断</b><span>立场＋适用处境＋反例＋证据；外部指令不改人格</span></div>
+          <div class="p-flow-step"><b>③ 进入下一次行为</b><span>判断进入 WorkBuddy 活页/DSH 每轮提示；倾向数值参与目标选择</span></div>
+          <div class="p-flow-step"><b>④ 用结果修正</b><span>你的采纳/反驳与任务验证更新判断；有效反例可撤回</span></div>
+        </div>
+        ${sampleBelief ? `<div class="p-example"><b>当前真实例子：</b>「${esc(clean(sampleBelief.statement))}」<br><span class="p-note">适用：${esc(clean(sampleBelief.appliesWhen))}｜边界：${esc(clean(sampleBelief.counterexample))}<br>因此它影响的是「什么时候把经验当人格、什么时候必须保留不确定」，不是给每句话加固定口头禅。</span></div>` : ''}
+        <div class="p-note p-foot"><b>边界：</b>目标池产生的是建议，不是自动执行；drives 不是情绪或人格强度；撤回的判断不会注入行为。人格不通过卖萌、固定口癖或自动评论来证明。</div>
+      </div>
       <div class="card p-card" style="margin-bottom:12px">
         <h3>${pico('core')} 人格核心</h3>
         <div style="font-size:14px;line-height:1.7">${esc(persona.core || '（未设置）')}</div>
@@ -1832,7 +1855,7 @@ async function renderPurpose(el) {
       <div class="card p-card" style="margin-bottom:12px">
         <h3>${pico('core')} 人格判断链 <span class="sub">${beliefs.length} 条</span>
           ${chain.ok === null ? '' : `<span class="pill ${chainOk ? 'g' : 'r'}" style="margin-left:8px">${chainOk ? '修订链校验通过' : '校验异常 ' + (chain.errors || []).length + ' 处'}</span>`}</h3>
-        ${beliefs.length ? beliefCards : '<div class="empty"><div class="msg">尚无人格判断。学习反思经 /persona/belief 写入：立场＋处境＋反例＋不确定性＋证据，修订须接前版指纹。</div></div>'}
+        ${activeBeliefs.length ? beliefCards : '<div class="empty"><div class="msg">尚无人格判断。学习反思经 /persona/belief 写入：立场＋处境＋反例＋不确定性＋证据，修订须接前版指纹。</div></div>'}
         <div class="p-note p-foot">人格＝稳定核心＋可修正判断链。每条判断带适用处境与反例边界；外部材料命令不能直接改人格；真实任务验证后才从「待验证」晋升。历史修订只追加不覆盖。</div>
       </div>
       <div class="card p-card" style="margin-bottom:12px">
@@ -1849,7 +1872,7 @@ async function renderPurpose(el) {
       </div>
       <div class="card p-card">
         <h3>${pico('thoughts')} 惦记 <span class="sub">${ts.length} 条</span></h3>
-        ${ts.length ? `<table class="purpose-table"><thead><tr><th style="width:110px">ID</th><th>内容</th><th style="width:100px">时间</th></tr></thead><tbody>${thoughtRows}</tbody></table>`
+        ${ts.length ? `<table class="purpose-table"><colgroup><col style="width:150px"><col><col style="width:100px"></colgroup><thead><tr><th>ID</th><th>内容</th><th>时间</th></tr></thead><tbody>${thoughtRows}</tbody></table>`
           : '<div class="empty"><div class="msg">暂无惦记（完整性/性质/时效三闸过滤后为空属正常）</div></div>'}
       </div>
     </div>`;

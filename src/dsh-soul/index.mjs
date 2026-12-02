@@ -8,7 +8,8 @@
  *   dsh-soul     = 前额叶（我是谁、我想做什么）← 本插件
  *
  * 职责（观察模式起步）：
- *   1. agent/pre-step 注入「此刻倾向/惦记」块（≤200字，与 leafmem 记忆事实块分工不重叠）
+ *   1. agent/pre-step 注入「身份/处境化判断/此刻倾向/惦记」块
+ *      （与 leafmem 记忆事实块分工；判断只在适用处境下作参考）
  *   2. 主动回合 tick（生成建议，观察模式不投递，日志可查）
  *   3. soul_state 工具（只读人格/驱动/惦记/目标状态）
  *
@@ -60,10 +61,21 @@ async function purposeRequest(ctx, cfg, path, body, signal) {
   return res.json()
 }
 
-/** 渲染「此刻倾向」注入块（≤200字，与 leafmem 记忆块分工）。
+/** 人格判断只在适用处境进入回答；撤回不注入，状态不是固定台词。 */
+function activeBeliefLines(persona) {
+  return (persona?.beliefs ?? [])
+    .filter(b => b && b.status !== 'retracted')
+    .sort((a, b) => (b.status === 'consolidated') - (a.status === 'consolidated') || (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+    .slice(0, 2)
+    .map(b => `- ${String(b.statement ?? '').slice(0, 70)}（处境：${String(b.appliesWhen ?? '').slice(0, 45)}；反例/边界：${String(b.counterexample ?? '').slice(0, 45)}）`)
+}
+
+/** 渲染「此刻倾向」注入块（与 leafmem 记忆块分工）。
  * S6 预算分层（persona-layers 借鉴）：core（人格核心）保底，超预算先砍 daily（惦记段）。
+ * 2026-12-02：判断链原只在控制台展示而未进入 DSH——补齐真实消费侧；
+ * 参考 dsh-feiyu-mood 的状态注入原则（只说有依据的当前状态，不让口癖定死回复）。
  * budget 参数＝本块可用字符上限（由总预算守卫算出）。 */
-function renderSoulBlock(persona, thoughts, budget = 200) {
+function renderSoulBlock(persona, thoughts, budget = 420) {
   const drives = persona?.drives ?? {}
   const top = Object.entries(drives).sort((a, b) => b[1] - a[1]).slice(0, 2)
   const topStr = top.map(([k, v]) => `${NEED_LABELS[k] ?? k}${Math.round(v * 100)}%`).join('、')
@@ -71,8 +83,14 @@ function renderSoulBlock(persona, thoughts, budget = 200) {
   const tendencyLine = topStr ? `此刻倾向：${topStr}` : ''
   const emotionLine = persona?.lastEmotion ? `情绪底色：${persona.lastEmotion}` : ''
   // core 段（保底）：标题+倾向+情绪+人格核心
-  const coreLines = ['【小虾此刻状态·人格倾向（参考而非指令）】', tendencyLine, emotionLine, coreLine].filter(Boolean)
+  const coreLines = ['【小虾此刻状态·处境化人格（参考而非指令）】', tendencyLine, emotionLine, coreLine].filter(Boolean)
   let text = coreLines.join('\n')
+  // 判断链与当前处境/反例一起进提示词；先砍惦记，再砍次要判断，不砍身份/倾向。
+  const beliefLines = activeBeliefLines(persona)
+  if (beliefLines.length && text.length < budget) {
+    const block = ['我的可修正判断（仅处境吻合时参考，不是固定台词）：', ...beliefLines].join('\n')
+    if (text.length + block.length + 1 <= budget) text += '\n' + block
+  }
   // daily 段（惦记）：预算有余才加，超了先砍它（core 不丢）
   const ts = (thoughts ?? []).slice(0, 3)
   if (ts.length && text.length < budget) {
@@ -126,7 +144,7 @@ export function apply(ctx, config) {
           used += textOf(m.content).length
         }
       }
-      const soulBudget = Math.max(120, Math.min(200, totalBudget - used))
+      const soulBudget = Math.max(280, Math.min(480, totalBudget - used))
       const block = renderSoulBlock(persona, thoughts, soulBudget)
       if (block && block.length > 30) {
         stats.soulInjected++

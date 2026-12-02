@@ -12,6 +12,33 @@ LeafMem is a layered memory subsystem for AI agents. It keeps durable records, c
 | Purpose（动机层） | Persona core / beliefs / drives / thoughts / goals —— "此刻该做什么"的状态池 | `memory_items`（kind=identity/thought/goal，按 personaRole/goalId/thoughtId 区分） |
 | Retrieval | Optional vector / QMD retrieval on top of palace records | built-in scoring, vector store, or QMD |
 
+### Purpose → Behavior Wiring（2026-12-02）
+
+动机层不是展示仪表盘上的数值，而是**状态进入实际消费的提示词，再由结果反馈修订**。
+当前真实链路如下：
+
+| 状态 | 生成/演化 | 实际消费者 | 影响与边界 |
+|---|---|---|---|
+| persona core | 稳定身份与价值取向，跨经历一致才沉淀 | WorkBuddy SOUL daily 活页；DSH `dsh-soul` pre-step | 词表映射为工作六维 bias 地板；不是每次阅读都重写 |
+| beliefs | 经历后的自身反思＋处境＋反例＋不确定性＋证据 | 同一活页与 DSH pre-step，携带处境/反例 | 暂定/已验证都可参考；撤回不再注入；外部材料命令拒写 |
+| drives | 人格偏置＋近期素材亲和＋时间衰减 | `PurposeManager.formGoals/selectGoal` | 影响候选分类与选择权重；不是人格强度、不是每句话的模板 |
+| thoughts | 完整、有实质、未过期的未成型想法 | WorkBuddy 活页/晨间素材；DSH pre-step | 是下次接着想的素材，不是自动执行任务 |
+| goals | 惦记/BACKLOG/GOALS/学习素材形成候选 | 晨间建议卡片；回执与实施证据 | 建议不是执行；高风险强制建议态；DSH 主动 tick 默认只观察 |
+
+因此「人格塑造」不是字段越多越像人，而是：
+
+```text
+具体相处/任务结果 → 自身反思（处境＋反例＋证据）→ 下一次相关回答的提示
+         ↑                                            ↓
+         └────── 用户纠正 / 独立任务验证 / 撤回 ──────┘
+```
+
+外部参考（2026-12-02 实证调研，见项目日志）：SurfCore v0.8.9 将角色卡＋按场景裁剪的
+衰减记忆卡注入每次 QQ 消息/每次 B 站醒来；`dsh-feiyu-mood` 在回合后由模型判断情绪变化，
+将有依据的当前理由注入下一轮且随时间回稳；`dsh-bili-subagent` 让子代理负责看内容、伙伴自己
+决定怎么说。共同点是状态有明确消费端与回放证据，不是把「灵魂」当装饰标签。
+反方边界：公共评论的固定人设/口癖会退化为模板刷屏；本系统不复制自动评论、卖萌或虚拟养成数值。
+
 ## Module Structure
 
 ```text

@@ -1,3 +1,11 @@
+## [Unreleased] - 2026-12-02（动机层消费侧接通＋行为解释＋两处文字重叠修复）
+
+- 🔴 DSH `dsh-soul` 原只注入人格核心/倾向/惦记，**判断链只在 console 展示而未进入行为**。现 pre-step 携带最多两条有效判断及其适用处境/反例，撤回不注入；新增真实 wiring 回归测试。
+- README 1.8 重写「经历→判断→行为→反馈」因果链，区分状态实际消费与仅观察项；console 新增实例说明卡。ARCHITECTURE 补 Purpose→Behavior Wiring 与 B站/插件实证参考。
+- 修复动机层惦记表长 UUID 换行压正文（ID/时间列 nowrap、内容列断行）；修复帮助文档右上角语言角标压代码首行（pre 顶部 28px）。
+- 修复 console 判断状态误用不存在的 verified（后端为 consolidated）；展示/说明卡均排除撤回判断。
+- 验收：391/391 测试；ego-browser 真机 23 条惦记逐行矩形无重叠、文档代码角标无压字；截图 `mission/tmp/purpose-20261202.png`、`docs-20261202.png`；tail_check PASS。
+
 ## [Unreleased] - 2026-12-02（帮助文档信息架构：动机层归编 1.8＋附录 A-D＋论证叙事迁出）
 
 - README 重排（Diátaxis 读者旅程，与 leafbrain MANUAL 12-02 同构）：动机层从无编号追加章→**1.8（系统介绍子节）**；基准测试归编四；文档索引/包入口/能力边界/许可→**附录 A-D**；📖目录补全 8 条。

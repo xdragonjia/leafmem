@@ -269,4 +269,20 @@ describe("Console API routes", () => {
     assert.ok(heads.some((m) => m[1].length === 3 && m[2].includes("1.8 动机层")), "动机层须为系统介绍子节 1.8");
     assert.ok(!/^## .*动机层/m.test(readme), "动机层禁再以无编号 h2 追加章存在");
   });
+
+  // 2026-12-02 动机层行为解释与重叠回归（小龙截图：惦记 ID 换行压正文、文档角标压代码）。
+  it("purpose console: stable thought columns, doc-code label clearance, behavior explanation", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const html = await readFile("src/console/index.html", "utf8");
+    assert.ok(html.includes("td:not(:nth-child(2))"), "ID/时间列须 nowrap，防换行侵入内容列");
+    assert.ok(html.includes("padding:28px 14px 12px"), "代码首行须避开右上角语言角标");
+    for (const text of ["这些状态怎样影响小虾", "发生了一件事", "进入下一次行为", "用结果修正", "drives 不是情绪或人格强度"]) {
+      assert.ok(html.includes(text), `缺行为解释：${text}`);
+    }
+    assert.ok(html.includes("const activeBeliefs = beliefs.filter(b => b.status !== 'retracted')"), "撤回判断不得作为人格展示");
+    assert.ok(html.includes("b.status === 'consolidated'"), "状态枚举须与后端一致，不是不存在的 verified");
+    const readme = await readFile("README.md", "utf8");
+    assert.ok(readme.includes("不是情绪或人格强度"));
+    assert.ok(readme.includes("建议卡片**而非自动行动"));
+  });
 });
