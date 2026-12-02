@@ -77,6 +77,49 @@ def scan_exact_dups(rows):
     return [v for v in groups.values() if len(v) > 1]
 
 
+def _is_purpose(r):
+    """goal/thought 是 purpose 目标/思路池的状态存储，同文 ≠ 重复。"""
+    if r.get("kind") in ("goal", "thought"):
+        return True
+    m = r.get("meta") or {}
+    return bool(m.get("goalId") or m.get("thoughtId"))
+
+
+def _is_persona_version(r):
+    """identity + metadata.personaRole 是人格信念版本历史（belief.previousHash 链）。"""
+    m = r.get("meta") or {}
+    return bool(m.get("personaRole"))
+
+
+def split_exact_groups(groups):
+    """把「全文同文」组分成三段：可删真重复 / purpose 状态池 / persona 版本链。
+
+    🔴 purpose 子系统隔离（2026-11-30 立）：kind=goal/thought 由 purpose-manager.ts
+    （2026-11-29 上线）写入 memory_items，作为目标/思路池的状态存储——同文 ≠ 重复：
+    同一段文字可被提炼成不同 domain 的目标（metadata.goalId 不同，实测 verify/learn、
+    fix/create 各一对），thought→goal 晋升也保留同文。删任一条都会让 saveGoal /
+    findThoughtRecord 的 list+kind 过滤找不回该状态（目标池静默丢失）。
+
+    🔴 persona 信念版本链隔离（2026-12-03 立）：kind=identity + metadata.personaRole
+    是 dsh-soul/purpose 的**版本历史**——同一信念每获一次证据就写一条新 revision
+    （belief.previousHash 指向上一版，status tentative→revised→consolidated）。
+    正文完全相同是设计使然，删旧版＝断链、丢人格演化证据，且周整 4c 已禁删 identity。
+    未隔离时实测 3 条（2026-12-02 revision 1/2/3）落进「可删真重复」段，属不可逆风险。
+
+    两段都走 surface-don't-hide：单列观察，不进可删段。判据须双向可验——
+    identity 无 personaRole、或组内混入普通记录时，仍判真重复（见 test_weekly_scan_persona.py）。
+    """
+    exact, purpose, persona = [], [], []
+    for g in groups:
+        if all(_is_persona_version(x) for x in g):
+            persona.append(g)
+        elif all(_is_purpose(x) or _is_persona_version(x) for x in g):
+            purpose.append(g)
+        else:
+            exact.append(g)
+    return exact, purpose, persona
+
+
 # 🔴 面包屑剥离（与 ops/ingest-daily-logs.py 的 BREADCRUMB_RE 同口径）：
 # 两个回流执行器（语义层 13k1c / 哨兵 ops）给同一段正文加的面包屑格式不同——
 # legacy 写 `[日期·标题] 正文`、v3 写 `[日期·标题·序号/总] 正文`。故「全文 SHA256」
@@ -343,27 +386,14 @@ def main():
     con.row_factory = sqlite3.Row
     rows = load(con)
 
-    # 🔴 purpose 子系统隔离（2026-11-30 立）：kind=goal/thought 由 purpose-manager.ts
-    # （2026-11-29 上线）写入 memory_items，作为目标/思路池的状态存储——同文 ≠ 重复：
-    # 同一段文字可被提炼成不同 domain 的目标（metadata.goalId 不同，实测 verify/learn、
-    # fix/create 各一对），thought→goal 晋升也保留同文。删任一条都会让 saveGoal /
-    # findThoughtRecord 的 list+kind 过滤找不回该状态（目标池静默丢失）。
-    # 故整组皆 purpose 时单列观察（surface, don't hide），不进「可删真重复」。
-    def _is_purpose(r):
-        if r.get("kind") in ("goal", "thought"):
-            return True
-        m = r.get("meta") or {}
-        return bool(m.get("goalId") or m.get("thoughtId"))
-
-    _exact_all = scan_exact_dups(rows)
-    _exact_dups = [g for g in _exact_all if not all(_is_purpose(x) for x in g)]
-    _purpose_same = [g for g in _exact_all if all(_is_purpose(x) for x in g)]
+    _exact_dups, _purpose_same, _persona_versions = split_exact_groups(scan_exact_dups(rows))
 
     result = {
         "total": len(rows),
         "kinds": dict(Counter(r["kind"] for r in rows)),
         "exact_dups": _exact_dups,
         "purpose_same_text": _purpose_same,
+        "persona_versions": _persona_versions,
         "fragment_clusters": scan_fragments(rows),
         "near_dups": scan_near_dups(rows),
         "long_items": scan_long(rows),
@@ -391,6 +421,14 @@ def main():
             print(f"  n={len(g)} :: " + " | ".join(
                 f"{r['id'][:8]} kind={r['kind']} "
                 f"goal={((r.get('meta') or {}).get('goalId') or '-')}" for r in g))
+
+    pv = result.get("persona_versions", [])
+    if pv:
+        print(f"\n=== 1a2. persona 信念版本链同文（identity+personaRole，非重复·禁删）: {len(pv)} 组 ===")
+        for g in pv:
+            print(f"  n={len(g)} :: " + " | ".join(
+                f"{r['id'][:8]} rev={((r.get('meta') or {}).get('belief') or {}).get('revision', '-')} "
+                f"status={((r.get('meta') or {}).get('belief') or {}).get('status', '-')}" for r in g))
 
     ed = result.get("executor_dups", [])
     print(f"\n=== 1b. 双执行器同文重复（同 file+同 section+剥壳正文相同）: {len(ed)} 组，"

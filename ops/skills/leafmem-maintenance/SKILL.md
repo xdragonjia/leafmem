@@ -78,6 +78,7 @@ description: >
 ### 步骤 4：真重复检测与删除（含 4b 双执行器同文、4c kind 门禁）
 
 - **动作**：🔴 先跑 `python3 scripts/weekly_scan.py`，取「1. 真重复」「1b. 双执行器同文」「3. 跨日近重复」三段——量化可复核、秒级，替代人工通读；脚本只读，删除仍在本步骤经 MCP 执行。
+- 🔴 **「1. 真重复」段已排除两个设计性同文类，禁止自行扩大**：`1a. purpose 状态池`（goal/thought，同文是状态存储）与 `1a2. persona 信念版本链`（identity + `metadata.personaRole`，同文是 revision 历史，`belief.previousHash` 串链）。**这两段只观察不动手**——删 goal/thought 会让目标池静默丢失，删旧 revision 会断人格演化链（2026-12-03 立；判据双向回归 `scripts/test_weekly_scan_persona.py` 5 用例，含「无 personaRole 的 identity 仍须判可删」负例）。
 - **规则**：真重复＝全文规范化 SHA256 相同（re.sub 空白后取 16 位）。🔴 **NEVER 用前缀聚类判重**——同 YAML 头的不同内容会被误判误删。
 - **动作**：每组保留 importance 最高 + updated_at 最新一条；其余 `memory_govern(action=delete)`。
 - 🔴 **真重复与 4b 必须同轮处置**：只跑「真重复」段是本步的历史缺陷（见 4b）。
