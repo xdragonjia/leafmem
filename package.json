@@ -146,6 +146,8 @@
     "hooks:install": "sh ops/install-hooks.sh"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-llm": "0.2.3-alpha.2",
+    "@deepseek-ai/dsh-tools": "0.2.3-alpha.2",
     "@types/node": "^24.10.0",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3"
