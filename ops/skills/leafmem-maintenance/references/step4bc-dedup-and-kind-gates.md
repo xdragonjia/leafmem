@@ -88,8 +88,7 @@ daily md 曾被两个执行器回流：
 ### 1.6 门禁命令
 
 ```bash
-/Users/dragon/.workbuddy/binaries/python/envs/default/bin/python3 \
-  /Users/dragon/.workbuddy/skills/leafmem-maintenance/scripts/weekly_scan.py --json 2>/dev/null \
+python3 ~/.workbuddy/skills/leafmem-maintenance/scripts/weekly_scan.py --json 2>/dev/null \
   | python3 -c "import json,sys; d=json.load(sys.stdin); e=d['executor_dups']; print('EXECUTOR_DUPS=%d'%len(e)); [print('  keep=%s drop=%s'%(g['keep_id'][:8], ','.join(x[:8] for x in g['drop_ids']))) for g in e[:10]]"
 ```
 
@@ -183,9 +182,9 @@ sqlite3 ~/.leafmem/memory.sqlite \
 ### 4.2 回归测试
 
 ```bash
-cd /Users/dragon/projects/leafmem
-/Users/dragon/.workbuddy/binaries/python/versions/3.13.12/bin/python3 ops/test_ingest_cross_root.py    # T1-T7
-/Users/dragon/.workbuddy/binaries/python/versions/3.13.12/bin/python3 ops/test_ingest_failure_retry.py # T1-T3
+cd ~/projects/leafmem
+python3 ops/test_ingest_cross_root.py    # T1-T7
+python3 ops/test_ingest_failure_retry.py # T1-T3
 ```
 
 两者须全绿。改动 `ops/ingest-daily-logs.py` 或 `weekly_scan.py` 后必跑。

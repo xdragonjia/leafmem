@@ -10,7 +10,7 @@
     <string>__LEAFMEM_REPO__/dist/bin/leafmem-agent.js</string>
     <string>serve</string>
     <string>--config</string>
-    <string>/Users/dragon/.leafmem/agent-service.json</string>
+    <string>__LEAFMEM_HOME__/.leafmem/agent-service.json</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -36,8 +36,8 @@
   <key>KeepAlive</key>
   <true/>
   <key>StandardOutPath</key>
-  <string>/Users/dragon/.leafmem/agent-service.out.log</string>
+  <string>__LEAFMEM_HOME__/.leafmem/agent-service.out.log</string>
   <key>StandardErrorPath</key>
-  <string>/Users/dragon/.leafmem/agent-service.err.log</string>
+  <string>__LEAFMEM_HOME__/.leafmem/agent-service.err.log</string>
 </dict>
 </plist>

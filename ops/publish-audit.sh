@@ -28,9 +28,24 @@ shippable_only() {
     [[ -z "$line" ]] && continue
     f="${line%%:*}"
     if [[ ! -e "$f" ]]; then echo "$line"; continue; fi
-    if [[ "$f" == dist/* ]]; then echo "$line"; continue; fi
+    # git 跟踪源码∪公开 ops 域∪dist；未跟踪运行记录仍由 npm/zip 内容域审计。
+    if [[ "$f" == dist/* || "$f" == ops/* ]]; then echo "$line"; continue; fi
     git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 && echo "$line"
   done
+}
+
+path_hits() {
+  # Python 完整消费上游，避免 grep -q + pipefail 的 SIGPIPE 假绿。
+  grep -rn "/Users/dragon/\|/Users/[^/]*/WorkBuddy/\|~/.leafmem/memory.sqlite" \
+    src/ ops/ docs/ README.md 2>/dev/null | grep -v "publish-audit.sh" \
+    | python3 -c 'import re,sys
+for line in sys.stdin:
+ path,sep,content=line.partition(":")
+ if not sep: continue
+ for m in re.finditer(r"/Users/dragon/[^\s\x27\x22`，。；：）)】\]>]+|/Users/[^/]*/WorkBuddy/[^\s\x27\x22`，。；：）)】\]>]*",content):
+  token=m.group(0)
+  if "/Users/dragon/" in token and not re.match(r"/Users/dragon/[^/]+$",token): print(line.rstrip()); break
+  if "/WorkBuddy/" in token: print(line.rstrip()); break'
 }
 
 # ---- 1. 密钥/凭据（真实 SiliconFlow key + 常见 key 形态）----
@@ -42,7 +57,7 @@ if [[ -n "$NPM_TOKEN" ]]; then bad "发现 npm token"; else ok "无 npm token"; 
 
 # ---- 2. 个人数据（姓名/真实邮箱/工作内容）----
 PRIV=$(grep -rn "贾小龙\|xdragonjia@hotmail\|巡察\|昆仑数智\|党委\|玉门" \
-  dist/ src/ docs/ design/ README.md package.json 2>/dev/null | grep -v "node_modules" | shippable_only)
+  dist/ src/ ops/ docs/ design/ README.md package.json 2>/dev/null | grep -v "node_modules" | grep -v "publish-audit.sh" | grep -v "build-release.sh" | shippable_only)
 if [[ -n "$PRIV" ]]; then bad "发现个人/工作敏感信息:\n$PRIV"; else ok "无个人敏感信息"; fi
 
 # ---- 3. 数据文件（记忆库/镜像不该被打包发布）----
@@ -75,9 +90,10 @@ else ok "无 design/ 项目档案入库"; fi
 if [[ -d design ]]; then
   bad "工作树存在 design/（即使未跟踪也须迁移/清理，防误提交）"
 fi
-if grep -rn "/Users/dragon/\|/Users/[^/]*/WorkBuddy/\|~/.leafmem/memory.sqlite" \
-  src/ ops/ docs/ README.md 2>/dev/null | grep -v "publish-audit.sh" | shippable_only | grep -q .; then
-  bad "公开源码/文档含本机绝对路径或真实运行库路径"
+PATH_HITS=$(path_hits)
+# 禁止尾接 grep -q：pipefail 下首行早退会 SIGPIPE 上游，有命中也会假绿。
+if [[ -n "$PATH_HITS" ]]; then
+  bad "公开源码/文档含本机绝对路径或真实运行库路径:\n$PATH_HITS"
 else ok "公开面无本机绝对路径/真实运行库引用"; fi
 
 # ---- 6. dist 是否存在且为最新构建 ----
@@ -91,16 +107,18 @@ if command -v npm >/dev/null 2>&1; then
     PACK_LIST=$(tar -tzf "$PACK_TMP/$TGZ" 2>/dev/null)
     # BAD_PACK 累加而非覆盖（0.2.0 审查 m3b）：否则多条命中只报最后一条原因。
     BAD_PACK=""
-    echo "$PACK_LIST" | grep -qiE "\.sqlite|full-dump|agent-service\.json|(^|/)\.env$" && BAD_PACK="${BAD_PACK}${BAD_PACK:+；}数据/密钥文件"
-    echo "$PACK_LIST" | grep -qE "package/node_modules" && BAD_PACK="${BAD_PACK}${BAD_PACK:+；}node_modules"
-    # 放宽 plist 检测（0.2.0 审查 m3a）：原 `com\.leafmem\.agent\.plist$` 的 $ 锚点
-    # 匹配不到实际文件名。凡是包内出现非 template 的 .plist 即视为风险。
-    echo "$PACK_LIST" | grep -iE "\.plist" | grep -qivE "\.plist\.template" && BAD_PACK="${BAD_PACK}${BAD_PACK:+；}部署 plist（可能含密钥）"
-    echo "$PACK_LIST" | grep -qiE "marvmem" && BAD_PACK="${BAD_PACK}${BAD_PACK:+；}marvmem 残留"
-    # 设计/项目档案不是用户交付面；真实会话、运行库与本机绝对路径不得入包。
-    echo "$PACK_LIST" | grep -qE "package/(design|projects|memory|backups|tmp|logs)/" && BAD_PACK="${BAD_PACK}${BAD_PACK:+；}项目/运行私有目录"
-    echo "$PACK_LIST" | grep -qE "package/(agent-service\.json|memory\.sqlite|capture-state\.json)$" && BAD_PACK="${BAD_PACK}${BAD_PACK:+；}运行数据/凭据"
-    echo "$PACK_LIST" | grep -qE "package/design/" && BAD_PACK="${BAD_PACK}${BAD_PACK:+；}设计档案"
+    pack_bad() { BAD_PACK="${BAD_PACK}${BAD_PACK:+；}$1"; }
+    [[ -n $(printf '%s\n' "$PACK_LIST" | grep -iE "\.sqlite|full-dump|agent-service\.json|(^|/)\.env$") ]] && pack_bad "数据/密钥文件"
+    [[ -n $(printf '%s\n' "$PACK_LIST" | grep -E "package/node_modules") ]] && pack_bad "node_modules"
+    # 工作树 runs/ 不是可分发实现；pyc 属构建垃圾。打包器必须剔除而非靠审计记忆。
+    [[ -n $(printf '%s\n' "$PACK_LIST" | grep -E "(^|/)(runs|__pycache__)/|\.py[co]$") ]] && pack_bad "运行产物/构建垃圾"
+    [[ -n $(printf '%s\n' "$PACK_LIST" | grep -iE "\.plist" | grep -ivE "\.plist\.template") ]] && pack_bad "部署 plist（可能含密钥）"
+    [[ -n $(printf '%s\n' "$PACK_LIST" | grep -iE "marvmem") ]] && pack_bad "marvmem 残留"
+    [[ -n $(printf '%s\n' "$PACK_LIST" | grep -E "package/(design|projects|memory|backups|tmp|logs)/") ]] && pack_bad "项目/运行私有目录"
+    [[ -n $(printf '%s\n' "$PACK_LIST" | grep -E "package/(agent-service\.json|memory\.sqlite|capture-state\.json)$") ]] && pack_bad "运行数据/凭据"
+    [[ -n $(printf '%s\n' "$PACK_LIST" | grep -E "package/design/") ]] && pack_bad "设计档案"
+    PACK_CONTENT=$(tar -xOf "$PACK_TMP/$TGZ" $(printf '%s\n' "$PACK_LIST" | grep -E '\.(md|js|mjs|ts|py|json|sh|xml|template)$' | grep -vE 'package/ops/(build-release|publish-release|publish-audit)\.sh$') 2>/dev/null | grep -E "贾小龙|xdragonjia@hotmail|巡察|昆仑数智|党委|玉门|/Users/dragon/[^/]+/")
+    [[ -n "$PACK_CONTENT" ]] && pack_bad "包内私有工作信息/本机路径"
     if [[ -n "$BAD_PACK" ]]; then
       bad "npm 打包产物不干净：$BAD_PACK"
     else

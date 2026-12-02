@@ -30,7 +30,7 @@
 - macOS tempfile 落 /var/folders 不匹配 /Users/ 前缀致自测空提取假 FAIL → 负例目录自建在 HOME 下，用后即清。
 
 ### 实证
-- 首跑抽 20 命中 1 条真实漂移：id=edb2f9ce（lark-cli 5-18 旧 npm 路径，node 22.12.0→22.22.2-6、npm 版→Go 二进制 /Users/dragon/bin/lark-cli、mavis 目录已不存在），已 govern update 顶部订正＋旧文保留，recallCount 等 metadata 零漂移。
+- 首跑抽 20 命中 1 条真实漂移：id=edb2f9ce（lark-cli 5-18 旧 npm 路径，node 22.12.0→22.22.2-6、npm 版→Go 二进制 `$HOME/bin/lark-cli`、mavis 目录已不存在），已 govern update 顶部订正＋旧文保留，recallCount 等 metadata 零漂移。
 
 ### Changed（体积治理）
 - 正文体积治理：步骤 5b 四门禁/步骤 7 scope 与分节细则/11b 对账解释压缩为一句版＋档案指针（细则档案早已承载，属去双写非删纪律）；cl100k 10,629→9,920，P1 清零。

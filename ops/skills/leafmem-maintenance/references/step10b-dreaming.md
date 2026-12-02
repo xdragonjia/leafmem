@@ -28,7 +28,7 @@
 ## 实证（2026-11-26 首跑）
 
 - 人群 1,636（lesson/principle/decision，importance≥0.85），抽 20，with_paths=2，候选 1。
-- 真实命中：id=edb2f9ce（lark-cli 多 Bot 隔离，5-18 旧 npm 路径）——node 22.12.0→22.22.2-6、npm 版→Go 二进制 `/Users/dragon/bin/lark-cli`、mavis 目录已不存在；govern update 顶部订正＋旧文保留，metadata（recallCount 等）零漂移。
+- 真实命中：id=edb2f9ce（lark-cli 多 Bot 隔离，5-18 旧 npm 路径）——node 22.12.0→22.22.2-6、npm 版→Go 二进制 `$HOME/bin/lark-cli`、mavis 目录已不存在；govern update 顶部订正＋旧文保留，metadata（recallCount 等）零漂移。
 - 脚本首版两缺陷均被 --self-test 抓出当轮修：①`~/` 形态被「反引号紧贴+字符类排除反引号」静默吞掉→只认 /Users/ 绝对形态；②macOS tempfile 落 /var/folders 不匹配前缀致空提取假 FAIL→负例目录自建 HOME 下用后即清。自测 4/4。
 
 ## 判据修复记录（2026-11-26 复验轮，小龙指令「再完成测试一遍」抓出）
@@ -43,7 +43,7 @@
 ## 全量裁决实证（2026-11-26）
 
 全量 1,636 条 → 判据修复后真实候选 11 条 → 逐条证据源核实（只读 ls/plist/技能正文）→ 三类裁决：
-- **迁移**（5条）：wrapper→projects/leafmem/ops/launchd/、备份脚本→ops/sqlite-backup.sh、compose→/Users/dragon/weknora/、baoyu备份→backups/00system/、node→22.22.2-6
+- **迁移**（5条）：wrapper→projects/leafmem/ops/launchd/、备份脚本→ops/sqlite-backup.sh、compose→`$HOME/weknora/`、baoyu备份→backups/00system/、node→22.22.2-6
 - **退役/并入**（2条）：mmx-cli→image-gen、persona skills→wise-cabinet 实体文件＋backups/03knowledge 归档
 - **预期生命周期终点**（4条）：tmp 一次性脚本/测试产物/污染目录治理清除——缺失＝治理完成态非漂移
 全部 govern update 顶部订正＋原文保留，写后核 updatedAt 11/11 当日；复跑全量候选 11→0（已裁决 12 条全部不再报）。

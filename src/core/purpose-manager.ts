@@ -253,8 +253,8 @@ export class PurposeManager {
     const records = await this.memory.list({ scopes: [this.scope], limit: 5000 });
     let core = "";
     let drives = { ...WORK_DEFAULT_DRIVES };
+    // 旧自由文本情绪不是经证实的人格状态：只读兼容存储，不向任何当前提示暴露。
     let drivesAt = 0;
-    let lastEmotion = "";
     const beliefs: PersonaBelief[] = [];
     for (const r of records) {
       if (r.kind !== "identity") continue;
@@ -262,7 +262,7 @@ export class PurposeManager {
       if (role === "core") core = r.content;
       if (role === "drives") {
         const d = r.metadata?.drives as Record<string, number> | undefined;
-        if (d) { drives = { ...drives, ...d } as Record<WorkNeed, number>; drivesAt = Number(r.metadata?.drivesAt) || 0; lastEmotion = (r.metadata?.lastEmotion as string) ?? ""; }
+        if (d) { drives = { ...drives, ...d } as Record<WorkNeed, number>; drivesAt = Number(r.metadata?.drivesAt) || 0; }
       }
       if (role === "belief" && r.metadata?.belief) beliefs.push(r.metadata.belief as PersonaBelief);
     }
@@ -275,7 +275,7 @@ export class PurposeManager {
     const head = active.length ? active.reduce((x, y) => x.updatedAt > y.updatedAt ? x : y).hash : "";
     const persona = analyzePersona(core);
     // bias 映射到工作六维（原返回社交九维致 bias 地板空转，见 biasToWorkNeeds 注释）
-    return { core, bias: biasToWorkNeeds(persona.bias), drives, drivesAt, lastEmotion, beliefs: active, chainHead: head };
+    return { core, bias: biasToWorkNeeds(persona.bias), drives, drivesAt, lastEmotion: "", beliefs: active, chainHead: head };
   }
 
   /** 写人格核心（pinned，变更前 changelog 快照——借 character-persona epoch 思想）。 */
@@ -295,12 +295,10 @@ export class PurposeManager {
     });
   }
 
-  /** 更新驱动状态（deriveDrives 后落盘）。lastEmotion 仅用于兼容旧记录展示，
-   * 不接受自由文本情绪覆盖人格；当前处境/用户感受不是由此字段推断。 */
-  async saveDrives(drives: Record<WorkNeed, number>, lastEmotion = ""): Promise<void> {
+  /** 更新驱动状态（deriveDrives 后落盘）。情绪不是可自由写入的人格字段。 */
+  async saveDrives(drives: Record<WorkNeed, number>): Promise<void> {
     const existing = await this.findPersonaRecord("drives");
-    const previousEmotion = String(existing?.metadata?.lastEmotion ?? "");
-    const meta = { personaRole: "drives", drives, drivesAt: Date.now(), lastEmotion: previousEmotion };
+    const meta = { personaRole: "drives", drives, drivesAt: Date.now(), lastEmotion: "" };
     if (existing) {
       await this.memory.update(existing.id, { metadata: { ...(existing.metadata ?? {}), ...meta }, content: `驱动状态：${WORK_NEEDS.map((n) => `${WORK_NEED_LABELS[n]}${Math.round((drives[n] ?? 0) * 100)}%`).join(" ")}` });
     } else {

@@ -134,6 +134,18 @@ describe("LeafMem HTTP API", () => {
     assert.equal(res.status, 401);
   });
 
+  it("local console does not grant arbitrary origins access to injected credentials", async () => {
+    const res = await fetch(`${baseUrl}/console`, { headers: { Origin: "https://untrusted.invalid" } });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("access-control-allow-origin"), null);
+    assert.match(res.headers.get("content-security-policy") ?? "", /connect-src 'self'/);
+    const api = await fetch(`${baseUrl}/v1/purpose/persona?scope=agent:workbuddy`, {
+      headers: { Authorization: `Bearer ${apiKey}`, Origin: "https://untrusted.invalid" },
+    });
+    assert.equal(api.headers.get("access-control-allow-origin"), null);
+    assert.equal(api.status, 403);
+  });
+
   it("GET /v1/me/project returns project info", async () => {
     const res = await api("/v1/me/project");
     assert.equal(res.status, 200);

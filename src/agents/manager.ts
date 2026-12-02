@@ -210,7 +210,17 @@ export async function installAgent(
   // The hook bridge must recall/commit against the scope this host ACTUALLY
   // writes to (shared topology -> primary scope), so read it back from the
   // just-written mcp.json instead of assuming the host's own scope.
-  if (!options.skipHooks && isWorkBuddyFamily(agent)) {
+  // DSH 无 settings hooks 但需 CLI 降级通道；两宿主安装路径都必须验证部署产物。
+  if (!options.skipHooks) {
+    if (!isWorkBuddyFamily(agent)) {
+      const { installHostHooks, leafmemCliPath } = await import("./hooks.js");
+      await installHostHooks(agent, { home: options.home, scopeId: AGENTS[agent].scopeId });
+      const deployed = await readFile(leafmemCliPath(options.home));
+      const source = await readFile(new URL("../../ops/leafmem-cli.sh", import.meta.url));
+      if (!source.equals(deployed)) throw new Error("leafmem-cli deployed content mismatch");
+      result.hooks = "installed";
+      return result;
+    }
     try {
       const cfg = await readJsonObject(AGENTS[agent].configPath(options.home));
       const env = asObject(asObject(asObject(cfg.mcpServers).leafmem).env);
@@ -229,10 +239,10 @@ export async function installAgent(
       const deployed = await readCli(cliPath);
       if (!source.equals(deployed)) throw new Error("leafmem-cli deployed content mismatch");
       result.hooks = "installed";
-    } catch {
-      // Hook registration is best-effort; the SOUL.md rules remain the
-      // fallback recall/commit path on hosts that cannot run hooks.
-      result.hooks = "skipped";
+    } catch (error) {
+      // Hook 注册本身可因宿主能力缺失降级；但本包已实际启动的 CLI 复制/校验失败
+      // 是分发失败，不能返回 skipped 让旧副本继续被当作已更新。
+      throw new Error(`host hook/CLI installation failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 

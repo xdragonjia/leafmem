@@ -153,7 +153,7 @@ def self_test():
         if check_paths([str(real) + "**"]):
             print("[SELF-TEST FAIL] md 星号尾未剥离致误报"); ok = False
         # 占位路径过滤（11-26 全量复验新增）：模板形态不得产生候选，真实缺失仍须报
-        tpl = extract_paths("模板 /Users/dragon/WorkBuddy/automations/{id}/memory.md 与 /Users/dragon/x/card_YYYYMMDD.json 及 /Users/.../PROJECT.md")
+        tpl = extract_paths("模板 $HOME/WorkBuddy/automations/{id}/memory.md 与 $HOME/x/card_YYYYMMDD.json 及 /Users/.../PROJECT.md")
         if tpl:
             print(f"[SELF-TEST FAIL] 占位路径未被过滤: {tpl}"); ok = False
         if not extract_paths(f"真实 {td}/gone_real.md"):

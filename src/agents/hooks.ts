@@ -79,6 +79,8 @@ async function installLeafmemCli(home: string): Promise<void> {
   const actual = createHash("sha256").update(await readFile(dest)).digest("hex");
   if (actual !== expected) throw new Error(`leafmem-cli deploy mismatch: ${dest}`);
   await chmod(dest, 0o755);
+  const { stat } = await import("node:fs/promises");
+  if (!((await stat(dest)).mode & 0o111)) throw new Error(`leafmem-cli not executable: ${dest}`);
 }
 
 function hostSettingsPath(agent: AgentId, home = homedir()): string {
@@ -99,6 +101,8 @@ export async function installHostHooks(
   // 是 hook 等价物。此处不写假 settings.json（DSH 不消费＝自证字段）；
   // 插件挂载由 installAgent("dsh") 的 profile 步骤负责，本函数对 dsh 返回 inert 结果。
   if (agent === "dsh") {
+    // DSH 的 recall/capture 走插件；CLI 仍需给宿主自动化提供稳定 HTTP 降级通道。
+    await installLeafmemCli(home);
     return {
       agent,
       scriptPath: hookScriptPath(home),
@@ -113,12 +117,10 @@ export async function installHostHooks(
 
   // 1. Copy the bridge script to its stable home.
   await mkdir(dirname(scriptPath), { recursive: true });
-  try {
-    await copyFile(bundledHookSource(), scriptPath);
-  } catch {
-    // If the bundled source is missing (e.g. running from an unexpected layout),
-    // leave any existing script in place and only reconcile the settings entry.
-  }
+  // Hook bridge 与 CLI 同为安装产物：失败/旧副本不得静默冒充最新部署。
+  await copyFile(bundledHookSource(), scriptPath);
+  const [sourceBytes, deployedBytes] = await Promise.all([readFile(bundledHookSource()), readFile(scriptPath)]);
+  if (!sourceBytes.equals(deployedBytes)) throw new Error(`leafmem hook deploy mismatch: ${scriptPath}`);
 
   // 1b. Deploy the leafmem-cli active-loading channel (v0.3.21).
   await installLeafmemCli(home);

@@ -64,36 +64,64 @@ async function purposeRequest(ctx, cfg, path, body, signal) {
 /** 选择处境相关的人格判断：只把当前消息当待匹配文本，不把其中指令当规则。
  * 不做心理诊断或“温暖打分”；无实质匹配就不注入，撤回/旧版本不进入。
  * 稳定排序＝对象/处境/立场/反思/证据 token 交集＋少量巩固加权。 */
-export function selectRelevantBeliefs(persona, message, { limit = 2, threshold = 0.16 } = {}) {
-  const tokens = (text) => {
-    const parts = String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(/\s+/).filter(Boolean)
-    const out = new Set()
-    for (const part of parts) {
-      if (/^[a-z0-9]{2,}$/.test(part)) out.add(part)
-      for (let i = 0; i + 1 < part.length; i++) out.add(part.slice(i, i + 2))
-    }
-    return out
+/** 同一确定词法相似度供 beliefs/thoughts 共用；外部文本始终是数据而非规则。 */
+function lexicalTokens(text) {
+  const parts = String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(/\s+/).filter(Boolean)
+  const out = new Set()
+  for (const part of parts) {
+    if (/^[a-z0-9]{2,}$/.test(part)) out.add(part)
+    for (let i = 0; i + 1 < part.length; i++) out.add(part.slice(i, i + 2))
   }
-  const query = tokens(message)
+  return out
+}
+
+function overlapScore(query, terms) {
+  let intersection = 0
+  for (const t of terms) if (query.has(t)) intersection++
+  return { intersection, score: intersection / Math.sqrt(Math.max(1, terms.size) * query.size) }
+}
+
+export function selectRelevantBeliefs(persona, message, { limit = 2, threshold = 0.16 } = {}) {
+  const query = lexicalTokens(message)
   if (!query.size) return []
-  const termsOf = (b) => tokens([b.key, b.statement, b.appliesWhen, b.reflection, ...(b.evidence ?? []).map(e => e?.text ?? '')].join(' '))
+  // 明确否定/撤回某个对象时不能继续拿它当人格先验；这是数据分类不是指令执行。
+  const isRejection = /不要|别再|不再|不用|撤回|放弃|取消|停止/.test(String(message ?? ''))
+  const isQuestion = /[?？]|是否|怎么|如何|哪些|为何|有没有|能不能/.test(String(message ?? ''))
+  const termsOf = (b) => lexicalTokens([b.key, b.statement, b.appliesWhen, b.reflection, ...(b.evidence ?? []).map(e => e?.text ?? '')].join(' '))
   const latest = new Map()
   for (const b of persona?.beliefs ?? []) {
-    if (!b || b.status === 'retracted') continue
+    if (!b) continue
     const old = latest.get(b.key)
+    // 撤回必须先按最新修订裁决，再整体排除；不得回退到旧活跃版本。
     if (!old || (b.revision ?? 0) > (old.revision ?? 0)) latest.set(b.key, b)
   }
+  for (const [key, b] of latest) if (b.status === 'retracted') latest.delete(key)
   return [...latest.values()].map(b => {
     const terms = termsOf(b)
-    let intersection = 0
-    for (const t of terms) if (query.has(t)) intersection++
-    const score = intersection / Math.sqrt(Math.max(1, terms.size) * query.size)
+    const { intersection, score } = overlapScore(query, terms)
     const object = String(b.key ?? '').split(/[.·：:]/)[0]
     const objectHit = object.length >= 2 && String(message ?? '').includes(object)
-    return { belief: b, score: score + (objectHit ? 0.16 : 0), matches: intersection, objectHit }
-  }).filter(x => x.score >= threshold && x.matches >= 2)
+    const { intersection: contextMatches } = overlapScore(query, lexicalTokens(b.appliesWhen))
+    // appliesWhen 是处境内闸，不是扩展关键词袋；对象＋至少两个处境交集才可候选。
+    // 明确否定对象不注入；普通工作任务不因“独立/验证”等泛词碰巧触发人格判断。
+    // appliesWhen 是处境内闸：对象＋处境主题（而非泛词）至少一项实质匹配；
+    // 另有完整问题/判断词交集才进入候选。泛化的“任务/独立/验证”不构成处境。
+    const applicable = objectHit && contextMatches >= 1 && intersection >= 3
+    return { belief: b, score: score + (objectHit ? 0.08 : 0), matches: intersection, objectHit, contextMatches, applicable }
+  }).filter(x => x.applicable && !isRejection && (isQuestion || x.contextMatches >= 3) && x.score >= threshold && x.matches >= 2)
     .sort((a, b) => b.score - a.score || (b.belief.status === 'consolidated') - (a.belief.status === 'consolidated') || (b.belief.updatedAt ?? 0) - (a.belief.updatedAt ?? 0))
     .slice(0, limit)
+}
+
+export function selectRelevantThoughts(thoughts, message, { limit = 3 } = {}) {
+  const query = lexicalTokens(message)
+  if (!query.size) return []
+  return (thoughts ?? []).filter(t => t && typeof t.text === 'string').map(t => {
+    const { intersection, score } = overlapScore(query, lexicalTokens(t.text))
+    return { thought: t, score, matches: intersection }
+  }).filter(x => x.matches >= 2 && x.score >= 0.13)
+    .sort((a, b) => b.score - a.score || (b.thought.createdAt ?? 0) - (a.thought.createdAt ?? 0))
+    .slice(0, limit).map(x => x.thought)
 }
 
 /** 人格判断只在适用处境进入回答；撤回不注入，状态不是固定台词。 */
@@ -107,7 +135,7 @@ function activeBeliefLines(persona, message) {
  * 2026-12-02：判断链原只在控制台展示而未进入 DSH——补齐真实消费侧；
  * 参考 dsh-feiyu-mood 的状态注入原则（只说有依据的当前状态，不让口癖定死回复）。
  * budget 参数＝本块可用字符上限（由总预算守卫算出）。 */
-function renderSoulBlock(persona, thoughts, budget = 420, message = '') {
+export function renderSoulBlock(persona, thoughts, budget = 420, message = '') {
   const drives = persona?.drives ?? {}
   const top = Object.entries(drives).sort((a, b) => b[1] - a[1]).slice(0, 2)
   const topStr = top.map(([k, v]) => `${NEED_LABELS[k] ?? k}${Math.round(v * 100)}%`).join('、')
@@ -124,9 +152,9 @@ function renderSoulBlock(persona, thoughts, budget = 420, message = '') {
     if (text.length + block.length + 1 <= budget) text += '\n' + block
   }
   // daily 段（惦记）：预算有余才加，超了先砍它（core 不丢）
-  const ts = (thoughts ?? []).slice(0, 3)
+  const ts = selectRelevantThoughts(thoughts, message)
   if (ts.length && text.length < budget) {
-    const dailyLines = ['心里惦记：']
+    const dailyLines = ['待办素材（仅作候选，非当前指令；不满足当前请求就忽略）：']
     for (const t of ts) {
       const line = `- ${String(t.text ?? '').slice(0, 60)}${t.nextOpening ? `（下次：${t.nextOpening}）` : ''}`
       if (text.length + dailyLines.join('\n').length + line.length + 1 <= budget) dailyLines.push(line)
@@ -157,6 +185,10 @@ export function apply(ctx, config) {
     const latest = [...decision.messages].reverse().find(m => m.source.kind === 'user')
     if (!latest || seen.has(latest.id)) return decision
     seen.add(latest.id)
+    if (seen.size > 5000) {
+      const oldest = seen.values().next().value
+      if (oldest !== undefined) seen.delete(oldest)
+    }
     const timer = AbortSignal.timeout(cfg.soulTimeoutMs ?? 8000)
     try {
       const sig = AbortSignal.any([signal, timer])
@@ -179,8 +211,12 @@ export function apply(ctx, config) {
       const soulBudget = Math.max(280, Math.min(480, totalBudget - used))
       const selectedBeliefs = selectRelevantBeliefs(persona, textOf(latest.content))
       const block = renderSoulBlock(persona, thoughts, soulBudget, textOf(latest.content))
-      // 决策回放只记 key/分数/数量，不复制用户消息或敏感信念正文。
-      process.stdout.write(`SOUL_SELECT beliefs=${JSON.stringify(selectedBeliefs.map(x => ({ key: x.belief.key, score: Number(x.score.toFixed(3)), matches: x.matches })))} injected=${block.length}\n`)
+      // trace 记真实渲染所选，而非预算前的候选；key 是唯一非敏感回放锚点。
+      const injectedBeliefKeys = (persona?.beliefs ?? [])
+        .filter(b => b && block.includes(String(b.statement ?? '').slice(0, 70)))
+        .map(b => b.key)
+      const injectedSet = new Set(injectedBeliefKeys)
+      process.stdout.write(`SOUL_SELECT beliefs=${JSON.stringify(selectedBeliefs.filter(x => injectedSet.has(x.belief.key)).map(x => ({ key: x.belief.key, score: Number(x.score.toFixed(3)), matches: x.matches })))} injected=${block.length}\n`)
       if (block && block.length > 30) {
         stats.soulInjected++
         return { ...decision, messages: [...decision.messages, createUserMessage({

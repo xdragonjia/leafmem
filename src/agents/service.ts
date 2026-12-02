@@ -169,6 +169,8 @@ export function projectFromAgentServiceConfig(config: AgentServiceConfig): Proje
     name: "Local LeafMem",
     apiKeyHash: hashApiKey(config.apiKey),
     createdAt: config.createdAt,
+    // 本地部署的单一服务凭据明确授权三种宿主身份；generic SDK project 不自动获得。
+    purposeScopeIds: ["workbuddy", "kunlunxiaozhi", "dsh"],
   };
 }
 

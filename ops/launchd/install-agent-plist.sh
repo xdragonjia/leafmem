@@ -17,7 +17,7 @@ fi
 
 launchctl bootout "gui/$(id -u)/com.leafmem.agent" 2>/dev/null || true
 chmod +x "$REPO/ops/launchd/leafmem-node-launcher.sh"
-sed -e "s|__SILICONFLOW_API_KEY__|$KEY|" -e "s|__LEAFMEM_REPO__|$REPO|g" "$TEMPLATE" > "$TARGET"
+sed -e "s|__SILICONFLOW_API_KEY__|$KEY|" -e "s|__LEAFMEM_REPO__|$REPO|g" -e "s|__LEAFMEM_HOME__|$HOME|g" "$TEMPLATE" > "$TARGET"
 chmod 600 "$TARGET"
 launchctl bootstrap "gui/$(id -u)" "$TARGET"
 sleep 3

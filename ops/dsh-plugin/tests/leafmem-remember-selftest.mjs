@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-const mod = await import('/Users/dragon/projects/leafmem/ops/dsh-plugin/index.mjs')
+const mod = await import(new URL('../index.mjs', import.meta.url).href)
 
 const key = JSON.parse(readFileSync(join(homedir(), '.leafmem', 'agent-service.json'), 'utf8')).apiKey
 const registered = []

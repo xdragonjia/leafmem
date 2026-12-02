@@ -38,10 +38,19 @@ cp -R dist "$STAGE/dist"
 cp -R ops "$STAGE/ops"
 cp -R docs "$STAGE/docs"
 cp README.md LICENSE package.json "$STAGE/"
-cp INSTALL-WORKBUDDY.md INSTALL-KUNLUNXIAOZHI.md "$STAGE/"
+cp INSTALL-WORKBUDDY.md INSTALL-KUNLUNXIAOZHI.md INSTALL-DSH.md "$STAGE/"
 
 # 清理 staging 里不应分发的东西
-find "$STAGE" -name ".DS_Store" -delete 2>/dev/null || true
+# 打包域＝工作树而非 git 索引：运行记录、私有路径、本机 hook 与依赖闭包不进公开包。
+find "$STAGE/ops" -type d \( -name runs -o -name node_modules -o -name __pycache__ \) -prune -exec rm -rf {} + 2>/dev/null || true
+# consolidation 已被宿主技能取代且依赖本机路径；本机自测不是其他用户的安装资产。
+rm -f "$STAGE/ops/consolidation.js"
+# 发布维护工具本身含检测词；仅在发布根执行，不给用户包带无依赖环境的审计脚本。
+# 发布维护工具含敏感检测词，用户不需要源码级重打包器；保留运行时与安装资产。
+rm -f "$STAGE/ops/publish-audit.sh" "$STAGE/ops/publish-release.sh" "$STAGE/ops/build-release.sh"
+rm -rf "$STAGE/ops/dsh-plugin/tests"
+rm -rf "$STAGE/ops/dsh-plugin/node_modules"
+find "$STAGE/ops" -name ".DS_Store" -delete 2>/dev/null || true
 # 🔴 2026-10-21: ops/ 下会残留 __pycache__（跑过 python 脚本就有），打包时必须剔除，
 # 否则 release 附件里带 .pyc（跨 Python 版本无意义，且属构建垃圾）。
 find "$STAGE" -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null || true
@@ -60,6 +69,7 @@ for f in \
   "$STAGE/ops/automations/daily-sentinel.md" \
   "$STAGE/INSTALL-WORKBUDDY.md" \
   "$STAGE/INSTALL-KUNLUNXIAOZHI.md" \
+  "$STAGE/INSTALL-DSH.md" \
 ; do
   if [[ ! -e "$f" ]]; then
     echo "❌ release 缺关键文件: $f" >&2
@@ -74,8 +84,11 @@ LEAFMEM_SMOKE_HOME=$(mktemp -d)
 if HOME="$LEAFMEM_SMOKE_HOME" "$STAGE/ops/leafmem-cli.sh" health >/dev/null 2>&1; then
   echo "❌ 无服务配置时 CLI health 不应成功" >&2; rm -rf "$LEAFMEM_SMOKE_HOME"; exit 1
 fi
+if HOME="$LEAFMEM_SMOKE_HOME" "$STAGE/ops/leafmem-cli.sh" remember "distribution smoke: no credential" >/dev/null 2>&1; then
+  echo "❌ 无服务配置时 CLI 写入不应成功" >&2; rm -rf "$LEAFMEM_SMOKE_HOME"; exit 1
+fi
 rm -rf "$LEAFMEM_SMOKE_HOME"
-echo "✅ CLI 包内同源、可执行、无凭据时拒绝写路径"
+echo "✅ CLI 包内同源、可执行、无凭据时健康/写入均拒绝"
 
 # ---- 5. 冒烟：用 release 里的 dist 跑一次 --help ----
 node "$STAGE/dist/bin/leafmem-agent.js" --help >/dev/null
@@ -84,6 +97,20 @@ echo "✅ release dist 可执行（--help 冒烟通过）"
 # ---- 6. 打包 zip ----
 rm -f "$OUT"
 (cd release/staging && zip -qr "../leafmem-${VERSION}.zip" "leafmem-${VERSION}")
+# zip 后校验而非只信 staging：运行/依赖/本机路径/私有工作数据都不得进入交付物。
+ZIP_LIST=$(unzip -Z1 "$OUT")
+for required in "leafmem-${VERSION}/ops/leafmem-cli.sh" "leafmem-${VERSION}/INSTALL-DSH.md"; do
+  printf '%s\n' "$ZIP_LIST" | grep -Fxq "$required" || { echo "❌ zip 缺 $required" >&2; exit 1; }
+done
+if [[ -n $(printf '%s\n' "$ZIP_LIST" | grep -E '(^|/)(runs|node_modules|__pycache__)/|\.py[co]$') ]]; then
+  echo "❌ zip 含运行记录/依赖/构建垃圾" >&2; exit 1
+fi
+ZIP_CHECK=$(mktemp -d)
+unzip -q "$OUT" -d "$ZIP_CHECK"
+if grep -rn "/Users/dragon/\|贾小龙\|巡察\|党委\|昆仑数智" "$ZIP_CHECK/leafmem-${VERSION}/ops" 2>/dev/null; then
+  echo "❌ zip 公开 ops 含本机路径/私有工作信息" >&2; rm -rf "$ZIP_CHECK"; exit 1
+fi
+rm -rf "$ZIP_CHECK"
 rm -rf release/staging
 
 echo ""

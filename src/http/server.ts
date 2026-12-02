@@ -53,6 +53,8 @@ export type RequestContext = {
   platform: PlatformMemoryService;
   projects: ProjectStore;
   projectId: string;
+  /** API 凭据已认证可访问的本地 purpose 宿主身份；不是请求方可自报的 scope。 */
+  purposeScopeIds?: string[];
   bridges?: BridgeRegistry;
   events?: InspectEventStore;
   agents?: Pick<AgentInstallOptions, "home" | "storagePath" | "mcpPath">;
@@ -68,9 +70,19 @@ export function createLeafMemServer(options: LeafMemServerOptions) {
 
   const server = createServer(async (req, res) => {
     // CORS
-    res.setHeader("Access-Control-Allow-Origin", "*");
+    // Console 与本地 API 同源即可，不授予任意网页读取本机人格/记忆凭据的跨源权限。
+    const origin = req.headers.origin;
+    if (origin) {
+      try {
+        const parsed = new URL(origin);
+        const loopback = ["127.0.0.1", "localhost", "::1"].includes(parsed.hostname);
+        if (loopback) res.setHeader("Access-Control-Allow-Origin", origin);
+      } catch { /* unknown origin gets no CORS grant */ }
+    }
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
 
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -94,6 +106,10 @@ export function createLeafMemServer(options: LeafMemServerOptions) {
       return;
     }
 
+    if (pathname.startsWith("/v1/purpose/") && origin && !isTrustedConsoleOrigin(origin, host, port)) {
+      json(res, 403, { error: "cross-origin purpose API access denied" }); return;
+    }
+
     // Auth
     const apiKey = extractApiKey(req);
     if (!apiKey || !isValidApiKeyFormat(apiKey)) {
@@ -111,6 +127,7 @@ export function createLeafMemServer(options: LeafMemServerOptions) {
       platform: options.platform,
       projects: options.projects,
       projectId: project.id,
+      purposeScopeIds: project.purposeScopeIds ?? [],
       bridges: options.bridges,
       events: options.events,
       agents: options.agents,
@@ -174,6 +191,16 @@ export function createLeafMemServer(options: LeafMemServerOptions) {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+function isTrustedConsoleOrigin(origin: string, host: string, port: number): boolean {
+  try {
+    const parsed = new URL(origin);
+    return ["http:", "https:"].includes(parsed.protocol)
+      && ["127.0.0.1", "localhost", "::1"].includes(parsed.hostname)
+      && parsed.hostname === (host === "0.0.0.0" ? parsed.hostname : host)
+      && Number(parsed.port || (parsed.protocol === "https:" ? 443 : 80)) === port;
+  } catch { return false; }
+}
 
 function extractApiKey(req: IncomingMessage): string | null {
   const auth = req.headers.authorization;
@@ -277,7 +304,7 @@ function serveConsole(
       const indexPath = path.join(baseDir, "index.html");
       if (fs.existsSync(indexPath)) {
         const content = injectConsoleKey(fs.readFileSync(indexPath, "utf8"), consoleApiKey);
-        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'" });
         res.end(content);
         return;
       }
@@ -292,6 +319,7 @@ function serveConsole(
     if (ext === ".html") content = injectConsoleKey(content.toString("utf8"), consoleApiKey);
     // console 是开发期高频迭代的单页应用，html/js 一律禁缓存，避免用户浏览器跑旧 JS
     const headers: Record<string, string> = { "Content-Type": contentType };
+    if (ext === ".html") headers["Content-Security-Policy"] = "default-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'";
     if (ext === ".html" || ext === ".js" || ext === ".css") headers["Cache-Control"] = "no-store";
     res.writeHead(200, headers);
     res.end(content);

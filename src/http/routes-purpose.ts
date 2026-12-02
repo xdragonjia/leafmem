@@ -22,19 +22,20 @@ import type { MemoryScope } from "../core/types.js";
 const DEFAULT_SCOPE: MemoryScope = { type: "agent", id: "workbuddy" };
 const PURPOSE_SCOPE_IDS = new Set(["workbuddy", "kunlunxiaozhi", "dsh"]);
 
-export function scopeOf(body: Record<string, unknown>): MemoryScope {
+export function scopeOf(body: Record<string, unknown>): MemoryScope | null {
   const s = body.scope;
+  if (s === undefined) return DEFAULT_SCOPE;
   if (typeof s === "string") {
-    const m = /^([a-z]+):(.+)$/.exec(s);
+    const m = /^([a-z]+):([a-z0-9][a-z0-9_-]{0,63})$/.exec(s);
     if (m) return { type: m[1] as MemoryScope["type"], id: m[2]! };
   } else if (s && typeof s === "object") {
     const t = (s as { type?: unknown }).type;
     const i = (s as { id?: unknown }).id;
-    if (typeof t === "string" && typeof i === "string" && t && i) {
+    if (typeof t === "string" && typeof i === "string" && /^[a-z]+$/.test(t) && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(i)) {
       return { type: t as MemoryScope["type"], id: i };
     }
   }
-  return DEFAULT_SCOPE;
+  return null;
 }
 
 export async function handlePurposeRoutes(
@@ -60,11 +61,15 @@ export async function handlePurposeRoutes(
         return out;
       })()
     : (await readBody(req)) as Record<string, unknown>;
+  // 本地 purpose API 是 loopback 单机边界：宿主凭据必须获得该身份的明确授权。
+  // malformed scope 不静默落默认人格（防跨宿主写错后仍显示正常）。
   const scope = scopeOf(body);
-  // 2026-12-02 独立评审：purpose 状态是人格/关系数据，不能任意 scope 读写。
-  // 本地 console 走主 scope；宿主按自身拓扑 scope 访问。SDK/其他项目暂不开放任意 scope。
-  if (scope.type !== "agent" || !PURPOSE_SCOPE_IDS.has(scope.id)) {
-    json(res, 403, { error: "purpose scope is restricted to configured host identity" }); return;
+  if (!scope) { json(res, 400, { error: "valid purpose scope required" }); return; }
+  // 本地 console 走主 scope；宿主按自身拓扑 scope 访问。白名单只约束身份名称，
+  // 真正的授权来自认证 project 的 purposeScopeIds，不能由请求体自报。
+  if (scope.type !== "agent" || !PURPOSE_SCOPE_IDS.has(scope.id)
+      || !(ctx.purposeScopeIds ?? []).includes(scope.id)) {
+    json(res, 403, { error: "purpose scope is not granted to the authenticated project" }); return;
   }
   // platform 暴露 memory 实例（purpose 复用既有存储，S2 purposeMemory 访问器）
   const memory = ctx.platform.purposeMemory();
@@ -141,7 +146,7 @@ export async function handlePurposeRoutes(
     const dryRun = body.dryRun === true;
     // dry-run 只读：不得演化 drives、建/刷 goal 或延长 TTL（晨间预演不是生产写入）。
     if (!dryRun) {
-      await pm.saveDrives(drives, String(body.emotion ?? ""));
+      await pm.saveDrives(drives);
       const fresh = pm.formGoals(materials, drives);
       // 卡片只能消费保存并回读后的权威对象，不能用 fresh 的临时 ID。
       for (const g of fresh) await pm.saveGoal(g);
