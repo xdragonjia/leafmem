@@ -65,19 +65,33 @@ if (chain.length === 0) { console.error(`FAIL: 模型链无可用候选 ${CHAIN}
 const SYSTEM_PROMPT = `你是记忆图谱的关系抽取器。输入＝一条工作记忆＋它已关联的实体清单。
 任务：判断实体之间在这条记忆叙述中的**语义关系**，输出严格 JSON。
 
-关系枚举（只许这五种，方向必须与叙述一致）：
-- derives_from：A 派生/投影/迁移自 B（A 是产物，B 是来源）
-- supersedes：A 取代/作废 B（A 是新，B 是旧）
-- caused_by：A 的发生由 B 导致（A 是结果/事故，B 是根因）
-- prerequisite_of：A 是 B 的前置条件（先 A 后 B）
-- references：A 引用/指向 B（文档、路径、配置引用）
+## 第一步：先判「是不是这五种关系之一」，不是就丢弃
 
-硬规则：
+绝大多数实体共现**不构成**下列任何一种关系。以下情形**一律不输出**（实测这些是最主要的误判来源）：
+- ❌ **路径/归属关系**：「A 的路径在 B 目录下」「A 属于 B 包」——不是 derives_from（例：python 在 workbuddy 目录下 ❌）
+- ❌ **部署/运行方式**：「A 跑在 B 上」「A 用 B 部署」——不是 derives_from（例：weknora 用 docker 部署 ❌）
+- ❌ **搬运/导入导出**：「从 A 导出后导入 B」——不是 derives_from（例：workbuddy 文档导入 weknora ❌）
+- ❌ **检查/发现关系**：「A 检查出 B 有问题」「A 报告了 B 的旧值」——不是 caused_by（检查者不是原因）
+- ❌ **缓解/修复关系**：「B 的更新缓解了 A」——不是 caused_by（缓解不等于导致）
+- ❌ **同句出现但无上述语义**：宁可不输出
+
+## 第二步：确认是五种之一后，判方向
+
+- **derives_from**：A 是**产物/副本/改造结果**，B 是**来源/母体**。判据＝「A 由 B 生成/改造/投影而来」。
+  ✅ leafmem derives_from marvmem（改名改造）｜✅ clean.md derives_from 清洗脚本（脚本产出文件）
+- **supersedes**：A 是**新**，B 是**被取代的旧**。判据＝「A 接替/替换/作废 B」，两者必须是**同类事物**。
+  ✅ 王倩文 supersedes 高华伟（接任）｜❌ rest supersedes weknora（REST 取代的是 CLI 命令不是产品，不同类）
+- **caused_by**：A 是**结果/事故/现象**，B 是**根因**。判据＝「因为 B 所以 A」，把 evidence 读成「因为<target>…所以<source>」必须通顺。
+  ✅ git失败 caused_by proxifier假址｜❌ 智能检索技巧0增长 caused_by 公众号运营（反了：运营转向才是因）
+- **prerequisite_of**：A 是**前置**，B 是**后继**。判据＝「必须先 A 才能 B」。
+- **references**：A **引用/指向** B（文档引路径、配置引键）。无方向歧义，最宽松。
+
+## 硬规则
 1. source/target 只能用实体清单里的 id，禁止编造实体。
-2. evidence 必须是记忆原文的**连续子串**（原样复制，禁改写），且**必须同时包含 source 与 target 两个实体的名字**——它是这条边成立的依据。
-3. 方向必须与叙述一致：caused_by 的 source 是结果、target 是根因；supersedes 的 source 是新、target 是旧；derives_from 的 source 是产物、target 是来源。方向拿不准就不要输出。
-4. 没有明确叙述依据的关系不要输出——宁缺毋滥；共现≠关系；抽象概念之间（如「判据」「方法论」）不建边。
-5. confidence ∈ [0.6,1]：原文明说＝0.9，强暗示＝0.7-0.8。
+2. evidence 必须是记忆原文的**连续子串**（原样复制，禁改写），且**必须同时包含 source 与 target 两个实体的名字**。
+3. **方向自检（输出前必做）**：把每条边按上面的判据造句读一遍——caused_by 读「因为 target 所以 source」，derives_from 读「source 由 target 而来」，supersedes 读「source 取代 target」。读不通＝方向反了或类型错了，**丢弃该边**。
+4. 抽象概念之间（如「判据」「方法论」）不建边。
+5. confidence ∈ [0.6,1]：原文明说＝0.9，强暗示＝0.7-0.8。**拿不准类型或方向就不输出**——漏一条边的代价远小于错一条边。
 6. 每条记忆最多 ${MAX_EDGES_PER_MEMORY} 条边。
 7. 只输出 JSON：{"relations":[{"source":"ent_xxx","target":"ent_yyy","relation":"caused_by","evidence":"原文子串","confidence":0.9}]}
    无任何关系时输出 {"relations":[]}。禁输出其他文字。`;
@@ -88,7 +102,11 @@ async function callLLM(entry, messages) {
   // 🔴 2026-12-04：fallback 链多为推理模型，reasoning_tokens 会吃掉 max_tokens
   // 预算致 content 为空（实测 5 条 no_json 全此因：reasoning 1,383 tok / 上限 2,048）。
   // 修法＝①预算提到 4096 ②非主力候选显式关思考（与 distill_runner fallback 同纪律）。
-  const payload = { model: entry.model ?? entry.id, messages, temperature: 0.2, max_tokens: 4096 };
+  // 🔴 2026-12-04：temperature 0.2 被 kimi-k3 拒绝（400 InvalidParameter），
+  // 原实现把 400 当「换下一个候选」⇒ 主力全程静默降级到 fallback，22/22 条由
+  // fallback 处理却报 ok。教训＝**参数类 400 不是模型故障，不该静默换链**。
+  // 修法：用网关通用值 1（与 distill_runner 一致）；低温需求靠 prompt 约束而非参数。
+  const payload = { model: entry.model ?? entry.id, messages, temperature: 1, max_tokens: 4096 };
   if (entry.id !== chain[0]?.id) payload.thinking = { type: "disabled" };
   const resp = await fetch(entry.url, {
     method: "POST",
@@ -116,6 +134,11 @@ async function extractRelations(text, entities) {
         return { relations: parsed.relations, model: entry.id };
       } catch (ex) {
         lastErr = `${entry.id} ${ex.message ?? ex}`;
+        // 🔴 参数类错误（400/422）＝配置缺陷，静默换链会掩盖它 ⇒ 显式告警
+        if (ex.status === 400 || ex.status === 422) {
+          console.error(`  ⚠️ 参数被拒（${entry.id} HTTP ${ex.status}）——检查 payload 参数兼容性，非模型故障`);
+          break;
+        }
         if (ex.status && ![429, 500, 503].includes(ex.status)) break;
         await new Promise((r) => setTimeout(r, 4000 * (attempt + 1)));
       }
@@ -329,6 +352,11 @@ const report = {
   semanticBefore, semanticAfter, batchEdgesAfter, coveredMemories,
   progressFile: PROGRESS, gapFile: GAP, samples,
 };
+// 🔴 主力模型零使用＝静默降级（参数被拒/鉴权失效），须显式暴露而非报 ok
+// （必须在写报告前算，否则 modelUse 落不进产物——本轮实测过一次）
+const modelUse = {};
+for (const v of Object.values(progress)) if (v.model) modelUse[v.model] = (modelUse[v.model] ?? 0) + 1;
+report.modelUse = modelUse;
 // 本地日期（UTC slice 会在东八区凌晨写错日期）
 const localDate = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 writeFileSync(join(STATE_DIR, `report-${localDate}${DRY ? "-dryrun" : ""}.json`), JSON.stringify(report, null, 1));
@@ -345,6 +373,10 @@ if (!DRY && edgesWritten > 0 && edgesInserted === 0 && edgesCleared === 0) {
 // 对账：新增边数不得超过过闸边数（超出＝写入路径重复插入）
 if (!DRY && edgesInserted > edgesWritten) {
   console.error(`FAIL: 新增 ${edgesInserted} > 过闸 ${edgesWritten}，写入对账不平`);
+  process.exit(2);
+}
+if (!DRY && ok > 0 && !modelUse[chain[0].id]) {
+  console.error(`FAIL: 主力模型 ${chain[0].id} 零使用（全部降级到 fallback）——查参数兼容性/鉴权，禁当作正常`);
   process.exit(2);
 }
 process.exit(0);

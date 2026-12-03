@@ -237,3 +237,144 @@ describe("clearRelationsForMemory keepSemantic", () => {
     assert.equal((await store.getRelationsForMemory("m1")).length, 0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 2026-12-04 关系语义层：新增 API 直接覆盖（原 6 个新函数测试引用为 0）
+// ---------------------------------------------------------------------------
+
+describe("relation batch APIs", () => {
+  it("clearRelationsByOrigin only clears own channel, keeps manual and co_occurs", async () => {
+    const store = new InMemoryEntityStore();
+    const a = await store.upsertEntity({ name: "svc-a", kind: "tool" });
+    const b = await store.upsertEntity({ name: "svc-b", kind: "tool" });
+    const c = await store.upsertEntity({ name: "svc-c", kind: "tool" });
+    await store.relate({ sourceEntityId: a.id, targetEntityId: b.id, relation: "caused_by", memoryId: "m1", origin: "llm-batch" });
+    await store.relate({ sourceEntityId: a.id, targetEntityId: c.id, relation: "references", memoryId: "m1" }); // manual (origin undefined)
+    await store.relate({ sourceEntityId: b.id, targetEntityId: c.id, relation: "co_occurs", memoryId: "m1", origin: "llm-batch" });
+
+    const n = await store.clearRelationsByOrigin("m1", "llm-batch");
+    assert.equal(n, 1, "只清本通道的语义边");
+    const left = await store.getRelationsForMemory("m1");
+    assert.equal(left.length, 2);
+    assert.ok(left.some((r) => r.relation === "references"), "手工边（origin 空）不得被清");
+    assert.ok(left.some((r) => r.relation === "co_occurs"), "co_occurs 不得被清");
+    // 负例：不存在的通道零删除
+    assert.equal(await store.clearRelationsByOrigin("m1", "nonexistent"), 0);
+  });
+
+  it("removeRelation deletes exactly one edge", async () => {
+    const store = new InMemoryEntityStore();
+    const a = await store.upsertEntity({ name: "x-svc", kind: "tool" });
+    const b = await store.upsertEntity({ name: "y-svc", kind: "tool" });
+    const r1 = await store.relate({ sourceEntityId: a.id, targetEntityId: b.id, relation: "caused_by", memoryId: "m2" });
+    await store.relate({ sourceEntityId: b.id, targetEntityId: a.id, relation: "references", memoryId: "m2" });
+    await store.removeRelation(r1.id);
+    const left = await store.getRelationsForMemory("m2");
+    assert.equal(left.length, 1);
+    assert.equal(left[0]!.relation, "references");
+  });
+
+  it("relate is idempotent and backfills evidence on existing edge", async () => {
+    const store = new InMemoryEntityStore();
+    const a = await store.upsertEntity({ name: "p-svc", kind: "tool" });
+    const b = await store.upsertEntity({ name: "q-svc", kind: "tool" });
+    const first = await store.relate({ sourceEntityId: a.id, targetEntityId: b.id, relation: "derives_from", memoryId: "m3" });
+    const again = await store.relate({
+      sourceEntityId: a.id, targetEntityId: b.id, relation: "derives_from", memoryId: "m3",
+      evidence: "派生自 q-svc", contentHash: "abc123", origin: "llm-batch",
+    });
+    assert.equal(again.id, first.id, "幂等：不新建行");
+    assert.equal(again.evidence, "派生自 q-svc", "老边补齐 evidence 锚");
+    assert.equal(again.origin, "llm-batch");
+    assert.equal((await store.getRelationsForMemory("m3")).length, 1);
+  });
+});
+
+describe("relation enums (single source of truth)", () => {
+  it("isSemanticRelation accepts semantic, rejects co_occurs and weak", async () => {
+    const { isSemanticRelation, SEMANTIC_RELATIONS, BOOST_RELATIONS, BATCH_RELATIONS, BANNED_ENDPOINT_KINDS } =
+      await import("../src/entity/types.js");
+    for (const r of SEMANTIC_RELATIONS) assert.ok(isSemanticRelation(r), `${r} 须为语义关系`);
+    assert.ok(!isSemanticRelation("co_occurs"), "共现不是语义关系（负例）");
+    assert.ok(!isSemanticRelation("same_topic"), "弱信号不算语义关系（负例）");
+    assert.ok(!isSemanticRelation("bogus_relation"), "未知值拒绝（负例）");
+    // supersedes 在语义集但不在 boost 集（与 E1/E3 取代降权语义一致）
+    assert.ok((SEMANTIC_RELATIONS as readonly string[]).includes("supersedes"));
+    assert.ok(!(BOOST_RELATIONS as readonly string[]).includes("supersedes"));
+    // 批处理枚举不含预留项 projects_to
+    assert.ok(!(BATCH_RELATIONS as readonly string[]).includes("projects_to"));
+    assert.ok(BANNED_ENDPOINT_KINDS.has("topic"));
+    assert.ok(!BANNED_ENDPOINT_KINDS.has("tool"));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SqliteEntityStore：生产实现的 keepSemantic / 迁移 / 通道清理（内存版过≠SQLite 版过）
+// ---------------------------------------------------------------------------
+
+describe("SqliteEntityStore relation semantics", () => {
+  it("migration adds evidence/content_hash/origin idempotently on legacy schema", async () => {
+    const { openSqliteDatabase } = await import("../src/system/sqlite.js");
+    const dir = mkdtempSync(join(tmpdir(), "leafmem-relmig-"));
+    const dbPath = join(dir, "legacy.sqlite");
+    // 先造老 schema（无三列），模拟存量库
+    const { DatabaseSync } = await import("node:sqlite");
+    const raw = new DatabaseSync(dbPath);
+    raw.exec(
+      "CREATE TABLE entity_relations (id TEXT PRIMARY KEY, source_entity_id TEXT NOT NULL, " +
+      "target_entity_id TEXT NOT NULL, relation TEXT NOT NULL, memory_id TEXT, " +
+      "confidence REAL NOT NULL, created_at TEXT NOT NULL);",
+    );
+    raw.exec("INSERT INTO entity_relations VALUES ('r_old','e1','e2','caused_by','m1',0.9,'2026-01-01')");
+    raw.close();
+
+    using db = openSqliteDatabase(dbPath); // 触发迁移
+    const cols = (db.prepare("PRAGMA table_info(entity_relations)").all() as Array<{ name: string }>).map((c) => c.name);
+    for (const c of ["evidence", "content_hash", "origin"]) assert.ok(cols.includes(c), `迁移须补 ${c} 列`);
+    const old = db.prepare("SELECT * FROM entity_relations WHERE id='r_old'").get() as Record<string, unknown>;
+    assert.equal(old.relation, "caused_by", "存量行不得丢失");
+    assert.equal(old.evidence, null);
+    // 幂等：再开一次不报错、不重复加列
+    using db2 = openSqliteDatabase(dbPath);
+    const cols2 = (db2.prepare("PRAGMA table_info(entity_relations)").all() as Array<{ name: string }>).map((c) => c.name);
+    assert.equal(cols2.filter((c) => c === "evidence").length, 1, "迁移须幂等");
+  });
+
+  it("keepSemantic keeps live-endpoint semantic edges, drops co_occurs and dangling", async () => {
+    const { SqliteEntityStore } = await import("../src/entity/store-sqlite.js");
+    const dir = mkdtempSync(join(tmpdir(), "leafmem-relstore-"));
+    const store = new SqliteEntityStore(join(dir, "s.sqlite"));
+    const a = await store.upsertEntity({ name: "sq-a", kind: "tool" });
+    const b = await store.upsertEntity({ name: "sq-b", kind: "tool" });
+    await store.relate({ sourceEntityId: a.id, targetEntityId: b.id, relation: "caused_by", memoryId: "sm1", confidence: 0.9 });
+    await store.relate({ sourceEntityId: a.id, targetEntityId: b.id, relation: "co_occurs", memoryId: "sm1", confidence: 0.5 });
+
+    await store.clearRelationsForMemory("sm1", { keepSemantic: true });
+    let rels = await store.getRelationsForMemory("sm1");
+    assert.equal(rels.length, 1);
+    assert.equal(rels[0]!.relation, "caused_by");
+
+    // forget 路径全清
+    await store.clearRelationsForMemory("sm1");
+    assert.equal((await store.getRelationsForMemory("sm1")).length, 0);
+  });
+
+  it("clearRelationsByOrigin and removeRelation work on SQLite", async () => {
+    const { SqliteEntityStore } = await import("../src/entity/store-sqlite.js");
+    const dir = mkdtempSync(join(tmpdir(), "leafmem-relorigin-"));
+    const store = new SqliteEntityStore(join(dir, "o.sqlite"));
+    const a = await store.upsertEntity({ name: "so-a", kind: "tool" });
+    const b = await store.upsertEntity({ name: "so-b", kind: "tool" });
+    const c = await store.upsertEntity({ name: "so-c", kind: "tool" });
+    const batch = await store.relate({ sourceEntityId: a.id, targetEntityId: b.id, relation: "caused_by", memoryId: "sm2", origin: "llm-batch", evidence: "ev", contentHash: "h1" });
+    await store.relate({ sourceEntityId: a.id, targetEntityId: c.id, relation: "references", memoryId: "sm2" });
+    assert.equal(batch.evidence, "ev");
+    assert.equal(batch.contentHash, "h1");
+    assert.equal(await store.clearRelationsByOrigin("sm2", "llm-batch"), 1);
+    const left = await store.getRelationsForMemory("sm2");
+    assert.equal(left.length, 1);
+    assert.equal(left[0]!.relation, "references");
+    await store.removeRelation(left[0]!.id);
+    assert.equal((await store.getRelationsForMemory("sm2")).length, 0);
+  });
+});

@@ -108,6 +108,21 @@ def collect(db, now_ms):
     # entity graph
     m["entity_count"] = db.execute("SELECT COUNT(*) FROM entities").fetchone()[0]
     m["entity_links"] = db.execute("SELECT COUNT(*) FROM entity_links").fetchone()[0]
+    # 🔴 2026-12-04（关系语义层 S3/S5）：语义边指标——leafmem-maintenance 步骤 11
+    # 的触发判据是「语义边连续 2 周零增长」，但观测脚本原先不采集该指标 ⇒ 判据无法评估
+    # ＝纪律写了但读面不存在。同时采集悬空/幽灵边（治理回归的常备监控）。
+    m["semantic_edges"] = db.execute(
+        "SELECT COUNT(*) FROM entity_relations WHERE relation != 'co_occurs'").fetchone()[0]
+    m["batch_edges"] = db.execute(
+        "SELECT COUNT(*) FROM entity_relations WHERE origin = 'llm-batch'").fetchone()[0]
+    m["batch_edge_memories"] = db.execute(
+        "SELECT COUNT(DISTINCT memory_id) FROM entity_relations WHERE origin = 'llm-batch'").fetchone()[0]
+    m["dangling_relations"] = db.execute(
+        "SELECT COUNT(*) FROM entity_relations r WHERE NOT EXISTS(SELECT 1 FROM entities e WHERE e.id=r.source_entity_id) "
+        "OR NOT EXISTS(SELECT 1 FROM entities e WHERE e.id=r.target_entity_id)").fetchone()[0]
+    m["ghost_memory_relations"] = db.execute(
+        "SELECT COUNT(*) FROM entity_relations WHERE memory_id IS NOT NULL "
+        "AND NOT EXISTS(SELECT 1 FROM memory_items m WHERE m.id=memory_id)").fetchone()[0]
 
     # profile + reflect markers (active_documents)
     prof = db.execute("SELECT content, updated_at FROM active_documents WHERE kind='profile' AND scope_id=?", (SCOPE,)).fetchone()
@@ -141,6 +156,11 @@ def judge(cur, prev):
         findings.append(("ALERT", f"FTS 与记忆行数不一致：{cur['fts_rows']} vs {cur['memory_rows']}"))
     if cur["principle_supports_missing"] > 0:
         findings.append(("ALERT", f"principle 证据链断裂：{cur['principle_supports_missing']} 个 supports 指向不存在的记忆"))
+    # 🔴 2026-12-04：关系边完整性回归监控（治理脚本 foreign_keys=OFF 曾积累 1,798 悬空边）
+    if cur.get("dangling_relations", 0) > 0:
+        findings.append(("ALERT", f"实体关系悬空边回归：{cur['dangling_relations']} 条（端点实体已删；查治理脚本 PRAGMA foreign_keys）"))
+    if cur.get("ghost_memory_relations", 0) > 0:
+        findings.append(("ALERT", f"幽灵记忆边：{cur['ghost_memory_relations']} 条（memory_id 指向已删记忆，撤销锚点失效）"))
     # WARN: feedback loop / maintenance liveness
     if prev:
         days = (ms(cur["ts"]) - ms(prev["ts"])) / DAY
@@ -150,6 +170,11 @@ def judge(cur, prev):
         findings.append(("WARN", f"reflect 超过 10 天未运行（last={cur['last_reflect_at'][:10]}），周检可能未挂接 reflect"))
     if cur["profile_present"] and cur["profile_updated_at"] and (ms(cur["ts"]) - ms(cur["profile_updated_at"])) > 14 * DAY:
         findings.append(("WARN", f"画像超过 14 天未刷新（updated={cur['profile_updated_at'][:10]}）"))
+    # 🔴 2026-12-04：语义边零增长＝步骤 11 批处理触发条件（技能判据的机械读面）
+    if prev and "batch_edges" in prev:
+        days = (ms(cur["ts"]) - ms(prev["ts"])) / DAY
+        if days >= 14 and cur.get("batch_edges", 0) == prev.get("batch_edges", 0):
+            findings.append(("WARN", f"语义边 {days:.0f} 天零增长（{cur.get('batch_edges', 0)} 条）——跑 ops/llm-relation-batch.mjs（步骤 11）"))
     # INFO: progress signals
     if prev:
         new_p = cur["principle_count"] - prev.get("principle_count", 0)

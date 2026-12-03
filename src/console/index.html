@@ -1005,7 +1005,7 @@ async function renderGraph(el) {
       <div class="graph-main" id="graph-main">
         <div class="graph-topstack">
           <div class="graph-toolbar">
-            <span class="mono-sm graph-stats" style="background:rgba(255,255,255,.82);border:1px solid var(--line);border-radius:8px;padding:4px 10px">${nodes.length} 实体 · ${edges.length} 实体间关联 · ${d.totalMemoryLinks ?? 0} 记忆链接<span id="graph-hidden-note" style="color:var(--ink2)"></span></span>
+            <span class="mono-sm graph-stats" style="background:rgba(255,255,255,.82);border:1px solid var(--line);border-radius:8px;padding:4px 10px">${nodes.length} 实体 · ${edges.length} 实体间关联（<span style="color:#7c3aed">紫线=${edges.filter(e=>['derives_from','projects_to','references','supersedes','caused_by','prerequisite_of'].includes(e.relation)).length} 语义关系</span>） · ${d.totalMemoryLinks ?? 0} 记忆链接<span id="graph-hidden-note" style="color:var(--ink2)"></span></span>
             <span style="flex:1"></span>
             <button class="graph-tool-btn" id="gt-fit" title="缩放平移以容纳全部节点">⤢ 适应屏幕</button>
             <button class="graph-tool-btn" id="gt-weak" title="显示/隐藏非 top-5 边（默认每节点只留最强 5 条边≈600/2967：稠密图 hairball 的标准解法，per-node top-k 惯例）">⋯ 弱边</button>
@@ -1319,8 +1319,16 @@ function startD3Graph(canvas, nodes, edges) {
   // 全局阈值救不了稠密图（158 节点 w≥3 仍 1408 边=hairball）；top-k 保每节点最强关系+
   // 连通性，边数从 1408 降到 ~600，结构不失真。k=5。
   const TOPK = 5;
+  // 🔴 2026-12-04（关系语义层 S4）：语义边**无条件保留**，不参与 top-k 竞争。
+  // 根因：top-k 按 weight（共现次数）排序，co_occurs weight 最高 722，语义边只有
+  // 1~5 ⇒ 实测 85 条语义边默认视图只剩 16 条可见（69 条被隐藏）＝「建了但用户看不见」。
+  // 语义边是人工/LLM 确证的关系，信息密度远高于共现，不该被共现次数挤掉。
+  const SEMANTIC_RELS = new Set(['derives_from','projects_to','references','supersedes','caused_by','prerequisite_of']);
+  const isSem = l => SEMANTIC_RELS.has(l.rel);
   const keepCount = new Array(nodes.length).fill(0);
+  simLinks.forEach(l => { if (isSem(l)) l._topk = true; });
   simLinks.slice().sort((a, b) => (b.w || 1) - (a.w || 1)).forEach(l => {
+    if (isSem(l)) return; // 已保留，不占共现配额
     const si = l.source._i ?? l.source, ti = l.target._i ?? l.target;
     if (keepCount[si] < TOPK || keepCount[ti] < TOPK) { l._topk = true; keepCount[si]++; keepCount[ti]++; }
   });
@@ -1354,13 +1362,17 @@ function startD3Graph(canvas, nodes, edges) {
       .attr('display', l => (!weakOn && !l._topk && !(active && (l.source === active || l.target === active))) ? 'none' : null)
       // 🔴 2026-11-23：线宽屏显恒定（除以 zoomK），与 zoom handler 同口径——
       // applyStates 会在 hover/过滤时重设 stroke-width，不除 k 会把 zoom 补偿冲掉
-      .attr('stroke-width', l => (0.5 + Math.min(2.4, (l.w || 1) * 0.35)) / zoomK)
-      .attr('stroke', l => (active && (l.source === active || l.target === active)) ? '#16a34a' : '#94a3b8')
+      // 🔴 2026-12-04：语义边线宽不按共现次数（w 恒 1~5 会画成最细），固定 1.6 保底
+      .attr('stroke-width', l => (isSem(l) ? Math.max(1.6, 0.5 + Math.min(2.4, (l.w || 1) * 0.35)) : (0.5 + Math.min(2.4, (l.w || 1) * 0.35))) / zoomK)
+      // 语义边用紫色区分于灰色共现边（用户一眼看出「这条是确证关系」）
+      .attr('stroke', l => (active && (l.source === active || l.target === active)) ? '#16a34a' : isSem(l) ? '#7c3aed' : '#94a3b8')
       // 🔴 2026-10-21 hairball 修复（调研共识）：无 active 时透明度按权重分级编码
       // （w1=.12/w2=.22/w3-9=.32/w≥10=.5）——均匀 0.35 叠 2967 边=灰雾；分级后强路径自浮现
       .attr('stroke-opacity', l => (active && (l.source === active || l.target === active)) ? 0.95
         : !visible(l.source) || !visible(l.target) ? 0.05
         : active ? 0.07
+        // 语义边不参与共现权重分级（w 小不等于不重要），固定 0.55 保证可见
+        : isSem(l) ? 0.55
         : ((l.w || 1) >= 10 ? 0.4 : (l.w || 1) >= 3 ? 0.2 : (l.w || 1) >= 2 ? 0.13 : 0.1))
       .attr('marker-end', l => {
         if (!arrowsOn) return null;

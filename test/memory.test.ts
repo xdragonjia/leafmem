@@ -924,3 +924,63 @@ test("formatRetrievalContext delivers graph extras under tight budget (2026-12-0
   const wide = formatRetrievalContext(hits, 8000);
   assert.ok(wide.includes("graph-1") && wide.includes("graph-2"));
 });
+
+test("graphViaLabel surfaces relation path in delivered context (2026-12-04)", async () => {
+  const { formatRetrievalContext } = await import("../src/retrieval/manager.js");
+  const hit = {
+    source: "builtin" as const, score: 0.3, snippet: "s",
+    record: { id: "gv-1", kind: "lesson", source: "manual", tags: [], summary: "摘要", content: "c" } as never,
+    metadata: { viaGraph: true, evidence: [{ detail: "实体图·prerequisite_of" }] },
+  };
+  const out = formatRetrievalContext([hit] as never, 4000);
+  assert.ok(out.includes("via 实体图·prerequisite_of"), "须标注具体关系路径（可解释）");
+  // 负例：无 evidence 时降级为通用标注，不得抛错
+  const bare = { ...hit, metadata: { viaGraph: true } };
+  const out2 = formatRetrievalContext([bare] as never, 4000);
+  assert.ok(out2.includes("via graph"));
+});
+
+test("tiny budget still delivers at least one hit (never empty)", async () => {
+  const { formatRetrievalContext } = await import("../src/retrieval/manager.js");
+  const hit = {
+    source: "builtin" as const, score: 0.9, snippet: "s",
+    record: { id: "tb-1", kind: "lesson", source: "manual", tags: [], summary: "很".repeat(500), content: "c" } as never,
+    metadata: {},
+  };
+  const out = formatRetrievalContext([hit] as never, 60);
+  assert.ok(out.length > 0 && out.includes("Relevant memory"), "极小预算不得返回空（空＝召回全丢）");
+});
+
+test("pruneStaleSemanticEdges: endpoint dropped from links removes edge (2026-12-04)", async () => {
+  const entityStore = new InMemoryEntityStore();
+  const memory = createLeafMem({
+    store: new InMemoryStore(),
+    entityStore,
+    entityExtractor: {
+      async extract(text: string) {
+        const out = [];
+        if (text.toLowerCase().includes("eta-svc")) out.push({ name: "eta-svc", kind: "tool" as const });
+        if (text.toLowerCase().includes("theta-svc")) out.push({ name: "theta-svc", kind: "tool" as const });
+        return out;
+      },
+    },
+  });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const rec = await memory.remember({
+    scope, kind: "lesson",
+    content: "eta-svc 依赖 theta-svc 的前置初始化，theta-svc 未就绪则 eta-svc 启动失败。",
+  });
+  const e = await entityStore.findByName("eta-svc");
+  const t = await entityStore.findByName("theta-svc");
+  await entityStore.relate({
+    sourceEntityId: t!.id, targetEntityId: e!.id, relation: "prerequisite_of",
+    memoryId: rec.id, confidence: 0.8, origin: "llm-batch",
+    // 故意不给 evidence：本例专测「端点掉出 links 集」这一支（与 evidence 支互补）
+  });
+  // 改写后 theta-svc 不再被提及 ⇒ 端点掉出重抽 links 集 ⇒ 边须剪枝
+  // （theta-svc 实体仍存在于库中，故「端点存在」旧判据会误保留——正是评审 P1-8）
+  await memory.update(rec.id, { content: "eta-svc 启动失败已修复，改为自带初始化逻辑。" });
+  assert.ok(await entityStore.findByName("theta-svc"), "实体本身仍在库中（旧判据会误保留）");
+  const rels = await entityStore.getRelationsForMemory(rec.id);
+  assert.ok(!rels.some((r) => r.relation === "prerequisite_of"), "端点掉出 links 集时须剪枝");
+});
