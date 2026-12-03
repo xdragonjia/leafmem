@@ -286,4 +286,27 @@ describe("Console API routes", () => {
     assert.ok(readme.includes("不是情绪或人格强度"));
     assert.ok(readme.includes("建议卡片**而非自动行动"));
   });
+
+  // 2026-12-03 动机层两表三轮回归（小龙：翻页整页闪刷 / 目标意图截断 / 加粗不一致）。
+  it("purpose console: local pagination, full intent text, weight consistency with thoughts", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const html = await readFile("src/console/index.html", "utf8");
+    // ① 局部翻页：purposeGo 只重绘 tbody＋pager；pager 按钮禁接全局 renderPage
+    assert.ok(html.includes("function purposeGo(key, page)"), "须有局部翻页函数 purposeGo");
+    assert.ok(html.includes('id="purposeGoalsBody"') && html.includes('id="purposeThoughtsBody"'), "两表 tbody 须有局部重绘锚点");
+    assert.ok(html.includes("onclick=\"purposeGo('${key}'"), "翻页按钮须走 purposeGo 而非 renderPage");
+    assert.ok(html.includes("pagerHtml('goalsPage', gs.length)") && html.includes("pagerHtml('thoughtsPage', ts.length)"), "两表须各挂独立 pager");
+    const pagerBlock = html.slice(html.indexOf("const pagerHtml"), html.indexOf("state.__purposePage"));
+    assert.ok(pagerBlock.length > 100, "人群守卫：pagerHtml 段须真实存在");
+    assert.ok(!pagerBlock.includes("renderPage()"), "动机层 pager 禁接全局 renderPage（整页闪刷回归）");
+    // ② 全文显示：目标意图完整渲染，禁硬截断/两行钳制
+    assert.ok(html.includes("esc(clean(g.intent || g.object))"), "目标列须渲染完整 intent");
+    assert.ok(!html.includes("trunc(obj, 64)") && !html.includes("trunc(intent, 96)"), "禁恢复硬截断丢字");
+    assert.ok(!html.includes(".p-clamp") && !html.includes("p-expandable"), "动机层禁恢复两行钳制/点击展开（小龙裁定直接全文；记忆浏览 .cell-preview 不在辖域）");
+    // ③ 字重一致：目标正文与惦记同字重（CRAP 重复），禁 600 强调残留
+    assert.ok(!/\.p-goal-obj\{[^}]*font-weight/.test(html), "目标正文禁加粗——与惦记同类同构");
+    // dist 与 src 同步（服务读 dist，改 src 不同步＝假生效）
+    const dist = await readFile("dist/console/index.html", "utf8");
+    assert.equal(dist, html, "dist/console 须与 src 同步，否则线上仍是旧页");
+  });
 });

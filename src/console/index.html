@@ -122,7 +122,10 @@
   .p-ico{width:16px;height:16px;flex-shrink:0;color:var(--brand2)}
   .p-note{font-size:12px;color:var(--ink2);line-height:1.7}
   .p-foot{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
-  .p-goal-obj{font-weight:600;font-size:13.5px;line-height:1.55}
+  /* 2026-12-03 三轮：目标池正文与惦记同字重（CRAP 重复原则：同类同构）。
+     一轮遗留 font-weight:600 是旧「object 标题＋intent 副文」双行结构的强调残留，
+     全文单行化后加粗失去层级语义，只剩不一致噪音。 */
+  .p-goal-obj{font-size:13.5px;line-height:1.65}
   .purpose-table tbody tr{cursor:default}
   .purpose-table td,.purpose-table th{padding:10px 14px}
   /* 2026-12-02 二次实证：只 nowrap 不够——长 UUID 的 word-break 仍让文字越界。
