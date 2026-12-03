@@ -78,7 +78,7 @@ const SYSTEM_PROMPT = `你是记忆图谱的关系抽取器。输入＝一条工
 ## 第二步：确认是五种之一后，判方向
 
 - **derives_from**：A 是**产物/副本/改造结果**，B 是**来源/母体**。判据＝「A 由 B 生成/改造/投影而来」。
-  ✅ leafmem derives_from marvmem（改名改造）｜✅ clean.md derives_from 清洗脚本（脚本产出文件）
+  ✅ 新库名 derives_from 旧库名（改名改造）｜✅ clean.md derives_from 清洗脚本（脚本产出文件）
 - **supersedes**：A 是**新**，B 是**被取代的旧**。判据＝「A 接替/替换/作废 B」，两者必须是**同类事物**。
   ✅ 王倩文 supersedes 高华伟（接任）｜❌ rest supersedes weknora（REST 取代的是 CLI 命令不是产品，不同类）
 - **caused_by**：A 是**结果/事故/现象**，B 是**根因**。判据＝「因为 B 所以 A」，把 evidence 读成「因为<target>…所以<source>」必须通顺。
