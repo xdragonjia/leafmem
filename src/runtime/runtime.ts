@@ -174,8 +174,25 @@ export function createMemoryRuntime(params: {
           `[leafmem] recall timing ${stages.join(" ")} total=${marks.at(-1)![1] - marks[0][1]}ms`,
         );
       }
+      // 🔴 2026-12-04（B115 复验抓出）：hits 必须与实际注入的 palaceLayer **同源**。
+      // 原 {...palaceRecall} 使 hits 恒取 core.recall，而 remote-emb 模式注入层取
+      // retrieval.recall——两次独立召回各自做图扩展，种子/排序不同 ⇒ inspect 的
+      // hits 图项与注入文本图项不是同一批，消费侧按 ID 对账必然错位（实测 0/4 假阴性）。
+      const palaceIsRetrieval =
+        params.memory.retrieval.backend === "builtin" &&
+        params.memory.retrieval.usesRemoteEmbeddings;
+      const deliveredHits = palaceIsRetrieval
+        ? retrievalRecall.hits
+            .filter((h) => h.record)
+            .map((h) => ({
+              record: h.record!,
+              score: h.score,
+              evidence: (h.metadata as { evidence?: unknown[] } | undefined)?.evidence ?? [],
+            }))
+        : palaceRecall.hits;
       return {
         ...palaceRecall,
+        hits: deliveredHits as typeof palaceRecall.hits,
         injectedContext: [stableContext, dynamicContext].filter(Boolean).join("\n\n").trim(),
         stableContext: stableContext || undefined,
         dynamicContext: dynamicContext || undefined,

@@ -984,3 +984,17 @@ test("pruneStaleSemanticEdges: endpoint dropped from links removes edge (2026-12
   const rels = await entityStore.getRelationsForMemory(rec.id);
   assert.ok(!rels.some((r) => r.relation === "prerequisite_of"), "端点掉出 links 集时须剪枝");
 });
+
+test("runtime hits are same-source as delivered palace layer (2026-12-04 B115)", async () => {
+  const { createMemoryRuntime } = await import("../src/runtime/runtime.js");
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const rec = await memory.remember({ scope, kind: "lesson", content: "runtime 同源测试记忆 alpha，唯一内容防去重。" });
+  const runtime = createMemoryRuntime({ memory });
+  const result = await runtime.buildRecallContext({ userMessage: "同源测试记忆 alpha", scopes: [scope], maxChars: 4000 });
+  assert.ok(result.hits.length > 0, "hits 非空（分母守卫）");
+  const pal = result.layers?.palace ?? "";
+  assert.ok(pal.length > 0, "palace 层非空");
+  // 同源判据：首条 hit 的 id 必须出现在 palace 注入层（不同源时两次独立召回会错位）
+  assert.ok(pal.includes(result.hits[0].record.id), "hits 首条须与 palace 层同源");
+});
