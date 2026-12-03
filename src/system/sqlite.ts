@@ -44,6 +44,18 @@ function migrateTaskTimestampsToIso(db: DatabaseSync): void {
   }
 }
 
+/**
+ * 2026-12-04：entity_relations 增 evidence/content_hash/origin 三列（幂等）。
+ * 用途＝边的原文锚定（update 后校验 evidence 是否仍在正文）＋失效标记＋重跑按通道清理。
+ */
+function migrateEntityRelationColumns(db: DatabaseSync): void {
+  const cols = db.prepare("PRAGMA table_info(entity_relations)").all() as Array<{ name: string }>;
+  const have = new Set(cols.map((c) => c.name));
+  for (const col of ["evidence", "content_hash", "origin"]) {
+    if (!have.has(col)) db.exec(`ALTER TABLE entity_relations ADD COLUMN ${col} TEXT;`);
+  }
+}
+
 export function ensureMemorySubsystemSchema(db: DatabaseSync): void {
   db.exec(
     "CREATE TABLE IF NOT EXISTS memory_items (" +
@@ -180,10 +192,16 @@ export function ensureMemorySubsystemSchema(db: DatabaseSync): void {
       "memory_id TEXT, " +
       "confidence REAL NOT NULL, " +
       "created_at TEXT NOT NULL, " +
+      // 2026-12-04（关系批处理）：evidence 原文依据＋content_hash 失效锚＋origin 产出通道。
+      // 老库经下方 migrateEntityRelationColumns 幂等补列。
+      "evidence TEXT, " +
+      "content_hash TEXT, " +
+      "origin TEXT, " +
       "FOREIGN KEY (source_entity_id) REFERENCES entities(id) ON DELETE CASCADE, " +
       "FOREIGN KEY (target_entity_id) REFERENCES entities(id) ON DELETE CASCADE" +
       ");",
   );
+  migrateEntityRelationColumns(db);
   db.exec("CREATE INDEX IF NOT EXISTS idx_entity_relations_source ON entity_relations(source_entity_id);");
   db.exec("CREATE INDEX IF NOT EXISTS idx_entity_relations_target ON entity_relations(target_entity_id);");
   db.exec("CREATE INDEX IF NOT EXISTS idx_entity_relations_memory ON entity_relations(memory_id);");

@@ -211,3 +211,29 @@ describe("RuleBasedEntityExtractor", () => {
     assert.ok(found);
   });
 });
+
+// ---------------------------------------------------------------------------
+// keepSemantic（2026-12-04，关系批处理设计 5.2）：update 重抽保语义边
+// ---------------------------------------------------------------------------
+
+describe("clearRelationsForMemory keepSemantic", () => {
+  it("InMemory: keeps semantic edges with live endpoints, drops co_occurs and dangling", async () => {
+    const store = new InMemoryEntityStore();
+    const a = await store.upsertEntity({ name: "alpha-svc", kind: "tool" });
+    const b = await store.upsertEntity({ name: "beta-svc", kind: "tool" });
+    await store.relate({ sourceEntityId: a.id, targetEntityId: b.id, relation: "caused_by", memoryId: "m1", confidence: 0.9 });
+    await store.relate({ sourceEntityId: a.id, targetEntityId: b.id, relation: "co_occurs", memoryId: "m1", confidence: 0.5 });
+    // 悬空语义边（端点不存在）：直接构造不可能经 relate（无外键校验的内存版允许），
+    // 用假 id 模拟治理删实体后的残留。
+    await store.relate({ sourceEntityId: a.id, targetEntityId: "ent_gone", relation: "references", memoryId: "m1", confidence: 0.9 });
+
+    await store.clearRelationsForMemory("m1", { keepSemantic: true });
+    const rels = await store.getRelationsForMemory("m1");
+    assert.equal(rels.length, 1, "只应保留端点存活的语义边");
+    assert.equal(rels[0]!.relation, "caused_by");
+
+    // forget 路径（无 options）：全清
+    await store.clearRelationsForMemory("m1");
+    assert.equal((await store.getRelationsForMemory("m1")).length, 0);
+  });
+});

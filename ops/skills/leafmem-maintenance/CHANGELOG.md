@@ -1,3 +1,17 @@
+## [1.13.0] - 2026-12-04（关系语义层离线批处理接线＋保边纪律）
+
+### Added
+- 步骤 11 新增「关系语义层离线 LLM 批处理」动作：`ops/llm-relation-batch.mjs`（断点按 memory_id＋content_hash＝天然增量；run.lock 禁并发；dry-run 独立 progress；质量闸＝端点 kind 黑名单＋泛词＋evidence 原文子串且含两端点名＋confidence 按类型封顶；invalid 登记 relation_gap.json 供复核）。
+- 汇报行（无条件）：「关系批处理：已执行（queue/ok/新增边/覆盖记忆/invalid）」；判据 `edgesInserted>0`（过闸≠新增＝幂等假 ok，脚本 exit 2）。
+- 脚本表补 `llm-relation-batch.mjs` 与 `backfill-entity-links.mjs`。
+
+### Fixed
+- 语义边保边纪律入正文：update/remember 去重合流只重建 co_occurs，语义边按「两端点仍在重抽后 links 集内 **且** evidence 仍是新正文子串」保留，否则剪枝（`pruneStaleSemanticEdges`）。改写正文删掉因果叙述⇒对应边自动删除，重建靠批处理重跑。
+
+### Verified
+- leafmem 侧 tsc 0 err；治理脚本关系完整性回归 11/11（含 R5 负向对照「关闭修复必悬空」、R6 反合并回搬关系边）。
+- 设计＝`leafmem-productization/design/关系语义层-离线LLM批处理设计-20261204.md`；独立评审 P0×3＋P1×8 已逐项整改。
+
 ## [1.12.3] - 2026-12-02（运行产物与公开分发隔离）
 
 ### Fixed

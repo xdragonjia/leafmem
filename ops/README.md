@@ -15,6 +15,17 @@
 | `launchd/install-agent-plist.sh` | 从模板注入 mcp.json 中的 API Key 并 bootstrap 服务 | 手动执行 |
 | `publish-audit.sh` | 发布卫生审计：密钥/个人数据/数据文件/软链/marvmem 残留，发现即阻断 | npm prepublishOnly + CI + 手动 |
 | `check-purpose-text-overlap.mjs` | 真实浏览器文字 Range 跨列重叠探针；含非空/长 ID 守卫，重叠或页面失败 exit 2 | 动机层 UI 改动后手动运行；不能用单元格矩形代替 |
+| `backfill-entity-links.mjs` | L1 索引覆盖回填：孤岛记忆补实体链接（extractor→tags/标题/路径兜底→gap 登记），人群守卫 | leafmem-maintenance 步骤 11（词表巡检后） |
+| `entity-relink.mjs` | 词表更新后存量记忆增量补链（只加不删，三接口幂等） | leafmem-maintenance 步骤 11 |
+| `llm-relation-batch.mjs` | **L2 关系语义层离线 LLM 批处理**：高价值记忆抽因果/派生/取代/前置/引用边；断点（memory_id＋content_hash）＋run.lock＋dry 独立 progress＋质量闸（端点 kind 黑名单/泛词/evidence 含两端点名/conf 封顶）＋gap 登记＋写入增量守卫 | leafmem-maintenance 步骤 11（月度或语义边零增长触发）；首批手动 |
+
+### 关系批处理运维要点（2026-12-04）
+
+- 状态目录 `~/.leafmem/relation-batch/`：`progress.json`（正式断点）／`progress-dryrun.json`（试跑，互不污染）／`relation_gap.json`（invalid 登记，须复核防闸误杀固化）／`report-<date>.json`／`run.lock`。
+- **判据**：`edgesInserted>0`（过闸边数≠新增数＝幂等假 ok，exit 2）；`coveredMemories` 上升；`edgesInserted ≤ edgesWritten` 对账。
+- **禁并发**：手动跑与周任务重叠会 exit 2；确认前进程已死再删锁。
+- **重跑语义**：content_hash 变→先 `clearRelationsByOrigin` 清本通道旧边再写新边（防旧文本错边并存）；手工边（origin NULL）与 co_occurs 不动。
+- 设计＝`leafmem-productization/design/关系语义层-离线LLM批处理设计-20261204.md`（含独立评审 P0×3＋P1×8 整改）。
 
 ## 部署位置（安装产物或软链接，勿在部署位置直接改源码）
 

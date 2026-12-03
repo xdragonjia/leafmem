@@ -501,27 +501,54 @@ export function formatRetrievalContext(hits: RetrievalHit[], maxChars: number): 
   if (hits.length === 0) {
     return "";
   }
+  // 🔴 2026-12-04（评审 P0-1 同族·送达面）：原实现对整段字符串硬截断，
+  // 图扩展项衰减后排在主命中之后 ⇒ 主命中 summary 全文耗尽预算就把扩展全切掉
+  // ＝「召回了但没送达」（core 侧上轮已修，生产 retrieval 侧仍是旧逻辑）。
+  // 修法：①图扩展项用摘要块（≤220 字）＋来源标注 ②预算不足时**跳过当前项继续**
+  // 而非 break，保证后续小项仍能进入 ③主命中 summary 也做长度上限防单条吃掉预算。
+  const GRAPH_SNIPPET = 220;
+  const MAIN_SNIPPET = 600;
   const blocks: string[] = [];
+  let used = "Relevant memory:\n".length;
   for (const hit of hits) {
+    const isGraph = Boolean((hit.metadata as Record<string, unknown> | undefined)?.viaGraph);
+    let block: string;
     if (hit.source === "builtin" && hit.record) {
       const markers = [`id ${hit.record.id}`, `source ${hit.record.source}`];
-      if (hit.record.tags.length > 0) {
+      if (hit.record.tags.length > 0 && !isGraph) {
         markers.push(`tags ${hit.record.tags.join(", ")}`);
       }
-      blocks.push(
-        `- [${hit.record.kind}] ${hit.record.summary?.trim() || hit.record.content.trim()} ` +
-          `(${markers.join("; ")}; score ${hit.score.toFixed(2)})`,
-      );
-      continue;
+      const raw = (hit.record.summary?.trim() || hit.record.content.trim()).replace(/\s+/g, " ");
+      const body = raw.slice(0, isGraph ? GRAPH_SNIPPET : MAIN_SNIPPET);
+      const via = isGraph ? `; ${graphViaLabel(hit)}` : "";
+      block =
+        `- [${hit.record.kind}]${isGraph ? "[图扩展]" : ""} ${body} ` +
+        `(${markers.join("; ")}; score ${hit.score.toFixed(2)}${via})`;
+    } else {
+      const path = hit.path ? ` (${hit.path})` : "";
+      block = `- [qmd] ${hit.snippet.trim()}${path}`;
     }
-    const path = hit.path ? ` (${hit.path})` : "";
-    blocks.push(`- [qmd] ${hit.snippet.trim()}${path}`);
+    if (used + block.length + 1 > maxChars) continue; // 跳过而非 break：后续小项仍可送达
+    blocks.push(block);
+    used += block.length + 1;
   }
-  const text = `Relevant memory:\n${blocks.join("\n")}`;
-  if (text.length <= maxChars) {
-    return text;
+  if (blocks.length === 0) {
+    // 预算极小时至少送达首条摘要，禁返回空（空＝召回全丢）
+    const first = hits[0]!;
+    const body = (first.record?.summary?.trim() || first.record?.content.trim() || first.snippet || "")
+      .replace(/\s+/g, " ").slice(0, Math.max(40, maxChars - 40));
+    return `Relevant memory:\n- [${first.record?.kind ?? "qmd"}] ${body}`;
   }
-  return text.slice(0, maxChars).trimEnd();
+  return `Relevant memory:\n${blocks.join("\n")}`;
+}
+
+function graphViaLabel(hit: RetrievalHit): string {
+  const ev = (hit.metadata as Record<string, unknown> | undefined)?.evidence;
+  if (Array.isArray(ev)) {
+    const detail = (ev[0] as { detail?: string } | undefined)?.detail;
+    if (detail) return `via ${detail}`;
+  }
+  return "via graph";
 }
 
 function buildSearchText(record: MemoryRecord): string {

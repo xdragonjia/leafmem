@@ -126,6 +126,9 @@ export class InMemoryEntityStore implements EntityStore {
     relation: string;
     memoryId?: string;
     confidence?: number;
+    evidence?: string;
+    contentHash?: string;
+    origin?: string;
   }): Promise<EntityRelation> {
     const existing = this.relations.find(
       (relation) =>
@@ -135,6 +138,11 @@ export class InMemoryEntityStore implements EntityStore {
         relation.memoryId === input.memoryId,
     );
     if (existing) {
+      if (input.evidence && !existing.evidence) {
+        existing.evidence = input.evidence;
+        existing.contentHash ??= input.contentHash;
+        existing.origin ??= input.origin;
+      }
       return { ...existing };
     }
 
@@ -146,16 +154,40 @@ export class InMemoryEntityStore implements EntityStore {
       memoryId: input.memoryId,
       confidence: input.confidence ?? 1,
       createdAt: new Date().toISOString(),
+      evidence: input.evidence,
+      contentHash: input.contentHash,
+      origin: input.origin,
     };
     this.relations.push(relation);
     return { ...relation };
   }
 
-  async clearRelationsForMemory(memoryId: string): Promise<void> {
+  async clearRelationsByOrigin(memoryId: string, origin: string): Promise<number> {
+    let n = 0;
     for (let i = this.relations.length - 1; i >= 0; i--) {
-      if (this.relations[i]!.memoryId === memoryId) {
+      const rel = this.relations[i]!;
+      if (rel.memoryId === memoryId && rel.origin === origin && rel.relation !== "co_occurs") {
         this.relations.splice(i, 1);
+        n++;
       }
+    }
+    return n;
+  }
+
+  async removeRelation(relationId: string): Promise<void> {
+    const i = this.relations.findIndex((r) => r.id === relationId);
+    if (i >= 0) this.relations.splice(i, 1);
+  }
+
+  async clearRelationsForMemory(memoryId: string, options?: { keepSemantic?: boolean }): Promise<void> {
+    for (let i = this.relations.length - 1; i >= 0; i--) {
+      const rel = this.relations[i]!;
+      if (rel.memoryId !== memoryId) continue;
+      if (options?.keepSemantic && rel.relation !== "co_occurs") {
+        // Keep semantic edges only while both endpoints still exist.
+        if (this.entities.has(rel.sourceEntityId) && this.entities.has(rel.targetEntityId)) continue;
+      }
+      this.relations.splice(i, 1);
     }
   }
 

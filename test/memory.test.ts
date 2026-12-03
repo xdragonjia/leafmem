@@ -533,10 +533,19 @@ test("recall includes related entity graph context", async () => {
     },
   });
 
-  await memory.remember({
+  const rec = await memory.remember({
     scope: { type: "repo", id: "leafmem" },
     kind: "fact",
     content: "This project uses React with Next.js.",
+  });
+
+  // 2026-12-04：展示层只列语义边——co_occurs 共现≠关系，对用户无信息且会把
+  // 语义边挤出 limit 窗口（原用例断言 co_occurs 出现，编码的是缺陷本身）。
+  const react = await entityStore.findByName("React");
+  const next = await entityStore.findByName("Next.js");
+  await entityStore.relate({
+    sourceEntityId: next!.id, targetEntityId: react!.id,
+    relation: "derives_from", memoryId: rec.id, confidence: 0.9,
   });
 
   const recall = await memory.recall({
@@ -545,7 +554,8 @@ test("recall includes related entity graph context", async () => {
   });
 
   assert.ok(recall.injectedContext.includes("Related entity graph"));
-  assert.ok(recall.injectedContext.includes("co_occurs"));
+  assert.ok(recall.injectedContext.includes("derives_from"), "语义边须展示");
+  assert.ok(!recall.injectedContext.includes("co_occurs"), "共现边不得占展示位（负例）");
 });
 
 test("forget prunes dangling principle.supports references (2026-08-10)", async () => {
@@ -791,4 +801,126 @@ test("forget cascades to persistent vector cache (2026-12-01 orphan fix)", async
   assert.equal(vectorCache.pruneOrphans(), 1, "pruneOrphans 应恰好清掉 1 条孤儿");
   const orphanLeft = db.prepare("SELECT COUNT(*) AS n FROM memory_vectors WHERE id NOT IN (SELECT id FROM memory_items)").get() as { n: number };
   assert.equal(orphanLeft.n, 0, "清理后全库孤儿必须为 0");
+});
+
+test("update preserves LLM semantic edges but rebuilds co_occurs (2026-12-04 relation-batch 5.2)", async () => {
+  const entityStore = new InMemoryEntityStore();
+  const memory = createLeafMem({
+    store: new InMemoryStore(),
+    entityStore,
+    entityExtractor: {
+      async extract(text: string) {
+        const out = [];
+        if (text.toLowerCase().includes("alpha-svc")) out.push({ name: "alpha-svc", kind: "tool" as const });
+        if (text.toLowerCase().includes("beta-svc")) out.push({ name: "beta-svc", kind: "tool" as const });
+        return out;
+      },
+    },
+  });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const rec = await memory.remember({
+    scope, kind: "lesson",
+    content: "alpha-svc 超时事故的根因是 beta-svc 连接池耗尽，修复须先扩容 beta-svc。",
+  });
+  const a = await entityStore.findByName("alpha-svc");
+  const b = await entityStore.findByName("beta-svc");
+  assert.ok(a && b);
+  // 模拟离线 LLM 批处理产物：带 memory_id 的语义边
+  await entityStore.relate({ sourceEntityId: a!.id, targetEntityId: b!.id, relation: "caused_by", memoryId: rec.id, confidence: 0.9 });
+
+  await memory.update(rec.id, { content: "alpha-svc 超时事故的根因是 beta-svc 连接池耗尽；已扩容并加监控。" });
+  const rels = await entityStore.getRelationsForMemory(rec.id);
+  assert.ok(rels.some((r) => r.relation === "caused_by"), "update 后语义边必须存活");
+  assert.ok(rels.some((r) => r.relation === "co_occurs"), "co_occurs 应被重建");
+
+  // forget 路径仍全清（防悬空）
+  await memory.forget(rec.id);
+  assert.equal((await entityStore.getRelationsForMemory(rec.id)).length, 0);
+});
+
+test("remember dedupe-merge path also prunes unsupported semantic edges (2026-12-04 P1-8)", async () => {
+  const entityStore = new InMemoryEntityStore();
+  const memory = createLeafMem({
+    store: new InMemoryStore(),
+    entityStore,
+    entityExtractor: {
+      async extract(text: string) {
+        const out = [];
+        if (text.toLowerCase().includes("gamma-svc")) out.push({ name: "gamma-svc", kind: "tool" as const });
+        if (text.toLowerCase().includes("delta-svc")) out.push({ name: "delta-svc", kind: "tool" as const });
+        return out;
+      },
+    },
+  });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const rec = await memory.remember({
+    scope, kind: "lesson",
+    content: "gamma-svc 崩溃的根因是 delta-svc 磁盘写满，须先清理 delta-svc 日志。",
+  });
+  const g = await entityStore.findByName("gamma-svc");
+  const d = await entityStore.findByName("delta-svc");
+  assert.ok(g && d);
+  await entityStore.relate({
+    sourceEntityId: g!.id, targetEntityId: d!.id, relation: "caused_by",
+    memoryId: rec.id, confidence: 0.85, evidence: "根因是 delta-svc 磁盘写满", origin: "llm-batch",
+  });
+
+  // 改写正文：删掉因果叙述与 delta-svc 提及 ⇒ 边不再被支持，须剪枝
+  await memory.update(rec.id, { content: "gamma-svc 崩溃已通过重启恢复，后续观察。" });
+  const rels = await entityStore.getRelationsForMemory(rec.id);
+  assert.ok(!rels.some((r) => r.relation === "caused_by"), "正文不再支持该因果边时必须剪枝");
+});
+
+test("evidence anchoring keeps edge when text still supports it (2026-12-04 P1-8 positive)", async () => {
+  const entityStore = new InMemoryEntityStore();
+  const memory = createLeafMem({
+    store: new InMemoryStore(),
+    entityStore,
+    entityExtractor: {
+      async extract(text: string) {
+        const out = [];
+        if (text.toLowerCase().includes("epsilon-svc")) out.push({ name: "epsilon-svc", kind: "tool" as const });
+        if (text.toLowerCase().includes("zeta-svc")) out.push({ name: "zeta-svc", kind: "tool" as const });
+        return out;
+      },
+    },
+  });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const rec = await memory.remember({
+    scope, kind: "lesson",
+    content: "epsilon-svc 超时根因是 zeta-svc 线程池耗尽。",
+  });
+  const e = await entityStore.findByName("epsilon-svc");
+  const z = await entityStore.findByName("zeta-svc");
+  await entityStore.relate({
+    sourceEntityId: e!.id, targetEntityId: z!.id, relation: "caused_by",
+    memoryId: rec.id, confidence: 0.85, evidence: "根因是 zeta-svc 线程池耗尽", origin: "llm-batch",
+  });
+  // 追加内容但保留原叙述与两端点 ⇒ 边须存活
+  await memory.update(rec.id, { content: "epsilon-svc 超时根因是 zeta-svc 线程池耗尽。已扩容并加告警。" });
+  const rels = await entityStore.getRelationsForMemory(rec.id);
+  assert.ok(rels.some((r) => r.relation === "caused_by"), "正文仍支持时边必须保留");
+});
+
+test("formatRetrievalContext delivers graph extras under tight budget (2026-12-04 送达面)", async () => {
+  const { formatRetrievalContext } = await import("../src/retrieval/manager.js");
+  const mk = (id: string, len: number, viaGraph = false) => ({
+    source: "builtin" as const,
+    score: viaGraph ? 0.2 : 0.9,
+    snippet: "x",
+    record: {
+      id, kind: "lesson", source: "manual", tags: ["t1", "t2"],
+      summary: "主".repeat(len), content: "正文", 
+    } as never,
+    metadata: viaGraph ? { viaGraph: true, evidence: [{ detail: "实体图·caused_by" }] } : {},
+  });
+  // 主命中很长（吃预算），图扩展项在后
+  const hits = [mk("main-1", 900), mk("main-2", 900), mk("graph-1", 400, true), mk("graph-2", 400, true)] as never;
+  const out = formatRetrievalContext(hits, 1200);
+  assert.ok(out.includes("graph-1") || out.includes("graph-2"), "紧预算下图扩展项仍须送达（跳过而非 break）");
+  assert.ok(out.includes("[图扩展]"), "图扩展项须带来源标注");
+  assert.ok(out.length <= 1300, "不得超预算");
+  // 负向对照：预算充足时全部送达
+  const wide = formatRetrievalContext(hits, 8000);
+  assert.ok(wide.includes("graph-1") && wide.includes("graph-2"));
 });

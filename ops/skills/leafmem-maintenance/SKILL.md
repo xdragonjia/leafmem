@@ -1,11 +1,11 @@
 ---
 name: leafmem-maintenance
-version: "1.12.3"
+version: "1.13.0"
 agent_created: true
 author: xiaoxia
 description: >
   LeafMem 记忆引擎的周期性维护与深度整理 SOP（宿主模型驱动，免付费 inferencer）。
-  覆盖健康检查、强制存档、真重复合并、碎片整合、长谱系条目拆分（content 近 6,000 上限）、原则蒸馏、画像刷新、衰减降权、镜像同步、周度观察与趋势判断、实体词表巡检。
+  覆盖健康检查、强制存档、真重复合并、碎片整合、长谱系条目拆分（content 近 6,000 上限）、原则蒸馏、画像刷新、衰减降权、镜像同步、周度观察与趋势判断、实体词表巡检、关系语义层离线批处理。
   触发词：leafmem 维护、记忆整理、每周健康检查、深度整理、记忆治理、周度观察、长条目拆分。
   排除场景：不做 WeKnora 知识库维护、不替代每日只读观测告警任务、不处理宿主安装配置。
 ---
@@ -193,8 +193,16 @@ description: >
 - **动作**：扫描近 30 天记忆中高频出现的专名（新项目/新工具/新产品名），与 ~/.leafmem/entity-vocab.json 比对
 - **动作**：把确有所指的新词追加进词表（kind: project/tool/person/org），备份原文件后再写；词表对新写入即时生效
 - **动作**：存量记忆补链：node ~/projects/leafmem/ops/entity-relink.mjs --dry 预估后再正式跑（纯增量幂等三接口，只加不删；跑前备份 memory.sqlite）
+- 🔴 **动作（2026-12-04 新增）：关系语义层离线批处理**——`node ~/projects/leafmem/ops/llm-relation-batch.mjs`（断点续跑：progress 按 memory_id＋content_hash，已处理且正文未变者自动跳过＝天然增量）。
+  - **触发**：每月例行，或步骤 10.f 发现语义边（`origin='llm-batch'`）连续 2 周零增长而高价值记忆在增长。
+  - **跑前**：备份 memory.sqlite；`--dry-run --limit 20` 先看样本（dry 用独立 progress，不污染正式断点）。
+  - **判据（报告字段）**：`edgesInserted>0`（过闸边数≠新增数＝幂等假 ok，脚本 exit 2）；`coveredMemories` 上升；`invalid` 项须读 `~/.leafmem/relation-batch/relation_gap.json` 复核是否闸误杀（禁让误杀被断点永久固化）。
+  - **质量闸**（禁放宽）：端点禁 topic/unverified/archived 与泛词；evidence 必须是原文子串且含两端点名；confidence 按关系类型封顶。
+  - **禁并发**：脚本有 run.lock，与手动跑重叠会 exit 2；确认前进程已死再删锁。
+  - **汇报行（无条件）**：「关系批处理：已执行（queue=N/ok=M/新增边=K/覆盖记忆=C/invalid=I）」或「未执行＋原因」。
 
 **备注**：🔴 只加确有所指的专名，不加通用词； MCP stdio 进程的词表在进程启动时加载，宿主重启后生效，launchd 后台服务可 launchctl kickstart -k 即时生效
+🔴 **语义边保边纪律（2026-12-04）**：update/remember 去重合流走 `syncEntitiesForRecord`，只重建 co_occurs，语义边按「两端点仍在重抽后 links 集内 **且** evidence 仍是新正文子串」保留，不满足即剪枝（`pruneStaleSemanticEdges`）。故**改写记忆正文时若删掉了因果/派生叙述，对应语义边会被自动删除**——这是设计意图，重建靠批处理重跑（content_hash 变→自动重跑）。
 
 ### 步骤 10b：🔴 dreaming 记忆校验（2026-11-26 新增，B98-R1）
 
@@ -296,6 +304,8 @@ description: >
 | `ops/mirror-sync.js` | 镜像同步（🔴 安装目录 `~/projects/leafmem`） | 9 |
 | `ops/observation.py` | 周度观察采集（约 20 指标，零 LLM） | 10 |
 | `ops/entity-relink.mjs` | 实体补链（只加不删，跑前备份） | 11 |
+| `ops/llm-relation-batch.mjs` | 关系语义层离线 LLM 批处理（断点/锁/质量闸/gap 登记） | 11 |
+| `ops/backfill-entity-links.mjs` | L1 索引覆盖回填（孤岛记忆补实体链接） | 11 |
 | `ops/consolidation.js` | ⚠️ 历史脚本（缺 DEEPSEEK_API_KEY 不可运行；去重已归步骤 4） | — |
 
 > 📜 版本演进记录已外置 → **CHANGELOG.md 末尾**。

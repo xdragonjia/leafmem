@@ -158,6 +158,19 @@ LeafMem 把记忆操作收敛为**四个面向闭环环节**的工具，每个�
 
 加权信号：**词法重叠 + hash 向量 + 实体图谱加权 + FTS5 BM25 + recency + importance + principle 加成**，过期记录自动降权。**BGE-M3 向量化 + bge-reranker-v2-m3 重排为默认配置**：安装引导默认帮你配好（硅基流动免费额度即可，无需付费），开启后 LongMemEval R@10 从 93.4%（内置）提升到 98.2%（见[基准测试](#-四基准测试)）；不配任何 Key 也能用内置检索运行，只是精度按基准表"内置"一行的水平。
 
+**实体图谱双向激活（2026-12-03/04）**：召回不只从查询出发——第一轮命中的记忆**本身成为新种子**，沿实体关系边与记忆链接走到关联记忆，作为扩展候选并入结果（`expandHitsViaGraph`，生产 retrieval 管线出口同样接通）。关系分两级：
+
+| 关系 | 通道 | 说明 |
+|------|------|------|
+| `derives_from` / `references` / `caused_by` / `prerequisite_of` | 加权 + 扩展 | 语义边，直接参与排序 |
+| `supersedes` | 仅扩展 | 取代链：不进加权，避免把已降权的旧版事实抬回主排序 |
+| `same_topic` / `related` | 仅扩展 | 弱信号，走受限通道 |
+| `co_occurs` | 不传播 | 共现≠关系，只作统计 |
+
+防噪声三闸：只走语义边、一跳＋0.45 衰减、扩展条目 ≤maxResults/2 且标注来源路径。枚举唯一常量在 `src/entity/types.ts`（`SEMANTIC_RELATIONS` / `BOOST_RELATIONS` / `WEAK_RELATIONS`），新增关系只改这一处。
+
+**语义边从哪来**：写入时规则抽取（覆盖有限）＋**离线 LLM 批处理**（`ops/llm-relation-batch.mjs`，对 lesson/principle/decision 高价值层跑，带原文 evidence 锚定与端点质量闸，见 1.5）。边带 `memory_id`＋`evidence`＋`content_hash`＋`origin`，可溯源可撤销；记忆正文改写后若不再支持该关系，边会被自动剪枝。
+
 **蒸馏与画像默认免费**：reflect 蒸馏原则、profile 画像刷新由 `leafmem-maintenance` 运维技能驱动**宿主模型**完成，不需要任何额外 API Key（见 1.5）。SDK 编程接入场景另可在代码里给 `createLeafMem` 传自定义 inferencer 函数（见 [`docs/USAGE.md`](docs/USAGE.md)）；不配置时蒸馏降级关闭，核心召回不受影响。
 
 ### 1.5 周期性维护（leafmem-maintenance 运维技能）
@@ -174,6 +187,8 @@ LeafMem 把记忆操作收敛为**四个面向闭环环节**的工具，每个�
 | 画像刷新 | preference delta → profile sections 更新（profile 宿主版） | 宿主模型 |
 | 衰减降权 | `memory_organize(action=decay)` | 无 |
 | 镜像同步 | ops/mirror-sync.js 导出全量记忆 | 无 |
+| 实体词表巡检 + 存量补链 | 新专名入词表 → `ops/entity-relink.mjs`；孤岛记忆 → `ops/backfill-entity-links.mjs` | 无 |
+| **关系语义层批处理** | `ops/llm-relation-batch.mjs`：高价值记忆抽因果/派生/取代/前置/引用边，断点续跑＋质量闸＋gap 登记 | **离线 LLM**（模型链读宿主 models.json，夜间/月度跑，不进写入路径） |
 
 **现成的自动化提示词模板**（随仓库/包分发，宿主读取即可创建定时任务；安装引导会把两者都建成，不是可选项）：
 

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { ActiveMemoryManager } from "../active/manager.js";
 import { InMemoryActiveMemoryStore, SqliteActiveMemoryStore } from "../active/store.js";
 import type { EntityExtractor, EntityStore } from "../entity/types.js";
+import { BOOST_RELATIONS, SEMANTIC_RELATIONS, WEAK_RELATIONS, isSemanticRelation } from "../entity/types.js";
 import { MaintenanceManager } from "../maintenance/manager.js";
 import { RetrievalManager } from "../retrieval/manager.js";
 import type { VectorStore } from "../retrieval/vector-store.js";
@@ -1262,10 +1263,9 @@ export class LeafMem {
     maxResults: number,
   ): Promise<MemorySearchHit[]> {
     if (hits.length === 0 || !this.entityStore) return hits;
-    const SEMANTIC = new Set([
-      "derives_from", "projects_to", "references", "supersedes",
-      "caused_by", "prerequisite_of", "same_topic", "related",
-    ]);
+    // 2026-12-04：枚举单一常量（评审 P2-1）。expand 走全部语义边＋弱信号
+    // （受限通道：0.45 衰减＋cap≤maxResults/2＋来源标注），boost 只走 BOOST_RELATIONS。
+    const SEMANTIC = new Set<string>([...SEMANTIC_RELATIONS, ...WEAK_RELATIONS]);
     try {
       const seedIds = hits.slice(0, 5).map((h) => h.record.id);
       const hitIds = new Set(hits.map((h) => h.record.id));
@@ -1579,7 +1579,10 @@ export class LeafMem {
       return;
     }
 
-    await this.clearEntityLinks(record.id);
+    // 🔴 2026-12-04（关系批处理设计 5.2）：update 重抽只重建 co_occurs，
+    // 保留语义边（LLM/规则派生，重建成本高；端点已删的边由 store 清掉）。
+    // 原无条件全删＝P0-3 同型：一 update 就抹掉离线批处理产物。
+    await this.clearEntityLinks(record.id, { keepSemantic: true });
     const text = [record.summary ?? "", record.content].filter(Boolean).join("\n");
     if (!text.trim()) {
       return;
@@ -1607,13 +1610,40 @@ export class LeafMem {
         });
       }
     }
+
+    // 🔴 2026-12-04（评审 P1-8）：保边判据补强——「端点实体存在」≠「关系仍被该
+    // 记忆支持」。实体是全局共享节点，正文改写后端点几乎必然仍在库中。
+    // 判据＝①两端点都仍在**重抽后**的 entity_links 集内 ②有 evidence 的边，
+    // evidence 仍是新正文子串（原文锚定）。任一不满足即删该语义边（可由批处理重建）。
+    await this.pruneStaleSemanticEdges(record, text);
   }
 
-  private async clearEntityLinks(memoryId: string): Promise<void> {
+  /** 重抽后校验保留下来的语义边是否仍被当前正文支持；不支持者删除。 */
+  private async pruneStaleSemanticEdges(record: MemoryRecord, text: string): Promise<void> {
+    if (!this.entityStore) return;
+    try {
+      const links = await this.entityStore.getLinkedEntities(record.id);
+      const linkedIds = new Set(links.map((l) => l.entityId));
+      const normText = text.replace(/\s+/g, " ").trim();
+      const rels = await this.entityStore.getRelationsForMemory(record.id);
+      for (const rel of rels) {
+        if (!isSemanticRelation(rel.relation)) continue;
+        const endpointsAlive = linkedIds.has(rel.sourceEntityId) && linkedIds.has(rel.targetEntityId);
+        const evidenceOk = !rel.evidence
+          || normText.includes(rel.evidence.replace(/\s+/g, " ").trim());
+        if (endpointsAlive && evidenceOk) continue;
+        await this.entityStore.removeRelation(rel.id);
+      }
+    } catch {
+      // fail-open：剪枝是增强，不得影响写入
+    }
+  }
+
+  private async clearEntityLinks(memoryId: string, options?: { keepSemantic?: boolean }): Promise<void> {
     if (!this.entityStore) {
       return;
     }
-    await this.entityStore.clearRelationsForMemory(memoryId);
+    await this.entityStore.clearRelationsForMemory(memoryId, options);
     const links = await this.entityStore.getLinkedEntities(memoryId);
     for (const link of links) {
       await this.entityStore.unlink(link.entityId, memoryId);
@@ -1643,12 +1673,15 @@ export class LeafMem {
       // 排除 co_occurs 防噪声）走到邻居实体，其直连记忆获衰减 boost（×0.5）。
       // 一跳为限；fail-safe 不变。
       const neighborIds = new Set<string>();
-      const SEMANTIC_RELATIONS = new Set(["derives_from", "projects_to", "references"]);
+      // 2026-12-04：枚举收敛到 entity/types.ts 单一常量（评审 P2-1）。
+      // boost 用 BOOST_RELATIONS：supersedes 不进 boost（与 E1/E3 取代降权冲突，
+      // 评审 P1-4），只走 expand 受限通道；same_topic/related 同理。
+      const BOOST_SET = new Set<string>(BOOST_RELATIONS);
       for (const entityId of entityIds) {
         const relsAll = await this.entityStore.getRelationsForEntity(entityId, { limit: 400 });
-        const relations = relsAll.filter((r) => SEMANTIC_RELATIONS.has(r.relation));
+        const relations = relsAll.filter((r) => BOOST_SET.has(r.relation));
         for (const rel of relations) {
-          if (!SEMANTIC_RELATIONS.has(rel.relation)) continue;
+          if (!BOOST_SET.has(rel.relation)) continue;
           const neighbor = rel.sourceEntityId === entityId ? rel.targetEntityId : rel.sourceEntityId;
           if (!entityIds.has(neighbor)) neighborIds.add(neighbor);
         }
@@ -1805,15 +1838,22 @@ export class LeafMem {
 
     const lines: string[] = [];
     const seenRelations = new Set<string>();
+    // 🔴 2026-12-04：展示层三修——①limit 4 按 created_at DESC 取数，持续新增的
+    // co_occurs 把语义边挤出窗口（与 expandFromHits 的 P1 同型，展示层没修）
+    // ②co_occurs 不该占展示位（共现≠关系，对用户无信息）③去重键含 memoryId
+    // 导致同一对实体的同种关系按不同来源记忆重复打印。
+    const BOOST_AND_WEAK = new Set<string>([...SEMANTIC_RELATIONS, ...WEAK_RELATIONS]);
     for (const id of entityIds) {
-      const relations = await this.entityStore.getRelationsForEntity(id, { limit: 4 });
+      const relsAll = await this.entityStore.getRelationsForEntity(id, { limit: 400 });
+      const relations = relsAll.filter((r) => BOOST_AND_WEAK.has(r.relation));
       for (const relation of relations) {
         const source = names.get(relation.sourceEntityId) ?? (await this.entityStore.getEntity(relation.sourceEntityId))?.name;
         const target = names.get(relation.targetEntityId) ?? (await this.entityStore.getEntity(relation.targetEntityId))?.name;
         if (!source || !target) {
           continue;
         }
-        const key = `${relation.sourceEntityId}:${relation.targetEntityId}:${relation.relation}:${relation.memoryId ?? ""}`;
+        // 去重按「实体对＋关系」，不含 memoryId（同一关系多来源只展示一次）
+        const key = `${relation.sourceEntityId}:${relation.targetEntityId}:${relation.relation}`;
         if (seenRelations.has(key)) {
           continue;
         }

@@ -34,6 +34,9 @@ type RelationRow = {
   memory_id: string | null;
   confidence: number;
   created_at: string;
+  evidence?: string | null;
+  content_hash?: string | null;
+  origin?: string | null;
 };
 
 export class SqliteEntityStore implements EntityStore {
@@ -125,12 +128,22 @@ export class SqliteEntityStore implements EntityStore {
     relation: string;
     memoryId?: string;
     confidence?: number;
+    evidence?: string;
+    contentHash?: string;
+    origin?: string;
   }): Promise<EntityRelation> {
     using db = openSqliteDatabase(this.filePath);
     const existing = db.prepare(
       "SELECT * FROM entity_relations WHERE source_entity_id = ? AND target_entity_id = ? AND relation = ? AND COALESCE(memory_id, '') = COALESCE(?, '')",
     ).get(input.sourceEntityId, input.targetEntityId, input.relation, input.memoryId ?? null) as RelationRow | undefined;
     if (existing) {
+      // 2026-12-04：幂等命中时补齐锚定字段（老边无 evidence/hash），不新建行。
+      if (input.evidence && !existing.evidence) {
+        db.prepare(
+          "UPDATE entity_relations SET evidence = ?, content_hash = COALESCE(content_hash, ?), origin = COALESCE(origin, ?) WHERE id = ?",
+        ).run(input.evidence, input.contentHash ?? null, input.origin ?? null, existing.id);
+        return rowToRelation({ ...existing, evidence: input.evidence, content_hash: existing.content_hash ?? input.contentHash ?? null, origin: existing.origin ?? input.origin ?? null });
+      }
       return rowToRelation(existing);
     }
 
@@ -142,9 +155,12 @@ export class SqliteEntityStore implements EntityStore {
       memoryId: input.memoryId,
       confidence: input.confidence ?? 1,
       createdAt: new Date().toISOString(),
+      evidence: input.evidence,
+      contentHash: input.contentHash,
+      origin: input.origin,
     };
     db.prepare(
-      "INSERT INTO entity_relations (id, source_entity_id, target_entity_id, relation, memory_id, confidence, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO entity_relations (id, source_entity_id, target_entity_id, relation, memory_id, confidence, created_at, evidence, content_hash, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).run(
       relation.id,
       relation.sourceEntityId,
@@ -153,13 +169,42 @@ export class SqliteEntityStore implements EntityStore {
       relation.memoryId ?? null,
       relation.confidence,
       relation.createdAt,
+      relation.evidence ?? null,
+      relation.contentHash ?? null,
+      relation.origin ?? null,
     );
     return relation;
   }
 
-  async clearRelationsForMemory(memoryId: string): Promise<void> {
+  /**
+   * 2026-12-04（评审 P0-2）：按产出通道清理某记忆的语义边——批处理重跑前
+   * 先清旧产物，防旧文本错边与新边并存。co_occurs 与手工边（origin NULL）不动。
+   */
+  async clearRelationsByOrigin(memoryId: string, origin: string): Promise<number> {
     using db = openSqliteDatabase(this.filePath);
-    db.prepare("DELETE FROM entity_relations WHERE memory_id = ?").run(memoryId);
+    const res = db.prepare(
+      "DELETE FROM entity_relations WHERE memory_id = ? AND origin = ? AND relation != 'co_occurs'",
+    ).run(memoryId, origin);
+    return Number(res.changes);
+  }
+
+  async clearRelationsForMemory(memoryId: string, options?: { keepSemantic?: boolean }): Promise<void> {
+    using db = openSqliteDatabase(this.filePath);
+    if (!options?.keepSemantic) {
+      db.prepare("DELETE FROM entity_relations WHERE memory_id = ?").run(memoryId);
+      return;
+    }
+    // Update path: rebuild co_occurs, keep semantic edges with live endpoints.
+    db.prepare("DELETE FROM entity_relations WHERE memory_id = ? AND relation = 'co_occurs'").run(memoryId);
+    db.prepare(
+      "DELETE FROM entity_relations WHERE memory_id = ? AND relation != 'co_occurs' AND (" +
+        "source_entity_id NOT IN (SELECT id FROM entities) OR target_entity_id NOT IN (SELECT id FROM entities))",
+    ).run(memoryId);
+  }
+
+  async removeRelation(relationId: string): Promise<void> {
+    using db = openSqliteDatabase(this.filePath);
+    db.prepare("DELETE FROM entity_relations WHERE id = ?").run(relationId);
   }
 
   async getLinkedMemories(entityId: string): Promise<EntityLink[]> {
@@ -256,6 +301,9 @@ function rowToRelation(row: RelationRow): EntityRelation {
     memoryId: row.memory_id ?? undefined,
     confidence: Number(row.confidence),
     createdAt: row.created_at,
+    evidence: row.evidence ?? undefined,
+    contentHash: row.content_hash ?? undefined,
+    origin: row.origin ?? undefined,
   };
 }
 

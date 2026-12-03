@@ -141,9 +141,49 @@ Default local MCP storage path: `~/.leafmem/memory.sqlite`
 | `task_context_bookmarks` | Decisions and task bookmarks |
 | `entities` | Lightweight entity records |
 | `entity_links` | Entity to memory links |
-| `entity_relations` | Entity graph edges |
+| `entity_relations` | Entity graph edges (see below) |
 
 The schema is created automatically on first connection. SQLite runs with WAL mode and foreign keys enabled.
+
+### Entity Relation Semantics (2026-12-04)
+
+`entity_relations` columns: `id, source_entity_id, target_entity_id, relation, memory_id, confidence, created_at, evidence, content_hash, origin`.
+The last three are added by an idempotent `ALTER TABLE` migration on open (`migrateEntityRelationColumns`).
+
+- **evidence** — verbatim substring of the source memory that justifies the edge (LLM batch must supply it).
+- **content_hash** — hash of the memory text at extraction time; mismatch means the edge may be stale.
+- **origin** — producer channel (`llm-batch` / rule / NULL for manual). Re-runs clear only their own channel's edges.
+
+Relation enums live in ONE place: `src/entity/types.ts`.
+
+| Constant | Members | Consumer |
+|---|---|---|
+| `SEMANTIC_RELATIONS` | derives_from, projects_to*, references, supersedes, caused_by, prerequisite_of | graph expansion (`expandFromHits`) |
+| `BOOST_RELATIONS` | same minus `supersedes` | ranking boost (`resolveEntityBoosts`) |
+| `WEAK_RELATIONS` | same_topic, related | expansion only |
+| `BATCH_RELATIONS` | SEMANTIC minus `projects_to` | offline LLM batch output |
+| `BANNED_ENDPOINT_KINDS` | topic, unverified, archived | batch quality gate |
+
+\* `projects_to` is reserved — no producer currently writes it.
+
+`supersedes` is deliberately excluded from boost: the system already down-weights superseded
+records (E1 searchability filter, E3 FTS exclusion). Boosting along supersede edges would lift
+obsolete facts back into the main ranking. It still participates in expansion, which is
+decay-limited and source-labelled.
+
+`co_occurs` never propagates — co-occurrence is not a relation.
+
+**Edge lifecycle**: `syncEntitiesForRecord` (update / remember dedupe-merge paths) rebuilds
+`co_occurs` but preserves semantic edges, then `pruneStaleSemanticEdges` drops any edge whose
+endpoints fell out of the re-extracted link set OR whose evidence is no longer a substring of
+the new text. `forget()` clears everything. Batch re-runs call `clearRelationsByOrigin` first so
+edges from an older text version cannot coexist with new ones.
+
+🔴 **External writers must enable foreign keys**: `PRAGMA foreign_keys=ON` is per-connection.
+Python's `sqlite3` defaults to OFF, so governance scripts that delete entities without it leave
+dangling edges (1,798 found and cleaned on 2026-12-04). Entity merges must also repoint
+`entity_relations`, not just `entity_links`, and record per-edge detail in the merge ledger so
+un-merge can move them back.
 
 ### Time Convention (2026-08-12)
 

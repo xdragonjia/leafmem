@@ -1,3 +1,23 @@
+## [Unreleased] - 2026-12-04（关系语义层：离线 LLM 批处理＋保持性根治＋送达面）
+
+### Added
+- `ops/llm-relation-batch.mjs`：L2 关系语义层离线批处理（复用晶体蒸馏执行器结构）。对 lesson/principle/decision 抽 derives_from/supersedes/caused_by/prerequisite_of/references；断点按 memory_id＋content_hash、run.lock 禁并发、dry-run 独立 progress、gap 随跑随落、写入增量守卫（过闸≠新增＝假 ok，exit 2）。
+- `entity_relations` 增 `evidence` / `content_hash` / `origin` 三列（幂等 ALTER 迁移）：边可原文溯源、可判失效、可按通道清理。
+- 关系枚举收敛为 `src/entity/types.ts` 单一常量组（SEMANTIC / BOOST / WEAK / BATCH_RELATIONS ＋ BANNED_ENDPOINT_KINDS），原散落 4 处副本是本轮 boost 与 expand 不一致的根因。
+- `clearRelationsByOrigin` / `removeRelation` store 接口；`pruneStaleSemanticEdges` 保边剪枝。
+
+### Fixed
+- 🔴 **update/remember 去重合流抹语义边**：原 `clearRelationsForMemory` 无条件全删该记忆派生边 ⇒ 离线批产物一 update 即消失。改为只重建 co_occurs，语义边按「两端点仍在重抽后 links 集内 **且** evidence 仍是新正文子串」保留，否则剪枝。
+- 🔴 **生产注入层硬截断丢图扩展**：`formatRetrievalContext` 原对整段字符串 slice，图扩展项排在主命中之后被切掉＝「召回了但没送达」（core 侧上轮已修，retrieval 侧仍旧逻辑）。改为图项摘要块（220 字）＋来源标注＋预算不足跳过而非 break；主命中 summary 亦设上限。实测送达 1/4 → **4/4**。
+- 🔴 **图展示层三缺陷**：limit 4 被 co_occurs 挤出语义边窗口／co_occurs 占展示位（共现≠关系）／去重键含 memoryId 致同关系重复打印。
+- `supersedes` 移出 boost（与 E1/E3 取代降权语义冲突，会把已降权旧版抬回主排序），仍走 expand 受限通道。
+
+### Verified
+- tsc 0 err；**408/408** 测试（新增 keepSemantic 三态、update 保边/剪枝正负例、送达面紧预算负例；原「co_occurs 须展示」用例编码的是缺陷本身，已改为语义边正例＋共现负例）。
+- 真实服务 inspect-recall：图扩展 4/4 进入 palace 注入层，graph 块零 co_occurs 零重复；3 条无关查询 top5 无异常。
+- 治理侧回归 11/11（leafbrain `test_leafmem_relation_integrity.py`，含 R5 负向对照与 R6 反合并回搬）。
+- 存量清理：悬空边 1,798→0、幽灵记忆边 966→0（备份 `backups/02mem/`，存活边数不变＝无误删）。
+
 ## [Unreleased] - 2026-12-03（动机层 CLI 与生产行为复核）
 
 - `leafmem-cli.sh` 新增 `thought` / `thoughts`：统一封装 purpose API，显式 agent:workbuddy scope，need 白名单、nextOpening/TTL 与 HTTP 错误透出；语义重复保持既有 hits 幂等语义。主动学习编排改调统一 CLI，不再复制鉴权直连。
