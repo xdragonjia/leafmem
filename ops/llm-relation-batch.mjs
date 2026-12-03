@@ -75,7 +75,7 @@ const SYSTEM_PROMPT = `你是记忆图谱的关系抽取器。输入＝一条工
 - ❌ **路径/归属/组成关系**：「A 在 B 目录下」「A 属于 B 包」「A 是 B 的组件」「A 是 B 公司的产品」——不是任何关系（例：python 在 workbuddy 目录下 ❌；Neo4j 是 WeKnora 组件 ❌；Claude 是 Anthropic 产品 ❌）
 - ❌ **部署/运行方式**：「A 跑在 B 上」「A 用 B 部署」——不是 derives_from（例：weknora 用 docker 部署 ❌）
 - ❌ **搬运/导入导出**：「从 A 导出后导入 B」——不是 derives_from（例：workbuddy 文档导入 weknora ❌）
-- ❌ **检查/读取/扫描/命名行为**：「A 检查出 B 有问题」「A grep 了 B 的残留」「A 读取 B 的旧数据」「A 的任务名里含 B」——不是 caused_by **也不是 derives_from**（检查/读取/命名都不是关系；例：publish-audit grep marvmem 残留 ❌；旧 sync.js 读 marvmem 冻结库 ❌；哨兵任务名含 marvmem ❌）
+- ❌ **检查/读取/扫描/命名行为**：「A 检查出 B 有问题」「A grep 了 B 的残留」「A 读取 B 的旧数据」「A 的任务名里含 B」——不是 caused_by **也不是 derives_from**（检查/读取/命名都不是关系；例：审计脚本 grep 旧品牌名残留 ❌；旧同步脚本读旧库冻结数据 ❌；哨兵任务名含旧品牌名 ❌）
 - ❌ **缓解/修复关系**：「B 的更新缓解了 A」——不是 caused_by（缓解不等于导致）
 - ❌ **计划/候选/意向**：「未来将以 A 为主」「A 是候选」——不是 supersedes（尚未发生的取代不是取代）
 - ❌ **禁用/建议**：「复杂场景禁用 B 改用 A」——不是 supersedes（使用建议不等于 B 已被作废）
