@@ -20,7 +20,7 @@
 
 1. [系统介绍](#-一系统介绍) —— 整体架构 / 四大 MCP 工具 / 分层记忆与 scope / 召回引擎 / 周期性维护 / 纪律文件与 Hook / 自动化 CLI 通道 / **动机层（人格·驱动·惦记·目标）**
 2. [安装与升级](#-二安装与升级) —— Agent 引导安装升级 / 命令行 / 控制台与服务 / API Key / 环境变量总表
-3. [使用说明](#-三使用说明) —— 用户怎么用 / Agent 怎么用 / 纪律约定 / 实体词表 / 记忆链接与取代 / 日志回流 / 状态页
+3. [使用说明](#-三使用说明) —— 用户怎么用 / Agent 怎么用 / 纪律约定 / 实体词表 / 记忆链接与取代 / **关系语义边与离线批处理** / 日志回流 / 状态页
 4. [基准测试](#-四基准测试) —— LongMemEval / LoCoMo 三档配置实测
 5. [附录 A · 文档索引](#-附录-a-文档索引)
 6. [附录 B · 包入口](#-附录-b-包入口sdk-编程接入)
@@ -514,6 +514,25 @@ LeafMem 的使用分两类场景：**用户日常触发** 与 **Agent 自主使�
 | **supersede** | `memory_govern(action=supersede, id=旧, supersededBy=新)`：旧条链新条+降权，**不删除**（invalidate-don't-delete，历史可查） | 记忆被新裁定取代时用此动作，召回旧条会标注已被取代并指向新条 |
 
 **建链策略（成本纪律）**：引擎不在写入时调 LLM 建链。宿主按自己的节奏建链：规则建链（如共享标签≥2→same_topic）每日跑，LLM 判断建链/记忆演化每周低频跑。链接表由引擎在 recall 时消费，旧库无表时静默降级（fail-open）。
+
+### 3.5b 实体关系语义边与离线批处理（2026-12-04 起）
+
+`memory_links` 是记忆↔记忆，`entity_relations` 是实体↔实体。后者原先几乎只有 `co_occurs`（共现），图上没有"派生/取代/因果"可走，多跳传播无意义。现在补齐语义边生产通道：
+
+```bash
+node ops/llm-relation-batch.mjs --dry-run --limit 20   # 样本试跑（独立 progress，不写库）
+node ops/llm-relation-batch.mjs --limit 20             # 样本正式跑
+node ops/llm-relation-batch.mjs                        # 全量（断点续跑，已处理且正文未变者跳过）
+```
+
+- **范围**：lesson / principle / decision 高价值层（日志类 note/experience 关系价值低，不跑）。
+- **模型**：读宿主 `models.json`，模型链集中在脚本顶部一处（换模型只改这里）；429/5xx 退避重试后换链。
+- **质量闸**（禁放宽）：端点必须是该记忆已链接的实体（禁造新节点）；端点 kind 不得为 topic/unverified/archived，名字不得是泛词；evidence 必须是原文连续子串**且含两端点名**；confidence 按关系类型封顶；每记忆 ≤6 边。
+- **可溯源可撤销**：每条边带 `memory_id` + `evidence` + `content_hash` + `origin`。正文改写后不再支持该关系的边会被自动剪枝；批处理重跑先清本通道旧边再写新边。
+- **运维**：状态在 `~/.leafmem/relation-batch/`（progress / relation_gap / report / run.lock）。`relation_gap.json` 登记被闸拒绝的记忆，须复核是否误杀——禁让误杀被断点永久固化。
+- **判据**：报告 `edgesInserted>0`（过闸边数≠新增数＝幂等假 ok，脚本 exit 2）、`coveredMemories` 上升。
+
+**为什么离线而非写入时**：每条记忆 k 次在线 LLM 调用是 A-MEM 类方案被点名的成本陷阱；离线批＋断点＋只跑高价值层，成本可控且不拖慢写入。
 
 **受控词表热加载**：`entity-vocab.json` 按 mtime 检测变化，更新词表**无需重启服务**，下一条记忆写入即生效（见 3.4 词表增强通道）。
 
