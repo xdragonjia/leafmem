@@ -85,7 +85,11 @@ const SYSTEM_PROMPT = `你是记忆图谱的关系抽取器。输入＝一条工
 function normWs(s) { return String(s ?? "").replace(/\s+/g, " ").trim(); }
 
 async function callLLM(entry, messages) {
-  const payload = { model: entry.model ?? entry.id, messages, temperature: 0.2, max_tokens: 2048 };
+  // 🔴 2026-12-04：fallback 链多为推理模型，reasoning_tokens 会吃掉 max_tokens
+  // 预算致 content 为空（实测 5 条 no_json 全此因：reasoning 1,383 tok / 上限 2,048）。
+  // 修法＝①预算提到 4096 ②非主力候选显式关思考（与 distill_runner fallback 同纪律）。
+  const payload = { model: entry.model ?? entry.id, messages, temperature: 0.2, max_tokens: 4096 };
+  if (entry.id !== chain[0]?.id) payload.thinking = { type: "disabled" };
   const resp = await fetch(entry.url, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${entry.apiKey}` },
