@@ -21,6 +21,10 @@
 #   leafmem-cli delete <id>                          删除单条
 #   leafmem-cli stats                                统计快照（agent:workbuddy）
 #   leafmem-cli scopes                               非空 scope 分布
+#   leafmem-cli thought "完整惦记句" [--need learn] [--motivation learning]
+#                       [--next-opening "手账锚点"] [--ttl-days 14]
+#                                                    动机层写入（显式 agent:workbuddy；重复语义只增 hits）
+#   leafmem-cli thoughts                            动机层惦记读取（含完整 thoughtId 与 hits）
 #   leafmem-cli task-detail <taskId>                 任务窗口（meta+summary+entries，自动 URL 编码）
 #   leafmem-cli task-append <taskId> <content> [rollingSummary] [status] [title] [role]
 #                                                    任务登记/关闭（走 MCP stdio，HTTP 无此路由）
@@ -223,6 +227,34 @@ print(json.dumps(d, ensure_ascii=False))
     ;;
   scopes)
     curl -s -m 15 "${BASE}/v1/scopes" -H "$AUTH"; echo
+    ;;
+  thought)
+    TEXT="${2:?thought 需要完整惦记句}"; shift 2
+    P=$($PY -c '
+import json, sys
+d = {"scope": "agent:workbuddy", "text": sys.argv[1]}
+a = sys.argv[2:]
+i = 0
+while i < len(a):
+    k = a[i]
+    if k == "--need" and i + 1 < len(a):
+        if a[i+1] not in ("learn", "fix", "improve", "verify", "share", "create"):
+            raise SystemExit("need 必须是 learn/fix/improve/verify/share/create")
+        d["need"] = a[i+1]; i += 2
+    elif k == "--motivation" and i + 1 < len(a):
+        d["motivation"] = a[i+1]; i += 2
+    elif k == "--next-opening" and i + 1 < len(a):
+        d["nextOpening"] = a[i+1]; i += 2
+    elif k == "--ttl-days" and i + 1 < len(a):
+        d["ttlDays"] = int(a[i+1]); i += 2
+    else:
+        raise SystemExit("未知或缺值的 thought 参数: " + k)
+print(json.dumps(d, ensure_ascii=False))
+' "$TEXT" ${@+"$@"})
+    curl -sS --fail-with-body -m 15 -X POST "${BASE}/v1/purpose/thought" -H "$AUTH" -H "$CT" -d "$P"; echo
+    ;;
+  thoughts)
+    curl -sS --fail-with-body -m 15 "${BASE}/v1/purpose/thoughts?scope=agent:${AGENT}" -H "$AUTH"; echo
     ;;
   task-detail)
     ID="${2:?task-detail 需要 taskId}"

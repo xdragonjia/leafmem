@@ -1,3 +1,9 @@
+## [Unreleased] - 2026-12-03（动机层 CLI 与生产行为复核）
+
+- `leafmem-cli.sh` 新增 `thought` / `thoughts`：统一封装 purpose API，显式 agent:workbuddy scope，need 白名单、nextOpening/TTL 与 HTTP 错误透出；语义重复保持既有 hits 幂等语义。主动学习编排改调统一 CLI，不再复制鉴权直连。
+- DSH 生产 07:52 净环境重载；真实会话相关正例注入人格判断，普通任务与明确否定负例不带判断段；长期净增益仍归 B100 观察。
+- 凌晨哨兵已推送并修 CI 依赖与 persona 版本链隔离；远端 `8a637c2` 两 CI success。
+
 ## [Unreleased] - 2026-12-02（人格相关召回＋三区/发布边界）
 
 - 人格判断选择不再取最新两条：按当前消息与判断对象/处境/证据做稳定相关召回，无匹配不注入、撤回与旧版本排除；DSH pre-step 输出非敏感选择 trace，观察 tick 强制 dry-run。
