@@ -124,7 +124,14 @@
   .p-foot{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
   .p-goal-obj{font-weight:600;font-size:13.5px;line-height:1.55}
   .p-goal-intent{margin-top:3px;font-size:12px;color:var(--ink2);line-height:1.6}
+  /* 2026-12-03：池面两行钳制＋行点击展开全文；全文不再被 trunc 硬截断丢内容 */
+  .p-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .purpose-table tr.p-expandable{cursor:pointer}
+  .purpose-table tr.p-expandable:hover td{background:#f8faff}
+  .p-goal-obj.p-full,.p-goal-intent.p-full,.p-thought-text.p-full{white-space:pre-wrap}
+  .p-thought-text{line-height:1.65}
   .purpose-table tbody tr{cursor:default}
+  .purpose-table tr.p-expandable{cursor:pointer} /* 高于上一条，防被 cursor:default 覆盖 */
   .purpose-table td,.purpose-table th{padding:10px 14px}
   /* 2026-12-02 二次实证：只 nowrap 不够——长 UUID 的 word-break 仍让文字越界。
      ID 改为短码，完整值保留 title；ellipsis 同时约束块与文本节点，防“框不撞但字撞”。 */
@@ -397,6 +404,7 @@ const state = {
   agentIds: [], scopeList: [],
   explorerCache: null, explorerCacheScope: null,
   explorerPage: 0, explorerQuery: '', explorerKind: '', explorerSource: '', explorerTag: '', tasksPage: 0,
+  goalsPage: 0, thoughtsPage: 0, purposeExpanded: {},
   recallQuery: '', eventType: '', expandedPrincipleId: null, principlesPage: 0, eventsPage: 0,
   sharedMemory: true,
 };
@@ -503,6 +511,9 @@ function goPage(p) {
     state.tasksPage = 0;
     state.eventsPage = 0;
     state.principlesPage = 0;
+    state.goalsPage = 0;
+    state.thoughtsPage = 0;
+    state.purposeExpanded = {};
   }
   state.page = p;
   chrome();
@@ -1822,23 +1833,43 @@ async function renderPurpose(el) {
           <div style="width:${v}%;height:100%;background:linear-gradient(90deg,#6366f1,#8b5cf6)"></div></div></td>
         <td class="mono-sm">${v}%</td><td class="mono-sm">人格地板 +${b}%</td></tr>`;
     }).join('');
-    const goalRows = gs.map(g => {
+    // 2026-12-03：两表分页（复用 .pager 组件）＋行点击展开全文。
+    // 原 trunc(64/96) 硬截断丢内容且无翻页；改 CSS 两行钳制，展开看全文，数据不丢。
+    const P_LIMIT = 10;
+    const clampPage = (n, total) => Math.min(Math.max(0, n), Math.max(0, Math.ceil(total / P_LIMIT) - 1));
+    state.goalsPage = clampPage(state.goalsPage || 0, gs.length);
+    state.thoughtsPage = clampPage(state.thoughtsPage || 0, ts.length);
+    const pager = (key, total) => {
+      const pages = Math.max(1, Math.ceil(total / P_LIMIT)), page = state[key] || 0;
+      if (pages <= 1) return '';
+      return `<div class="pager" style="margin-top:10px;justify-content:flex-end">
+        <span class="info">${page * P_LIMIT + 1}–${Math.min(total, (page + 1) * P_LIMIT)} / ${total} 条</span>
+        <button class="btn sm" ${page === 0 ? 'disabled' : ''} onclick="keepScroll();state.${key}=0;renderPage()">«</button>
+        <button class="btn sm" ${page === 0 ? 'disabled' : ''} onclick="keepScroll();state.${key}--;renderPage()">‹</button>
+        <button class="btn sm" ${page >= pages - 1 ? 'disabled' : ''} onclick="keepScroll();state.${key}++;renderPage()">›</button>
+        <button class="btn sm" ${page >= pages - 1 ? 'disabled' : ''} onclick="keepScroll();state.${key}=${pages - 1};renderPage()">»</button>
+      </div>`;
+    };
+    const expanded = state.purposeExpanded || {};
+    const goalRows = gs.slice(state.goalsPage * P_LIMIT, (state.goalsPage + 1) * P_LIMIT).map(g => {
       const obj = clean(g.object), intent = clean(g.intent);
       const showIntent = intent && !intent.startsWith(obj.slice(0, 24));
-      return `<tr>
+      const open = !!expanded['goal:' + g.id];
+      return `<tr class="p-expandable" data-pkey="goal:${esc(g.id)}" title="点击展开/收起全文">
       <td class="mono-sm">${esc(g.id)}</td>
-      <td><div class="p-goal-obj">${esc(trunc(obj, 64))}</div>${showIntent ? `<div class="p-goal-intent">${esc(trunc(intent, 96))}</div>` : ''}</td>
+      <td><div class="p-goal-obj ${open ? 'p-full' : 'p-clamp'}">${esc(open ? intent || obj : obj)}</div>${showIntent && !open ? `<div class="p-goal-intent p-clamp">${esc(intent)}</div>` : ''}</td>
       <td><span class="pill p">${esc(LABEL[g.domain] || g.domain)}</span></td>
       <td><span class="pill ${g.status === 'done' ? 'g' : g.status === 'active' || g.status === 'confirmed' ? 'b' : g.status === 'rejected' || g.status === 'expired' ? 'gray' : 'y'}">${esc(g.status)}</span></td>
       <td class="mono-sm">${Math.round((g.confidence ?? 0) * 100)}%</td>
       <td class="mono-sm">${esc(g.owner)}</td>
       <td class="mono-sm">${timeAgo(g.lastSeenAt || g.createdAt)}</td></tr>`;
     }).join('');
-    const thoughtRows = ts.map(x => {
+    const thoughtRows = ts.slice(state.thoughtsPage * P_LIMIT, (state.thoughtsPage + 1) * P_LIMIT).map(x => {
       const id = String(x.id || '');
       // 长 UUID 完整值只进 title；短码用于列表识别，不让机器标识挤占内容。
       const shortId = id.length > 18 ? id.slice(0, 8) + '…' : id;
-      return `<tr><td class="mono-sm" title="${esc(id)}"><span class="p-id" data-full-id="${esc(id)}">${esc(shortId)}</span></td><td>${esc(clean(x.text))}</td><td class="mono-sm">${timeAgo(x.at || x.createdAt)}</td></tr>`;
+      const open = !!expanded['thought:' + id];
+      return `<tr class="p-expandable" data-pkey="thought:${esc(id)}" title="点击展开/收起全文"><td class="mono-sm" title="${esc(id)}"><span class="p-id" data-full-id="${esc(id)}">${esc(shortId)}</span></td><td><div class="p-thought-text ${open ? 'p-full' : 'p-clamp'}">${esc(clean(x.text))}</div></td><td class="mono-sm">${timeAgo(x.at || x.createdAt)}</td></tr>`;
     }).join('');
     const sampleBelief = activeBeliefs[0];
     el.innerHTML = `<div class="inner">
@@ -1873,16 +1904,26 @@ async function renderPurpose(el) {
       </div>
       <div class="card p-card" style="margin-bottom:12px">
         <h3>${pico('goals')} 目标池 <span class="sub">${gs.length} 条</span></h3>
-        ${gs.length ? `<table class="purpose-table"><thead><tr><th style="width:96px">ID</th><th>目标 / 意图</th><th style="width:76px">域</th><th style="width:92px">状态</th><th style="width:60px">置信</th><th style="width:76px">归属</th><th style="width:88px">更新</th></tr></thead><tbody>${goalRows}</tbody></table>`
+        ${gs.length ? `<table class="purpose-table"><thead><tr><th style="width:96px">ID</th><th>目标 / 意图</th><th style="width:76px">域</th><th style="width:92px">状态</th><th style="width:60px">置信</th><th style="width:76px">归属</th><th style="width:88px">更新</th></tr></thead><tbody>${goalRows}</tbody></table>${pager('goalsPage', gs.length)}`
           : '<div class="empty"><div class="msg">目标池为空（素材不足或全部已结算）</div></div>'}
         <div class="p-note p-foot">来源＝晨间主动回合（每日 09:50）从 惦记 / BACKLOG P0-P1 / GOALS 生成假设；同一目标按台账锚点（B#/G#）去重，域漂移与台账日更不建新卡；7 天无刷新自动过期，done/rejected 留审计。</div>
       </div>
       <div class="card p-card">
         <h3>${pico('thoughts')} 惦记 <span class="sub">${ts.length} 条</span></h3>
-        ${ts.length ? `<table class="purpose-table"><colgroup><col style="width:150px"><col><col style="width:100px"></colgroup><thead><tr><th>ID</th><th>内容</th><th>时间</th></tr></thead><tbody>${thoughtRows}</tbody></table>`
+        ${ts.length ? `<table class="purpose-table"><colgroup><col style="width:150px"><col><col style="width:100px"></colgroup><thead><tr><th>ID</th><th>内容</th><th>时间</th></tr></thead><tbody>${thoughtRows}</tbody></table>${pager('thoughtsPage', ts.length)}`
           : '<div class="empty"><div class="msg">暂无惦记（完整性/性质/时效三闸过滤后为空属正常）</div></div>'}
+        <div class="p-note p-foot">惦记＝未沉淀的工作念头：写入过完整性闸，重复提及合并计数不新建；默认 14 天过期自动出池；沉淀后的经验在记忆浏览页，不在此表。</div>
       </div>
     </div>`;
+    // 行点击展开/收起全文（翻页/刷新后保持展开态）
+    el.querySelectorAll('tr.p-expandable').forEach(tr => {
+      tr.onclick = () => {
+        const k = tr.dataset.pkey;
+        state.purposeExpanded = state.purposeExpanded || {};
+        state.purposeExpanded[k] = !state.purposeExpanded[k];
+        keepScroll(); renderPage();
+      };
+    });
   } catch (err) {
     el.innerHTML = `<div class="empty"><div class="glyph">⚠</div><div class="msg">${esc(err.message)}</div></div>`;
   }
