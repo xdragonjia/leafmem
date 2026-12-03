@@ -55,6 +55,10 @@ const GENERIC_NAMES = new Set(["判据", "原则", "方法论", "纪律", "门�
 // confidence 上限按关系类型校准（评审 P2-5：LLM 倾向满报）
 const CONF_CAP = { caused_by: 0.85, derives_from: 0.9, supersedes: 0.9, prerequisite_of: 0.85, references: 0.95 };
 const TEXT_LIMIT = 3000;
+// 🔴 2026-12-04 第三轮（6e 维度自查：prompt 收紧两轮 23.9%→16.4%，换机械闸维度）：
+// 对实测错误模式做确定性拦截——检查/读取/命名/计划类 evidence 不可能是语义关系依据。
+// 只拦 derives_from/caused_by/supersedes（references 允许引用检查行为文档）。
+const NON_RELATION_EVIDENCE = /grep|检查出|扫描|残留检查|读取.{0,8}(冻结|旧)|任务名|未来以|为主宿主候选|候选方案|计划以/;
 
 const models = JSON.parse(readFileSync(MODELS_PATH, "utf8"));
 const byId = new Map();
@@ -67,12 +71,14 @@ const SYSTEM_PROMPT = `你是记忆图谱的关系抽取器。输入＝一条工
 
 ## 第一步：先判「是不是这五种关系之一」，不是就丢弃
 
-绝大多数实体共现**不构成**下列任何一种关系。以下情形**一律不输出**（实测这些是最主要的误判来源）：
-- ❌ **路径/归属关系**：「A 的路径在 B 目录下」「A 属于 B 包」——不是 derives_from（例：python 在 workbuddy 目录下 ❌）
+绝大多数实体共现**不构成**下列任何一种关系。以下情形**对全部五种关系一律不输出**（实测这些是最主要的误判来源；注意不要换个关系类型绕过黑名单——检查行为塞进 derives_from 同样是错）：
+- ❌ **路径/归属/组成关系**：「A 在 B 目录下」「A 属于 B 包」「A 是 B 的组件」「A 是 B 公司的产品」——不是任何关系（例：python 在 workbuddy 目录下 ❌；Neo4j 是 WeKnora 组件 ❌；Claude 是 Anthropic 产品 ❌）
 - ❌ **部署/运行方式**：「A 跑在 B 上」「A 用 B 部署」——不是 derives_from（例：weknora 用 docker 部署 ❌）
 - ❌ **搬运/导入导出**：「从 A 导出后导入 B」——不是 derives_from（例：workbuddy 文档导入 weknora ❌）
-- ❌ **检查/发现关系**：「A 检查出 B 有问题」「A 报告了 B 的旧值」——不是 caused_by（检查者不是原因）
+- ❌ **检查/读取/扫描/命名行为**：「A 检查出 B 有问题」「A grep 了 B 的残留」「A 读取 B 的旧数据」「A 的任务名里含 B」——不是 caused_by **也不是 derives_from**（检查/读取/命名都不是关系；例：publish-audit grep marvmem 残留 ❌；旧 sync.js 读 marvmem 冻结库 ❌；哨兵任务名含 marvmem ❌）
 - ❌ **缓解/修复关系**：「B 的更新缓解了 A」——不是 caused_by（缓解不等于导致）
+- ❌ **计划/候选/意向**：「未来将以 A 为主」「A 是候选」——不是 supersedes（尚未发生的取代不是取代）
+- ❌ **禁用/建议**：「复杂场景禁用 B 改用 A」——不是 supersedes（使用建议不等于 B 已被作废）
 - ❌ **同句出现但无上述语义**：宁可不输出
 
 ## 第二步：确认是五种之一后，判方向
@@ -88,7 +94,7 @@ const SYSTEM_PROMPT = `你是记忆图谱的关系抽取器。输入＝一条工
 
 ## 硬规则
 1. source/target 只能用实体清单里的 id，禁止编造实体。
-2. evidence 必须是记忆原文的**连续子串**（原样复制，禁改写），且**必须同时包含 source 与 target 两个实体的名字**。
+2. evidence 必须是记忆原文的**连续子串**（原样复制，禁改写），且**必须同时包含 source 与 target 两个实体的名字**，并且**这句话本身必须直接陈述该关系**——evidence 讲的是别的事（如语法坑、操作方法）即使含两个名字也不合格。
 3. **方向自检（输出前必做）**：把每条边按上面的判据造句读一遍——caused_by 读「因为 target 所以 source」，derives_from 读「source 由 target 而来」，supersedes 读「source 取代 target」。读不通＝方向反了或类型错了，**丢弃该边**。
 4. 抽象概念之间（如「判据」「方法论」）不建边。
 5. confidence ∈ [0.6,1]：原文明说＝0.9，强暗示＝0.7-0.8。**拿不准类型或方向就不输出**——漏一条边的代价远小于错一条边。
@@ -171,6 +177,8 @@ function gateEdges(relations, text, entityById) {
     // 端点名必须都在 evidence 内（含别名）；否则 evidence 与该边无关
     const nameIn = (e) => [e.name, ...(e.aliases ?? [])].some((n) => n && ev.toLowerCase().includes(String(n).toLowerCase()));
     if (!nameIn(src) || !nameIn(tgt)) { reject("evidence_missing_endpoint_name"); continue; }
+    // 机械后置闸：检查/读取/命名/计划类 evidence 不构成语义关系（references 除外）
+    if (r.relation !== "references" && NON_RELATION_EVIDENCE.test(ev)) { reject("evidence_non_relation_act"); continue; }
     let conf = Number(r.confidence);
     if (!Number.isFinite(conf) || conf < MIN_CONF || conf > 1) { reject("confidence_out_of_range"); continue; }
     conf = Math.min(conf, CONF_CAP[r.relation] ?? 0.9);
