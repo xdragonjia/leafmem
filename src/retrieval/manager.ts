@@ -200,8 +200,44 @@ export class RetrievalManager {
     } = {},
   ): Promise<RetrievalRecallResult> {
     options.signal?.throwIfAborted();
-    const hits = await this.search(query, options);
+    let hits = await this.search(query, options);
     options.signal?.throwIfAborted();
+    // 🔴 P0-1 修复（2026-12-04 独立评审抓出）：生产 remote-embeddings 模式下
+    // runtime.ts:145-149 的 palaceLayer 取的是**本管线**的 injectedContext，
+    // core.recall 的 dynamicContext 被丢弃 ⇒ 只在 core 侧做图扩展等于没做。
+    // 修法：图扩展下沉到本出口（两条管线共用的必经汇聚点）。
+    // 🔴 必须 bind：解构方法会丢 this 绑定，导致内部 this.entityStore 为 undefined
+    // 而静默走 catch（本轮实测「代码在位但零效果」的真因）。
+    const memRef = this.options.memory as unknown as {
+      expandHitsViaGraph?: (h: unknown[], n: number) => Promise<unknown[]>;
+    };
+    const expander = memRef.expandHitsViaGraph?.bind(memRef);
+    if (expander && hits.length > 0) {
+      try {
+        // 只取带 record 的命中作种子（qmd 命中可能只有 snippet）
+        const seeded = hits.filter((h) => h.record);
+        const coreHits = seeded.map((h) => ({ record: h.record!, score: h.score, evidence: [] }));
+        const expanded = await expander(coreHits as never, options.maxResults ?? DEFAULT_MAX_RESULTS) as
+          Array<{ record: MemoryRecord; score: number; evidence?: unknown[] }>;
+        const known = new Set(seeded.map((h) => h.record!.id));
+        const extras: RetrievalHit[] = [];
+        for (const e of expanded) {
+          if (!e.record || known.has(e.record.id)) continue;
+          known.add(e.record.id);
+          extras.push({
+            source: "builtin",
+            score: e.score,
+            snippet: (e.record.summary?.trim() || e.record.content.trim()).replace(/\s+/g, " ").slice(0, 400),
+            record: e.record,
+            metadata: { viaGraph: true, evidence: e.evidence ?? [] },
+          });
+        }
+            if (extras.length > 0) {
+          hits = [...hits, ...extras].sort((a, b) => b.score - a.score);
+        }
+      } catch {
+          }
+    }
     return {
       query: query.trim(),
       hits,

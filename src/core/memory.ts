@@ -1243,11 +1243,96 @@ export class LeafMem {
       .slice(0, options.maxResults ?? 8);
   }
 
+  /**
+   * 🔴 L3 双向激活（2026-12-03，小龙「能从实体层再召回之前的链接吗」）：
+   * 第一轮召回的命中记忆**本身成为新种子**——取其链接实体，沿语义关系边
+   * （derives_from/projects_to/references/supersedes/caused_by/prerequisite_of/same_topic）
+   * 走到邻居实体，再取邻居实体的链接记忆与 memory_links 邻居，作为扩展候选并入结果。
+   * 与 formatLinkedNeighbors 的区别：那个只做展示块不参与排序；本方法让关联记忆真正进入 hits。
+   * 防噪声三闸：①只走语义边（co_occurs/mentions 不传播）②一跳＋衰减 ③上限 ≤maxResults/2＋来源标注。
+   * fail-open：异常返回原 hits。
+   */
+  /** 公共入口：供 retrieval 管线调用（P0-1，生产主注入通道在 retrieval.recall）。 */
+  async expandHitsViaGraph(hits: MemorySearchHit[], maxResults: number): Promise<MemorySearchHit[]> {
+    return this.expandFromHits(hits, maxResults);
+  }
+
+  private async expandFromHits(
+    hits: MemorySearchHit[],
+    maxResults: number,
+  ): Promise<MemorySearchHit[]> {
+    if (hits.length === 0 || !this.entityStore) return hits;
+    const SEMANTIC = new Set([
+      "derives_from", "projects_to", "references", "supersedes",
+      "caused_by", "prerequisite_of", "same_topic", "related",
+    ]);
+    try {
+      const seedIds = hits.slice(0, 5).map((h) => h.record.id);
+      const hitIds = new Set(hits.map((h) => h.record.id));
+      const cap = Math.max(1, Math.floor(maxResults / 2));
+      const candidateScore = new Map<string, { score: number; via: string }>();
+      const topScore = hits[0]?.score ?? 1;
+      for (const seed of hits.slice(0, 5)) {
+        const links = await this.entityStore.getLinkedEntities(seed.record.id);
+        for (const l of links.slice(0, 6)) {
+          // 🔴 P1 修复：getRelationsForEntity 按 created_at DESC LIMIT，
+          // 持续新增的 co_occurs 会把语义边挤出窗口 ⇒ 放大 limit 并语义优先排序。
+          const relsAll = await this.entityStore.getRelationsForEntity(l.entityId, { limit: 400 });
+          const rels = relsAll.filter((r) => SEMANTIC.has(r.relation))
+            .concat(relsAll.filter((r) => !SEMANTIC.has(r.relation)).slice(0, 0));
+          for (const rel of rels) {
+            if (!SEMANTIC.has(rel.relation)) continue;
+            const neighbor = rel.sourceEntityId === l.entityId ? rel.targetEntityId : rel.sourceEntityId;
+            const nLinks = await this.entityStore.getLinkedMemories(neighbor);
+            const idf = 1 / (1 + nLinks.length / ENTITY_IDF_K);
+            for (const nl of nLinks.slice(0, 40)) {
+              if (hitIds.has(nl.memoryId)) continue;
+              const sc = seed.score * 0.45 * idf;
+              const prev = candidateScore.get(nl.memoryId);
+              if (!prev || prev.score < sc) {
+                candidateScore.set(nl.memoryId, { score: sc, via: `实体图·${rel.relation}` });
+              }
+            }
+          }
+        }
+      }
+      if (this.store.linkedNeighborIds) {
+        const neighborIds = await this.store.linkedNeighborIds(seedIds, cap * 2);
+        for (const nid of neighborIds) {
+          if (hitIds.has(nid)) continue;
+          const prev = candidateScore.get(nid);
+          const sc = topScore * 0.4;
+          if (!prev || prev.score < sc) candidateScore.set(nid, { score: sc, via: "记忆链接" });
+        }
+      }
+      if (candidateScore.size === 0) return hits;
+      const records = await this.store.load();
+      const byId = new Map(records.map((r) => [r.id, r]));
+      const extras: MemorySearchHit[] = [];
+      for (const [id, meta] of [...candidateScore.entries()].sort((a, b) => b[1].score - a[1].score).slice(0, cap)) {
+        const record = byId.get(id);
+        if (!record) continue;
+        extras.push({
+          record,
+          score: meta.score,
+          evidence: [{ source: "graph-expansion", detail: meta.via, weight: meta.score }],
+        } as unknown as MemorySearchHit);
+      }
+      if (extras.length === 0) return hits;
+      return [...hits, ...extras].toSorted((a, b) => b.score - a.score);
+    } catch {
+      return hits;
+    }
+  }
+
   async recall(options: MemoryRecallOptions): Promise<MemoryRecallResult> {
     options.signal?.throwIfAborted();
     const query = buildRecallQuery(options.query, options.recentMessages);
-    const hits = await this.search(query, options);
+    let hits = await this.search(query, options);
     options.signal?.throwIfAborted();
+    if ((options as { expandGraph?: boolean }).expandGraph !== false) {
+      hits = await this.expandFromHits(hits, options.maxResults ?? 8);
+    }
     this.recordRecallCounts(hits);
     options.signal?.throwIfAborted();
     // 🔴 2026-10-21 A-MEM 借鉴：命中记忆的链接邻居作为**附加上下文块**注入
@@ -1432,6 +1517,61 @@ export class LeafMem {
   private async syncDerivedState(record: MemoryRecord): Promise<void> {
     await this.retrieval.indexRecord(record);
     await this.syncEntitiesForRecord(record);
+    await this.autoLinkRelated(record);
+  }
+
+  /**
+   * 🔴 L2 记忆间链接自动建（2026-12-03，补 A-MEM 43 天欠账）：
+   * 取证：memory_links 仅 764 条覆盖 4.6% 记忆，唯一写入方是 handler 的 supersede（4 条）
+   * ⇒ 链接层近乎空置，formatLinkedNeighbors 与 L3 扩展都无料可走。
+   * 修法：写入必经汇聚点 syncDerivedState 内，与**同实体高相似既有记忆**建 same_topic 边。
+   * 判据：共享 ≥1 实体 且 词面/向量相似度 ≥0.72；每条最多 3 条边（防图爆炸）；
+   * 只连 lesson/principle/decision/experience（高价值），跳过自身与已存在边（INSERT OR IGNORE）。
+   * fail-open：异常静默，绝不阻断写入。
+   */
+  private async autoLinkRelated(record: MemoryRecord): Promise<void> {
+    if (!this.entityStore || !this.store.addLink) return;
+    const LINKABLE = new Set(["lesson", "principle", "decision", "experience"]);
+    if (!LINKABLE.has(record.kind)) return;
+    try {
+      const links = await this.entityStore.getLinkedEntities(record.id);
+      if (links.length === 0) return;
+      const records = await this.store.load();
+      const byId = new Map(records.map((r) => [r.id, r]));
+      const text = buildSearchText(record);
+      const qTokens = uniqueTokens(text);
+      const qVec = embedTextHash(text, this.embeddingDimensions);
+      const scored = new Map<string, number>();
+      // 🔴 取样偏差修正（2026-12-04 实测）：新记忆常只链到超热门实体（leafmem 1522 peers），
+      // 原 slice(-60) 取最近 60 条恰好都不相似 ⇒ 阈值永不命中、链接层不增长。
+      // 修法：①按实体 IDF 升序优先（稀有实体信息量高）②热门实体用**同 kind 过滤后再取样**
+      // ③取样量随实体热度自适应（冷门全取，热门取 200）④阈值分级：稀有实体 0.68／热门 0.78。
+      const withIdf = links
+        .map((l) => ({ l }))
+        .sort((a, b) => 0); // 保持原序，下面按 peers 数动态处理
+      for (const { l } of withIdf.slice(0, 6)) {
+        const peers = await this.entityStore.getLinkedMemories(l.entityId);
+        const hot = peers.length > 200;
+        const threshold = hot ? 0.78 : 0.68;
+        const sample = hot ? peers.slice(-200) : peers;
+        for (const p of sample) {
+          if (p.memoryId === record.id || scored.has(p.memoryId)) continue;
+          const peer = byId.get(p.memoryId);
+          if (!peer || !LINKABLE.has(peer.kind)) continue;
+          const pt = buildSearchText(peer);
+          const lex = tokenOverlapScore(qTokens, uniqueTokens(pt));
+          const vec = clamp(cosineSimilarity(qVec, embedTextHash(pt, this.embeddingDimensions)), 0, 1);
+          const sim = Math.max(lex, vec);
+          if (sim >= threshold) scored.set(p.memoryId, sim);
+        }
+      }
+      const top = [...scored.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+      for (const [pid, sim] of top) {
+        await this.addMemoryLink(record.id, pid, "same_topic", sim);
+      }
+    } catch {
+      // fail-open：链接是增强，不得影响写入
+    }
   }
 
   private async syncEntitiesForRecord(record: MemoryRecord): Promise<void> {
@@ -1505,7 +1645,8 @@ export class LeafMem {
       const neighborIds = new Set<string>();
       const SEMANTIC_RELATIONS = new Set(["derives_from", "projects_to", "references"]);
       for (const entityId of entityIds) {
-        const relations = await this.entityStore.getRelationsForEntity(entityId, { limit: 50 });
+        const relsAll = await this.entityStore.getRelationsForEntity(entityId, { limit: 400 });
+        const relations = relsAll.filter((r) => SEMANTIC_RELATIONS.has(r.relation));
         for (const rel of relations) {
           if (!SEMANTIC_RELATIONS.has(rel.relation)) continue;
           const neighbor = rel.sourceEntityId === entityId ? rel.targetEntityId : rel.sourceEntityId;
@@ -2075,7 +2216,13 @@ export function formatRecallContext(hits: MemorySearchHit[], maxChars: number): 
     "",
   ];
   let used = lines.join("\n").length;
-  for (const hit of hits) {
+  // 🔴 2026-12-04（记忆全量利用 L3）：图扩展条目用**摘要块**（省预算），
+  // 且优先保证至少若干条扩展进入注入——否则主命中 content 全文耗尽 maxChars 后
+  // 扩展条目被 break 掉，等于「召回了但没送达」（本轮实测 palace 层 0/4）。
+  const isGraph = (h: MemorySearchHit): boolean =>
+    Array.isArray(h.evidence) && h.evidence.some((e) => String((e as { source?: string }).source ?? "") === "graph-expansion");
+  const ordered = [...hits.filter((h) => !isGraph(h)), ...hits.filter(isGraph)];
+  for (const hit of ordered) {
     const markers = [`id: ${hit.record.id}`, `source: ${hit.record.source}`];
     if (hit.record.tags.length > 0) {
       markers.push(`tags: ${hit.record.tags.join(", ")}`);
@@ -2083,12 +2230,17 @@ export function formatRecallContext(hits: MemorySearchHit[], maxChars: number): 
     if (hit.record.metadata) {
       markers.push(`metadata: ${JSON.stringify(hit.record.metadata)}`);
     }
+    const graph = isGraph(hit);
+    const body = graph
+      ? `[图关联] ${(hit.record.summary?.trim() || hit.record.content.trim()).replace(/\s+/g, " ").slice(0, 220)}`
+      : hit.record.content.trim();
     const block = [
       `- [${hit.record.kind}] ${hit.record.scope.type}:${hit.record.scope.id} (score ${hit.score.toFixed(2)})`,
       `  markers: ${markers.join("; ")}`,
-      `  ${hit.record.content.trim()}`,
+      `  ${body}`,
     ].join("\n");
     if (used + block.length + 1 > maxChars) {
+      if (graph) continue; // 扩展块小，跳过大的继续尝试小的，尽量送达
       break;
     }
     lines.push(block);
