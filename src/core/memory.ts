@@ -1496,10 +1496,34 @@ export class LeafMem {
     try {
       const entityIds = await this.resolveEntityIds(query);
       if (entityIds.size === 0) return boosts;
+      // Custom (2026-12-03, entity-graph expansion): 一跳语义邻居扩展。
+      // 根因（小龙 12-03 深夜）：召回以查询为中心——只有查询提到的实体的直连记忆
+      // 被加权，「改 SOUL 想起 DSH 投影」这类资产联想在结构上不可能发生。
+      // 修法：沿 entity_relations 的**语义边**（derives_from/projects_to/references，
+      // 排除 co_occurs 防噪声）走到邻居实体，其直连记忆获衰减 boost（×0.5）。
+      // 一跳为限；fail-safe 不变。
+      const neighborIds = new Set<string>();
+      const SEMANTIC_RELATIONS = new Set(["derives_from", "projects_to", "references"]);
+      for (const entityId of entityIds) {
+        const relations = await this.entityStore.getRelationsForEntity(entityId, { limit: 50 });
+        for (const rel of relations) {
+          if (!SEMANTIC_RELATIONS.has(rel.relation)) continue;
+          const neighbor = rel.sourceEntityId === entityId ? rel.targetEntityId : rel.sourceEntityId;
+          if (!entityIds.has(neighbor)) neighborIds.add(neighbor);
+        }
+      }
       for (const entityId of entityIds) {
         const links = await this.entityStore.getLinkedMemories(entityId);
         if (links.length === 0) continue;
         const boost = 1 / (1 + links.length / ENTITY_IDF_K);
+        for (const link of links) {
+          boosts.set(link.memoryId, (boosts.get(link.memoryId) ?? 0) + boost);
+        }
+      }
+      for (const neighborId of neighborIds) {
+        const links = await this.entityStore.getLinkedMemories(neighborId);
+        if (links.length === 0) continue;
+        const boost = 0.5 / (1 + links.length / ENTITY_IDF_K);
         for (const link of links) {
           boosts.set(link.memoryId, (boosts.get(link.memoryId) ?? 0) + boost);
         }
