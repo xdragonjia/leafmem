@@ -1352,7 +1352,7 @@ export class LeafMem {
     // （不占 hits 配额——主命中 8 槽常满，填空位设计永不触发）。邻居是
     // 预组织的高相关子集（同主题/因果/取代前体），单独成块防淹没主结果。
     const linkedContext = await this.formatLinkedNeighbors(hits, 900);
-    const eventContext = this.formatEventCards(hits, 400);
+    const eventContext = this.formatEventCards(hits, 400, query);
     const graphContext = await this.formatEntityGraphContext(query, hits);
     const navigationContext = formatMemoryNavigation(
       hits.map((hit) => hit.record),
@@ -1390,6 +1390,41 @@ export class LeafMem {
    * 原文永远保留可检索——摘要只做索引不做替代（Zep 摘要丢订单号事故的对策）。
    */
   /**
+   * 查询与命中的词面重叠（事件卡相关性闸用）。
+   *
+   * 🔴 两个实测教训：
+   * ①**只比标题（summary）不比正文**——正文里「怎么」「什么」这类疑问词 ubiquitous，
+   *   实测「今天天气怎么样」因正文含「AI原生企业怎么定义」的「怎么」而误判相关。
+   * ②**过滤通用疑问/停用 2-gram**——它们不构成主题信号。
+   */
+  private queryOverlapCount(query: string, record: MemoryRecord): number {
+    const STOP_GRAMS = new Set([
+      "怎么", "什么", "如何", "为什", "为什么", "怎样", "哪些", "哪个", "可以", "是否",
+      "今天", "明天", "昨天", "一下", "帮我", "我们", "你们", "这个", "那个", "有没", "没有",
+    ]);
+    const text = (record.summary ?? "").toLowerCase();
+    if (!text) return 0;
+    const matched = new Set<string>();
+    const tokens = query
+      .toLowerCase()
+      .replace(/[^\p{Script=Han}a-z0-9\s]/gu, " ")
+      .split(/\s+/)
+      .filter(Boolean);
+    for (const t of tokens) {
+      if (/^[a-z0-9]+$/.test(t)) {
+        if (t.length >= 2 && text.includes(t)) matched.add(t);
+      } else {
+        for (let i = 0; i + 2 <= t.length; i++) {
+          const g = t.slice(i, i + 2);
+          if (STOP_GRAMS.has(g)) continue;
+          if (text.includes(g)) matched.add(g);
+        }
+      }
+    }
+    return matched.size;
+  }
+
+  /**
    * 取某记忆所属事件的全簇片段（2026-12-04 B117）。
    * 事件卡只列前几个 id，其余靠此入口取全——**卡里承诺的入口必须真实存在**。
    * 入参可以是记忆 id 或事件 id。
@@ -1412,13 +1447,21 @@ export class LeafMem {
     }
   }
 
-  private formatEventCards(hits: MemorySearchHit[], maxChars: number): string {
+  private formatEventCards(hits: MemorySearchHit[], maxChars: number, query?: string): string {
     if (hits.length === 0 || !this.eventStore) return "";
     try {
       const seen = new Set<string>();
       const cards: string[] = [];
       let used = 0;
       for (const hit of hits.slice(0, 5)) {
+        // 🔴 相关性闸（2026-12-04 效果 A/B 抓出）：无关查询（「今天天气怎么样」）
+        // 本身就会召回不相关记忆（粗排 top160 词面截断，B116），事件卡会把整簇
+        // 38 片一起放大 ⇒ 噪声加剧。实测可区分信号：真相关查询与命中标题词面
+        // 重叠 3–5 且分 ≥1.18；无关查询重叠 0 且分 <0.76。
+        // 判据：命中与查询无词面重叠 且 分数 <1.0 ⇒ 不产卡（双条件，防误杀长标题）。
+        // 低分命中须≥2 个主题词重叠：单个词撞车不算相关
+        // （实测「推荐一部电影」撞上「纪检审计部推荐小龙」的「推荐」，1 词重叠是巧合非主题）
+        if (query && hit.score < 1.0 && this.queryOverlapCount(query, hit.record) < 2) continue;
         const got = this.eventStore.getEventForMemory(hit.record.id);
         if (!got || seen.has(got.event.id)) continue;
         const { event, siblings } = got;

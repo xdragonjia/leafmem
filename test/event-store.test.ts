@@ -149,3 +149,27 @@ describe("event card delivery (P0-3 budget coordination)", () => {
     assert.equal(r.layers?.event ?? "", "", "单片无需缝合，不得产卡");
   });
 });
+
+describe("event card relevance gate (noise control)", () => {
+  test("stopword 2-grams do not count as overlap (negative)", async () => {
+    const { createLeafMem } = await import("../src/core/memory.js");
+    const dir = mkdtempSync(join(tmpdir(), "leafmem-gate-"));
+    const memory = createLeafMem({ storagePath: join(dir, "gate.sqlite") });
+    const rec = { summary: "AI原生企业怎么定义与公文写作规范", content: "正文" } as never;
+    // 「怎么」是通用疑问词，不得算主题重叠
+    const n = (memory as unknown as { queryOverlapCount(q: string, r: unknown): number })
+      .queryOverlapCount("今天天气怎么样", rec);
+    assert.equal(n, 0, "停用词 2-gram 不得计入");
+  });
+
+  test("real topic words count; single coincidence is below threshold", async () => {
+    const { createLeafMem } = await import("../src/core/memory.js");
+    const dir = mkdtempSync(join(tmpdir(), "leafmem-gate2-"));
+    const memory = createLeafMem({ storagePath: join(dir, "g2.sqlite") });
+    const fn = (memory as unknown as { queryOverlapCount(q: string, r: unknown): number }).queryOverlapCount.bind(memory);
+    const rec1 = { summary: "公司画像吸收批 OCR 65件发文消化", content: "" } as never;
+    assert.ok(fn("公司画像吸收批 OCR 65件发文消化", rec1) >= 2, "真主题须多词重叠");
+    const rec2 = { summary: "纪检审计部推荐小龙为超级个体", content: "" } as never;
+    assert.ok(fn("推荐一部电影", rec2) < 2, "单词撞车不得判相关");
+  });
+});
