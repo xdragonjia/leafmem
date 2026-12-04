@@ -12,7 +12,14 @@
  * 实体集内**抽语义边（禁造新实体＝防幻觉节点），evidence 必须是原文子串，
  * 经 store.relate 幂等写入（带 memory_id＋confidence，可撤销）。
  *
+ * 🔴 调优纪律（2026-12-04 小龙纠正，三轮全量重跑烧 ~5,000 调用两轮可省）：
+ *   改 prompt/换模型后**禁直接全量重跑看效果**——先跑
+ *   `node ops/eval-relation-models.mjs`（固定 16 条分层评测集×多模型，
+ *   陷阱复发率＋正例召回量化对比），裁定后才全量跑一次。
+ *   同构先例＝晶体蒸馏 model_tiers_20261025（3 篇×4 模型实测再定主力）。
+ *
  * 用法：
+ *   node ops/eval-relation-models.mjs                      # 调优对比（只读，不写库）
  *   node ops/llm-relation-batch.mjs --dry-run --limit 20   # 样本试跑（只报告不写入）
  *   node ops/llm-relation-batch.mjs --limit 20             # 样本正式跑
  *   node ops/llm-relation-batch.mjs                        # 全量（断点续跑自动跳过 ok）

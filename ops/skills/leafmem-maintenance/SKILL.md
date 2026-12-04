@@ -1,6 +1,6 @@
 ---
 name: leafmem-maintenance
-version: "1.13.0"
+version: "1.13.1"
 agent_created: true
 author: xiaoxia
 description: >
@@ -196,6 +196,7 @@ description: >
 - 🔴 **动作（2026-12-04 新增）：关系语义层离线批处理**——`node ~/projects/leafmem/ops/llm-relation-batch.mjs`（断点续跑：progress 按 memory_id＋content_hash，已处理且正文未变者自动跳过＝天然增量）。
   - **触发**：每月例行，或步骤 10.f 发现语义边（`origin='llm-batch'`）连续 2 周零增长而高价值记忆在增长。
   - **跑前**：备份 memory.sqlite；`--dry-run --limit 20` 先看样本（dry 用独立 progress，不污染正式断点）。
+  - 🔴 **调优纪律（2026-12-04 小龙纠正）**：改 prompt/换模型后**禁直接全量重跑看效果**——先跑 `node ~/projects/leafmem/ops/eval-relation-models.mjs`（固定 16 条分层评测集×多模型，陷阱复发率＋正例召回量化对比），裁定后才全量。三轮全量重跑烧 ~5,000 调用两轮可省的实证；同构先例＝晶体蒸馏 model_tiers_20261025。
   - **判据（报告字段）**：`edgesInserted>0`（过闸边数≠新增数＝幂等假 ok，脚本 exit 2）；`coveredMemories` 上升；`invalid` 项须读 `~/.leafmem/relation-batch/relation_gap.json` 复核是否闸误杀（禁让误杀被断点永久固化）。
   - **质量闸**（禁放宽）：端点禁 topic/unverified/archived 与泛词；evidence 必须是原文子串且含两端点名；confidence 按关系类型封顶。
   - **禁并发**：脚本有 run.lock，与手动跑重叠会 exit 2；确认前进程已死再删锁。
