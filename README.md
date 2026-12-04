@@ -34,70 +34,61 @@
 ### 1.1 整体架构
 
 ```mermaid
+%%{init: {'theme':'base', 'themeVariables': {
+  'primaryColor':'#ffffff', 'primaryBorderColor':'#94a3b8', 'primaryTextColor':'#1e293b',
+  'lineColor':'#94a3b8', 'fontSize':'15px', 'fontFamily':'PingFang SC, Microsoft YaHei, sans-serif',
+  'clusterBkg':'#f8fafc', 'clusterBorder':'#cbd5e1'
+}}}%%
 flowchart TB
-    subgraph Hosts["🖥️ 宿主 Agent（三宿主）"]
-        WB["WorkBuddy"]
-        KXZ["昆仑小智"]
-        DSH["DeepSeek Harness"]
+    accTitle: LeafMem 整体架构
+    accDescr: 三宿主经 Hook 与 MCP 四工具读写六层记忆，召回引擎八通道拼装注入，治理闭环与动机层反哺行为。
+
+    HOSTS["🖥️ 三宿主<br/>WorkBuddy · 昆仑小智 · DeepSeek Harness"]:::host
+    HOOKS["⚡ 生命周期 Hook<br/>UserPromptSubmit 召回注入 · Stop 捕获"]:::hook
+    MCP["🔌 MCP 四工具<br/>write 写 · recall 召 · organize 理 · govern 管"]:::mcp
+
+    subgraph STORE["🗂️ 六层记忆（SQLite · WAL · FTS5）"]
+        direction LR
+        subgraph FACT["事实层"]
+            direction TB
+            LT["Long-term 长期记忆<br/>我知道什么"]:::fact
+            ACT["Active 工作状态<br/>此刻在做什么"]:::fact
+            TSK["Task 任务上下文<br/>这件事推进到哪"]:::fact
+        end
+        subgraph IDX["派生索引层"]
+            direction TB
+            ENT["Entity 实体图谱<br/>谁和什么有关系"]:::index
+            EVT["Event 事件层<br/>那件事的来龙去脉"]:::index
+        end
+        PUR["Purpose 动机层<br/>此刻该做什么<br/>人格·判断·驱动·惦记·目标<br/>判断/惦记 → 注入 Hook"]:::purpose
     end
 
-    subgraph Hooks["⚡ 生命周期 Hook"]
-        H1["UserPromptSubmit<br/>自动召回注入"]
-        H2["Stop<br/>自动 capture"]
-    end
+    RET["🔎 召回引擎（八注入通道）<br/>词法+向量+图谱加权 · BGE-M3 · 重排<br/>graph / linked / event 卡只送索引<br/>产出 → 注入宿主上下文"]:::ret
+    OPS["🤖 治理闭环<br/>decay 衰减 · reflect 蒸馏 · profile 画像<br/>每夜维护：锚缝合→建链→摘要→事件关系"]:::ops
+    UI["🖱️ 记忆控制台（十页）<br/>仪表盘·浏览·洞察·图谱·事件日志<br/>召回检查·任务·动机层·宿主接入·帮助"]:::ui
 
-    subgraph MCP["🔌 MCP 4 工具（闭环）"]
-        W["memory_write<br/>写记忆"]
-        R["memory_recall<br/>召回"]
-        O["memory_organize<br/>整理"]
-        G["memory_govern<br/>管理"]
-    end
+    HOSTS --> HOOKS --> MCP
+    HOSTS --> MCP
+    MCP -->|写| FACT
+    MCP -->|写时自动抽实体/缝事件| IDX
+    MCP -->|召| RET
+    MCP -->|organize 驱动| OPS
+    RET -->|按需拼装| STORE
+    OPS -->|蒸馏/衰减| FACT
+    OPS -->|派生维护| IDX
+    LT -.->|经历反哺| PUR
+    STORE --> UI
+    PUR -->|目标建议| UI
 
-    subgraph Layers["🗂️ 分层记忆（SQLite · WAL · FTS5）"]
-        PALACE["Long-term 长期记忆<br/>note/lesson/decision/principle…"]
-        ACTIVE["Active 工作状态<br/>context / experience / profile"]
-        TASK["Task 任务上下文<br/>transcript / rolling summary"]
-        GRAPH["实体知识图谱<br/>entities / relations / links"]
-        EVENT["事件层<br/>events / fragments / event_relations<br/>（分片经历缝合成件事）"]
-        PURPOSE["动机层<br/>persona / beliefs / drives<br/>thoughts / goals（状态池）"]
-    end
-
-    subgraph Retrieval["🔎 召回引擎（8 注入通道）"]
-        BUILTIN["内置加权检索"]
-        FTS["FTS5 BM25"]
-        ENTITY["实体图谱加权＋双向扩展"]
-        EMB["BGE-M3 向量化"]
-        RRK["bge-reranker-v2-m3 重排"]
-        CARDS["graph / linked / event 卡<br/>（关联邻居·事件缝合）"]
-    end
-
-    subgraph Ops["🤖 自动化治理"]
-        DECAY["decay 渐进衰减"]
-        REFLECT["reflect 蒸馏原则"]
-        PROFILE["profile 刷新画像"]
-        COMMIT["session commit 会话沉淀"]
-        NIGHTLY["每夜维护单入口<br/>锚缝合→建链→摘要→事件关系"]
-    end
-
-    subgraph Console["🖱️ 记忆控制台（10 页）"]
-        UI["仪表盘 / 记忆浏览 / 洞察 / 知识图谱<br/>事件日志 / 召回检查 / 任务上下文<br/>动机层 / 宿主接入 / 帮助文档"]
-    end
-
-    WB & KXZ & DSH --> Hooks
-    Hooks -->|注入召回 / 回写 capture| MCP
-    WB & KXZ & DSH --> W & R & O & G
-    W --> PALACE & ACTIVE & TASK
-    W --> GRAPH & EVENT
-    O --> PALACE & ACTIVE
-    O --> GRAPH
-    G --> PALACE
-    R --> Retrieval
-    Retrieval --> PALACE & ACTIVE & TASK & GRAPH & EVENT
-    PURPOSE -->|人格/判断/惦记注入| Hooks
-    PURPOSE -->|目标建议| Console
-    Ops --> O
-    NIGHTLY --> EVENT & GRAPH
-    PALACE & GRAPH & TASK & EVENT & PURPOSE --> Console
+    classDef host fill:#eff6ff,stroke:#3b82f6,color:#1e3a8a
+    classDef hook fill:#fefce8,stroke:#ca8a04,color:#713f12
+    classDef mcp fill:#f0fdf4,stroke:#16a34a,color:#14532d
+    classDef fact fill:#ffffff,stroke:#64748b,color:#1e293b
+    classDef index fill:#faf5ff,stroke:#9333ea,color:#581c87
+    classDef purpose fill:#fff7ed,stroke:#ea580c,color:#7c2d12
+    classDef ret fill:#ecfeff,stroke:#0891b2,color:#164e63
+    classDef ops fill:#f8fafc,stroke:#64748b,color:#334155
+    classDef ui fill:#f1f5f9,stroke:#475569,color:#0f172a
 ```
 
 **这套分层带来三个实际收益**：
@@ -132,29 +123,38 @@ LeafMem 把记忆操作收敛为**四个面向闭环环节**的工具，每个�
 
 ### 1.3 分层记忆模型
 
-| 层 | 内容 | 特征 |
-|----|------|------|
-| **Long-term** 长期记忆 | 持久记录，带 `scope`/`kind`/`source`/`tags`/`confidence`/`importance`/`metadata` | 可跨 Agent 共享，保留来源与标记 |
-| **Active** 工作状态 | `context`（当前上下文）/ `experience`（可复用经验）/ `profile`（用户画像） | 压缩、随治理更新 |
-| **Task** 任务上下文 | transcript 条目、rolling summary、决策 | 按 taskId 聚合 |
-| **Entity** 实体图谱 | `entities` / `entity_relations` / `entity_links` | 支撑召回加权与控制台可视化 |
-| **Event** 事件层 | `memory_events` / `memory_event_fragments` / `event_relations` | 把分片经历缝回「同一件事」；召回出事件卡（见 3.5c） |
-| **Purpose** 动机层 | persona / beliefs / drives / thoughts / goals（状态池，非记忆） | 人格与主动性方向盘；与记忆去重隔离（见 1.8） |
+六层不是并列的六个抽屉，而是沿**两条轴**各司其职：
+
+- **时间尺度轴**（内容活多久）：Task（一件事的进行时）→ Active（此刻的工作态）→ Long-term（跨会话的持久知识）；
+- **组织视角轴**（同一批事实换个角度看）：Entity 图谱把记忆里的「谁/什么」抽成关系网，Event 层把分片的「哪件事」缝成完整事件——两者都是 Long-term 的**派生索引**，不是第二份事实。
+
+Purpose 动机层独立于两轴之外：它存的不是「发生过什么」而是「此刻该做什么」（人格/判断/驱动/惦记/目标），是状态池不是记忆，与记忆去重隔离。
+
+| 层 | 回答的问题 | 内容 | 与其他层的关系 |
+|----|-----------|------|---------------|
+| **Long-term** 长期记忆 | 「我知道什么」 | 持久记录，带 `scope`/`kind`/`source`/`tags`/`confidence`/`importance`/`metadata` | 事实真源；Entity/Event 由它派生 |
+| **Active** 工作状态 | 「此刻在做什么」 | `context` / `experience` / `profile`（用户画像） | 由 Long-term 蒸馏压缩而来，随治理更新；画像注入每次召回 |
+| **Task** 任务上下文 | 「这件事推进到哪了」 | transcript 条目、rolling summary、决策 | 按 taskId 聚合；闭环时 commit 沉淀进 Long-term |
+| **Entity** 实体图谱 | 「谁和什么有关系」 | `entities` / `entity_relations` / `entity_links` | 写入时从 Long-term 抽取；召回时反向加权 |
+| **Event** 事件层 | 「那件事的来龙去脉」 | `memory_events` / `memory_event_fragments` / `event_relations` | 写入时按正文锚把 Long-term 分片缝成簇；召回出事件卡（3.5c） |
+| **Purpose** 动机层 | 「此刻该做什么」 | persona / beliefs / drives / thoughts / goals | 经历（Long-term）反哺人格判断；判断/惦记注入行为（1.8） |
+
+**一条数据的完整旅程**：任务推进写 Task → 会话收尾 commit 沉淀进 Long-term → 写入时自动抽 Entity、缝 Event → 治理把 Long-term 蒸馏成 Active 画像与 principle → 经历反哺 Purpose 判断 → 下次召回时六层按需拼装成注入上下文。
 
 **Scope 体系**（一条记忆"对谁可见"的标记，写入时自动带上）：
 
 **日常使用只有一个正确 scope 类型：`agent:<宿主>`（具体是哪个宿主 scope，取决于安装配置）。**
 
-- **共用拓扑**（双宿主都装了时推荐）：统一落**主 scope**。主 scope 按固定优先级解析——两个宿主都配置时为 `agent:workbuddy`（WorkBuddy 优先），只有昆仑小智时为 `agent:kunlunxiaozhi`。两宿主共用一个记忆池，互相可见可写——这是"共用一套记忆"的实现方式，而不是写 `user:` scope；
-- **分拆拓扑**：各落各的（`agent:workbuddy` / `agent:kunlunxiaozhi`），互不可见；
+- **共用拓扑**（多宿主都装了时推荐）：统一落**主 scope**。主 scope 按固定优先级解析——WorkBuddy 已配置时为 `agent:workbuddy`（WorkBuddy 优先），否则取已配置宿主中的优先者（昆仑小智 `agent:kunlunxiaozhi`；DSH 共用时随主 scope，分拆时 `agent:dsh`）。各宿主共用一个记忆池，互相可见可写——这是"共用一套记忆"的实现方式，而不是写 `user:` scope；
+- **分拆拓扑**：各落各的（`agent:workbuddy` / `agent:kunlunxiaozhi` / `agent:dsh`），互不可见；
 - **单宿主安装**：只装哪个宿主就只有那个 scope，天然单一记忆池，无共用/分拆问题。
 
-其余六种（`user` / `task` / `session` / `document` / `project` / `repo`）都是**面向 SDK 编程接入的预留维度**（多用户 SaaS、按任务/仓库隔离等场景），双宿主日常使用**不应出现**：
+其余六种（`user` / `task` / `session` / `document` / `project` / `repo`）都是**面向 SDK 编程接入的预留维度**（多用户 SaaS、按任务/仓库隔离等场景），宿主日常使用**不应出现**：
 
 - 任务工作态数据存在专门的「任务上下文」层（task_context 表），不是 `task:` scope 的记忆——任务页里的任务 scope 全部是 `agent:<宿主>`；
 - 用户画像存在 Active 层（profile 文档），不是 `user:` scope 的记忆。
 
-> 控制台「范围」选择器是动态的：默认「全部记忆」（不过滤），并列出实际有内容的 scope。正常运行时这里应该**只有你已安装宿主的 agent scope**（单宿主 1 个；双宿主共用 1 个主 scope；双宿主分拆 2 个）。如果出现 `user:` / `task:` 等其他类型，说明有历史错误记录需要修复（运维哨兵会检查并告警）。
+> 控制台「范围」选择器是动态的：默认「全部记忆」（不过滤），并列出实际有内容的 scope。正常运行时这里应该**只有你已安装宿主的 agent scope**（单宿主 1 个；多宿主共用 1 个主 scope；多宿主分拆每宿主 1 个）。如果出现 `user:` / `task:` 等其他类型，说明有历史错误记录需要修复（运维哨兵会检查并告警）。
 
 ### 1.4 召回引擎
 
@@ -320,11 +320,18 @@ LeafMem 的安装/升级**优先由你的 Agent 引导完成**——你只需要
 > 请帮我安装并配置 LeafMem 记忆引擎。安装引导文件就在本 releases 包解压目录内的
 > `INSTALL-WORKBUDDY.md`。请完整读取该文件，严格按其中「WorkBuddy 执行步骤」
 >
-> DeepSeek Harness 宿主接入见 [`INSTALL-DSH.md`](INSTALL-DSH.md)（官方插件机制，scope 随记忆拓扑）。
 > 逐条执行；需要我手动操作的（安装 Node.js、提供硅基流动 API Key、点击 MCP 信任）
 > 请明确提示我。安装完成后按文件末尾的自检清单逐项验证，并把结果告诉我。
 
 WorkBuddy 同上：引导文件驱动全流程，含初始导入（读本地 SOUL/USER/MEMORY/IDENTITY/AGENTS/SYSTEM.md 入记忆库）与初版用户画像生成。
+
+#### 2.1.3 给 DeepSeek Harness 用户的引导语（macOS）
+
+> 请帮我安装并配置 LeafMem 记忆引擎。安装引导文件就在本 releases 包解压目录内的
+> `INSTALL-DSH.md`。请完整读取该文件，严格按其中步骤逐条执行；需要我手动操作的
+> 请明确提示我。安装完成后按文件末尾的验证清单逐项验证（真实会话铁证），并把结果告诉我。
+
+DSH 与 WorkBuddy 系不同：**无 mcp.json，走官方插件机制**（`dsh-leafmem` 插件＝MCP 等价物）。前提：DSH 官方桌面版已安装＋LeafMem 服务运行中。安装器 `install dsh` 写宿主配置（scope 随记忆拓扑），插件挂载/凭据/净环境重启按 `INSTALL-DSH.md` 执行；验证须读真实会话日志见注入块，禁 mock 宣称完成。
 
 ### 2.2 命令行安装（手动）
 
@@ -332,9 +339,10 @@ WorkBuddy 同上：引导文件驱动全流程，含初始导入（读本地 SOU
 # 单宿主（在解压目录内执行）
 node dist/bin/leafmem-agent.js install workbuddy
 node dist/bin/leafmem-agent.js install kunlunxiaozhi
+node dist/bin/leafmem-agent.js install dsh          # DSH 宿主配置（插件挂载另见 INSTALL-DSH.md）
 
 # 全部宿主 + 指定记忆拓扑
-node dist/bin/leafmem-agent.js install all --memory shared   # 双宿主共用一池
+node dist/bin/leafmem-agent.js install all --memory shared   # 多宿主共用一池
 node dist/bin/leafmem-agent.js install all --memory isolated # 各自独立 scope
 ```
 
@@ -343,7 +351,7 @@ node dist/bin/leafmem-agent.js install all --memory isolated # 各自独立 scop
 支持的宿主：
 
 ```text
-workbuddy | kunlunxiaozhi | all
+workbuddy | kunlunxiaozhi | dsh | all
 ```
 
 所有宿主默认指向同一个 SQLite：`~/.leafmem/memory.sqlite`
@@ -402,7 +410,7 @@ LeafMem 开箱即用（不配任何 Key 时用内置检索工作）。在此基�
 | `LEAFMEM_STORAGE_PATH` | `$LEAFMEM_HOME/memory.sqlite` | 库文件路径 |
 | `LEAFMEM_SCOPE_TYPE` / `LEAFMEM_SCOPE_ID` | `agent` / 宿主名 | 默认写入作用域 |
 | `LEAFMEM_ENTITY_VOCAB` | 内置 | 实体受控词表路径（热加载，改文件不用重启） |
-| `LEAFMEM_WORKBUDDY_HOME` / `LEAFMEM_AGENT_HOME` / `LEAFMEM_HERMES_HOME` / `LEAFMEM_OPENCLAW_HOME` | — | 宿主目录覆盖（双宿主安装用） |
+| `LEAFMEM_WORKBUDDY_HOME` / `LEAFMEM_AGENT_HOME` / `LEAFMEM_HERMES_HOME` / `LEAFMEM_OPENCLAW_HOME` | — | 宿主目录覆盖（多宿主安装用） |
 
 #### 检索后端
 
@@ -681,7 +689,7 @@ python3 ops/status_page_gen.py --backfill-superseded-by  # 给早期缺指针的
 
 | 文档 | 内容 |
 |------|------|
-| [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md) | API Key 配置、双宿主数据策略 |
+| [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md) | API Key 配置、多宿主数据策略 |
 | [`docs/USAGE.md`](docs/USAGE.md) | MCP、宿主接入、UI/TUI、导入、存储 |
 | [`docs/WORKBUDDY.md`](docs/WORKBUDDY.md) | WorkBuddy 最短接入路径 |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 分层设计、召回流、SQLite schema |
