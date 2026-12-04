@@ -3,7 +3,7 @@
 > 面向 AI Agent 的分层长期记忆引擎 —— 让 Agent 写得下、理得清、召得回，最终用记忆高效完成任务。
 
 <p align="center">
-  <img alt="tests" src="https://img.shields.io/badge/tests-240%20passing-16a34a">
+  <img alt="tests" src="https://img.shields.io/badge/tests-445%20passing-16a34a">
   <img alt="node" src="https://img.shields.io/badge/node-%3E%3D22.13-5b6675">
   <img alt="license" src="https://img.shields.io/badge/license-Proprietary-d97706">
 </p>
@@ -12,15 +12,15 @@
 
 > **Agent 写记忆 → Agent 整理记忆 → 人 + Agent 共同管理 → 召回记忆指导任务**
 
-四层不是堆在一起，而是各司其职：长期记忆负责"记住"，active 负责"此刻在做什么"，任务上下文负责"这件事推进到哪了"，实体图谱负责"谁和什么有关系"。
+各层不是堆在一起，而是各司其职：长期记忆负责"记住"，active 负责"此刻在做什么"，任务上下文负责"这件事推进到哪了"，实体图谱负责"谁和什么有关系"，**事件层负责"那件事的来龙去脉"**，**动机层负责"此刻该做什么"**。
 
 ---
 
 ## 📖 目录
 
-1. [系统介绍](#-一系统介绍) —— 整体架构 / 四大 MCP 工具 / 分层记忆与 scope / 召回引擎 / 周期性维护 / 纪律文件与 Hook / 自动化 CLI 通道 / **动机层（人格·驱动·惦记·目标）**
+1. [系统介绍](#-一系统介绍) —— 整体架构（七层）/ 四大 MCP 工具 / 分层记忆与 scope / 召回引擎（8 通道）/ 周期性维护 / 纪律文件与 Hook / 自动化 CLI 通道 / **动机层（人格·驱动·惦记·目标）**
 2. [安装与升级](#-二安装与升级) —— Agent 引导安装升级 / 命令行 / 控制台与服务 / API Key / 环境变量总表
-3. [使用说明](#-三使用说明) —— 用户怎么用 / Agent 怎么用 / 纪律约定 / 实体词表 / 记忆链接与取代 / **关系语义边与离线批处理** / **事件层** / 日志回流 / 状态页
+3. [使用说明](#-三使用说明) —— 用户怎么用 / Agent 怎么用 / 纪律约定 / 实体词表与 annotate / 记忆链接与取代 / **关系语义边与离线批处理** / **事件层** / 日志回流 / 状态页
 4. [基准测试](#-四基准测试) —— LongMemEval / LoCoMo 三档配置实测
 5. [附录 A · 文档索引](#-附录-a-文档索引)
 6. [附录 B · 包入口](#-附录-b-包入口sdk-编程接入)
@@ -35,7 +35,7 @@
 
 ```mermaid
 flowchart TB
-    subgraph Hosts["🖥️ 宿主 Agent（三宿主定位）"]
+    subgraph Hosts["🖥️ 宿主 Agent（三宿主）"]
         WB["WorkBuddy"]
         KXZ["昆仑小智"]
         DSH["DeepSeek Harness"]
@@ -58,39 +58,46 @@ flowchart TB
         ACTIVE["Active 工作状态<br/>context / experience / profile"]
         TASK["Task 任务上下文<br/>transcript / rolling summary"]
         GRAPH["实体知识图谱<br/>entities / relations / links"]
+        EVENT["事件层<br/>events / fragments / event_relations<br/>（分片经历缝合成件事）"]
+        PURPOSE["动机层<br/>persona / beliefs / drives<br/>thoughts / goals（状态池）"]
     end
 
-    subgraph Retrieval["🔎 召回引擎"]
+    subgraph Retrieval["🔎 召回引擎（8 注入通道）"]
         BUILTIN["内置加权检索"]
         FTS["FTS5 BM25"]
-        ENTITY["实体图谱加权"]
+        ENTITY["实体图谱加权＋双向扩展"]
         EMB["BGE-M3 向量化"]
         RRK["bge-reranker-v2-m3 重排"]
+        CARDS["graph / linked / event 卡<br/>（关联邻居·事件缝合）"]
     end
 
     subgraph Ops["🤖 自动化治理"]
-        DECAY["decay 衰减"]
+        DECAY["decay 渐进衰减"]
         REFLECT["reflect 蒸馏原则"]
         PROFILE["profile 刷新画像"]
         COMMIT["session commit 会话沉淀"]
+        NIGHTLY["每夜维护单入口<br/>锚缝合→建链→摘要→事件关系"]
     end
 
-    subgraph Console["🖱️ 记忆控制台"]
-        UI["仪表盘 / 记忆浏览 / 洞察<br/>知识图谱 / 事件日志 / 召回检查 / 宿主接入"]
+    subgraph Console["🖱️ 记忆控制台（10 页）"]
+        UI["仪表盘 / 记忆浏览 / 洞察 / 知识图谱<br/>事件日志 / 召回检查 / 任务上下文<br/>动机层 / 宿主接入 / 帮助文档"]
     end
 
-    WB & KXZ --> Hooks
+    WB & KXZ & DSH --> Hooks
     Hooks -->|注入召回 / 回写 capture| MCP
-    WB & KXZ --> W & R & O & G
+    WB & KXZ & DSH --> W & R & O & G
     W --> PALACE & ACTIVE & TASK
-    W --> GRAPH
+    W --> GRAPH & EVENT
     O --> PALACE & ACTIVE
     O --> GRAPH
     G --> PALACE
     R --> Retrieval
-    Retrieval --> PALACE & ACTIVE & TASK & GRAPH
+    Retrieval --> PALACE & ACTIVE & TASK & GRAPH & EVENT
+    PURPOSE -->|人格/判断/惦记注入| Hooks
+    PURPOSE -->|目标建议| Console
     Ops --> O
-    PALACE & GRAPH & TASK --> Console
+    NIGHTLY --> EVENT & GRAPH
+    PALACE & GRAPH & TASK & EVENT & PURPOSE --> Console
 ```
 
 **这套分层带来三个实际收益**：
@@ -106,7 +113,7 @@ LeafMem 把记忆操作收敛为**四个面向闭环环节**的工具，每个�
 | 工具 | 环节 | action | 说明 |
 |------|------|--------|------|
 | `memory_write` | ✍️ 写记忆 | `remember` / `commit` / `task_append` / `active_distill` | 写入记录、提交会话沉淀、追加任务条目、蒸馏 active |
-| `memory_recall` | 🔎 召回 | `recall` / `search` / `get` / `list` / `task_window` / `active_get` | 组装召回上下文、检索、读单条/列表、任务窗口、读 active |
+| `memory_recall` | 🔎 召回 | `recall` / `search` / `get` / `list` / `task_window` / `active_get` / `event` | 组装召回上下文、检索、读单条/列表、任务窗口、读 active、**取事件全簇片段** |
 | `memory_organize` | 🧹 整理 | `prepare` / `apply` / `reflect` / `profile` / `decay` / `calibrate` / `rebuild` | 维护、蒸馏原则、刷新画像、衰减、experience 校准重建 |
 | `memory_govern` | 👥 管理 | `update` / `delete` / `attribute` / `pin` | 更新/删除记录、归因召回价值、固定防衰减 |
 
@@ -131,6 +138,8 @@ LeafMem 把记忆操作收敛为**四个面向闭环环节**的工具，每个�
 | **Active** 工作状态 | `context`（当前上下文）/ `experience`（可复用经验）/ `profile`（用户画像） | 压缩、随治理更新 |
 | **Task** 任务上下文 | transcript 条目、rolling summary、决策 | 按 taskId 聚合 |
 | **Entity** 实体图谱 | `entities` / `entity_relations` / `entity_links` | 支撑召回加权与控制台可视化 |
+| **Event** 事件层 | `memory_events` / `memory_event_fragments` / `event_relations` | 把分片经历缝回「同一件事」；召回出事件卡（见 3.5c） |
+| **Purpose** 动机层 | persona / beliefs / drives / thoughts / goals（状态池，非记忆） | 人格与主动性方向盘；与记忆去重隔离（见 1.8） |
 
 **Scope 体系**（一条记忆"对谁可见"的标记，写入时自动带上）：
 
@@ -149,12 +158,19 @@ LeafMem 把记忆操作收敛为**四个面向闭环环节**的工具，每个�
 
 ### 1.4 召回引擎
 
-`memory_recall(action=recall)` 组装的是**四层上下文**：
+`memory_recall(action=recall)` 组装的是**分层注入通道**（`layers`，跨后端保留；主命中之外另有三张「卡」不占 hits 配额）：
 
-1. **active 层** —— 用户画像 + 当前 context + experience（画像已注入，保证蒸馏知识真正参与）
-2. **navigation 层** —— 命中的记忆导航
-3. **task 层** —— 任务窗口（如有 taskId）
-4. **palace/retrieval 层** —— 加权检索结果
+| 通道 | 内容 |
+|------|------|
+| **active** | 用户画像 + 当前 context + experience（画像必注入，保证蒸馏知识真正参与） |
+| **task** | 任务窗口（如有 taskId） |
+| **palace / retrieval** | 加权检索主命中（内置 / 远程向量两后端各走其一） |
+| **navigation** | 命中记忆的导航索引（id + 摘要，供 `action=get` 精读） |
+| **graph** | 实体图谱上下文（命中实体的关系邻域） |
+| **linked** | 🔗 关联记忆卡：命中记忆的显式链接邻居（same_topic/supersede 等，A-MEM 式） |
+| **event** | 🧩 事件缝合卡：命中片段所属完整事件（摘要＋结果＋事件关系＋兄弟 id 索引；见 3.5c） |
+
+三张卡都**只送索引不塞全文**（注入预算有限，全文按 id 用 `action=get` / `action=event` 取），且带相关性闸——无关查询不产卡。
 
 加权信号：**词法重叠 + hash 向量 + 实体图谱加权 + FTS5 BM25 + recency + importance + principle 加成**，过期记录自动降权。**BGE-M3 向量化 + bge-reranker-v2-m3 重排为默认配置**：安装引导默认帮你配好（硅基流动免费额度即可，无需付费），开启后 LongMemEval R@10 从 93.4%（内置）提升到 98.2%（见[基准测试](#-四基准测试)）；不配任何 Key 也能用内置检索运行，只是精度按基准表"内置"一行的水平。
 
@@ -166,6 +182,9 @@ LeafMem 把记忆操作收敛为**四个面向闭环环节**的工具，每个�
 | `supersedes` | 仅扩展 | 取代链：不进加权，避免把已降权的旧版事实抬回主排序 |
 | `same_topic` / `related` | 仅扩展 | 弱信号，走受限通道 |
 | `co_occurs` | 不传播 | 共现≠关系，只作统计 |
+| `same_event` | 仅扩展 | 同事件分片链式边（事件层确定性产物，非相似度） |
+
+**事件族边**（`event_relations` 表，与实体边分离）：论元族 `involves`/`produced`/`occurred_in`（事件→实体）＋事件族 `followed`/`triggered_by`/`blocked_by`（事件→事件）。🔴 关系按端点类型分族——知识型枚举套经历实测抽 0 边（schema 错位），CHECK 约束在存储层禁混用。见 3.5c。
 
 防噪声三闸：只走语义边、一跳＋0.45 衰减、扩展条目 ≤maxResults/2 且标注来源路径。枚举唯一常量在 `src/entity/types.ts`（`SEMANTIC_RELATIONS` / `BOOST_RELATIONS` / `WEAK_RELATIONS`），新增关系只改这一处。
 
@@ -189,13 +208,14 @@ LeafMem 把记忆操作收敛为**四个面向闭环环节**的工具，每个�
 | 镜像同步 | ops/mirror-sync.js 导出全量记忆 | 无 |
 | 实体词表巡检 + 存量补链 | 新专名入词表 → `ops/entity-relink.mjs`；孤岛记忆 → `ops/backfill-entity-links.mjs` | 无 |
 | **关系语义层批处理** | `ops/llm-relation-batch.mjs`：高价值记忆抽因果/派生/取代/前置/引用边，断点续跑＋质量闸＋gap 登记 | **离线 LLM**（模型链读宿主 models.json，夜间/月度跑，不进写入路径） |
+| **事件层每夜维护** | `ops/nightly-maintenance.sh` 单入口四步：锚缝合（零 LLM）→ 建链（零 LLM）→ 多片簇摘要 → 事件关系抽取；pid 锁防双跑、断点幂等 | 摘要/关系两步走离线 LLM（读宿主 models.json 或 `~/.leafmem/maintenance.json`） |
 
 **现成的自动化提示词模板**（随仓库/包分发，宿主读取即可创建定时任务；安装引导会把两者都建成，不是可选项）：
 
 | 模板 | 节奏 | 作用 |
 |------|------|------|
 | `ops/automations/weekly-maintenance.md` | 每周一 04:00 | 深度整理（自动加载本技能）+ 周度观察（`ops/observation.py --mode weekly` 采集治理指标 + 周环比五项判断 + 周报） |
-| `ops/automations/daily-sentinel.md` | 每日 10:00 | 只读健康哨兵（含误删检测 + hook 心跳检查），异常才提醒 |
+| `ops/automations/daily-sentinel.md` | 每日（模板默认 10:00，可按宿主作息调整；本机 05:30） | 只读健康哨兵（含误删检测 + hook 心跳检查）＋日志回流＋**事件层每夜维护单入口**，异常才提醒 |
 
 两者分工明确：深度整理每周一次（记忆增量 ~20-50 条/周，每日无料可整；语义整理是宿主模型的 LLM 重活，每周节奏成本可控），并随整理做周度趋势观察；哨兵每日只读巡检（不整理、零写入、零成本，仅报异常）。
 
@@ -230,6 +250,8 @@ LeafMem 把记忆操作收敛为**四个面向闭环环节**的工具，每个�
 ~/.leafmem/leafmem-cli.sh task-detail <taskId>         # 任务窗口
 ~/.leafmem/leafmem-cli.sh commit-summary "摘要"        # 会话摘要捕获
 ~/.leafmem/leafmem-cli.sh inspect-recall "查询"        # 召回调试（分层诊断）
+~/.leafmem/leafmem-cli.sh thought "想法" [--motivation m] [--next-opening o] [--ttl-days n]
+~/.leafmem/leafmem-cli.sh thoughts                    # 读惦记池（动机层，见 1.8）
 ```
 
 **自动化 CLI-first 纪律**（已写入 SOUL 模板，新安装/升级自动获得）：自动化会话读写 LeafMem **首选 leafmem-cli**；`mcp__leafmem__*` 恰在函数表时可顺带直调，但其缺席是**预期行为**而非故障，不得静默重试或判异常；CLI 不可达时先查 launchd 服务与 `~/.leafmem/agent-service.json`，最后才降级宿主会话搜索（只读）。
@@ -444,7 +466,8 @@ LeafMem 的使用分两类场景：**用户日常触发** 与 **Agent 自主使�
 | ⏱️ 事件日志 | 写/改/删/召回的审计流水 |
 | 🔎 召回检查 | 模拟 Agent 检索，看实际召回了什么 |
 | 📋 任务上下文 | Agent 工作态（transcript + rolling summary），分页浏览、点开看详情；与记忆是两套数据 |
-| 🔌 宿主接入 | 双宿主状态卡片：已配置→「修复」（重检测修复 MCP/指令漂移），未配置→「配置」；共用记忆开关（四层共享说明） |
+| 🧭 动机层 | 人格核心＋人格判断链卡＋驱动倾向＋目标池＋惦记（主动性方向盘，见 1.8）；展示不是行为证据，消费端注入才是 |
+| 🔌 宿主接入 | 三宿主（WorkBuddy / 昆仑小智 / DeepSeek Harness）状态卡片：已配置→「修复」（重检测修复 MCP/指令漂移），未配置→「配置」；共用记忆开关（分层共享说明） |
 | ❓ 帮助文档 | 本文档，支持目录跳转与全文搜索（mermaid 图实时渲染） |
 
 ### 3.2 Agent 怎么用
@@ -475,8 +498,8 @@ LeafMem 的使用分两类场景：**用户日常触发** 与 **Agent 自主使�
 
 #### ④ 召回（`memory_recall`）
 
-- 组装 active + navigation + task + palace 四层上下文（active 层含用户画像）
-- `search` / `get` / `list` 返回完整记录；`recall` 返回 prompt-ready 文本（record 内容已并入 injectedContext）
+- 组装分层注入通道（active/task/palace/navigation/graph/linked/event，见 1.4；active 层含用户画像）
+- `search` / `get` / `list` 返回完整记录；`recall` 返回 prompt-ready 文本（record 内容已并入 injectedContext）；`event` 取某记忆所属事件的全簇片段（事件卡里承诺的取全入口）
 
 #### ⑤ 实体图谱与审计（自动，无需手动调用）
 
@@ -500,8 +523,11 @@ LeafMem 的使用分两类场景：**用户日常触发** 与 **Agent 自主使�
 | ③ 包名/命名空间形态 | 下划线多段小写 → kind=`namespace` | 如 npm scope、平台账号 ID，不冒充 person |
 | ④ 域名形态 | → kind=`org` | 如 qq.com |
 | ⑤ 引号串/PascalCase | → project / tech | 仅默认模式（非 strict） |
+| ⑥ **annotate 候选**（strict 之上） | 词表外强形态工作资产（脚本/文件名）→ 落 `unverified`＋`metadata.provisional` | 不阻断保留进复核队列，继承既有 TTL/approve/黑名单治理；**不新增 kind**。开关 `annotate:true` 或 `LEAFMEM_ENTITY_ANNOTATE=1` |
 
-**外部权威源增强（宿主集成模式）**：词表文件是 LeafMem 预留的增强接口——宿主可把自己的权威实体库（如知识图谱中来自结构化登记的人员/组织）导出为词表条目（`source: graph_authoritative`），使记忆抽取直接被权威源校准，而不是只靠文本启发式。词表在服务启动时加载，更新后需重启服务生效。同名冲突时宿主应保证权威源覆盖启发式条目。
+**type-family 互斥守卫**：person/org（actor 族）永不与 tool/asset/tech（artifact 族）同名合并——错误合并是实体治理唯一不可回滚故障；unverified 过渡态可与任何族合并（approve 时定族）。
+
+**外部权威源增强（宿主集成模式）**：词表文件是 LeafMem 预留的增强接口——宿主可把自己的权威实体库（如知识图谱中来自结构化登记的人员/组织）导出为词表条目（`source: graph_authoritative`），使记忆抽取直接被权威源校准，而不是只靠文本启发式。词表按 mtime **热加载**：更新文件后下一条记忆写入即生效，无需重启服务（见 3.5b）。同名冲突时宿主应保证权威源覆盖启发式条目。
 
 ### 3.5 记忆链接、召回保温与取代（v0.3.24 起）
 
@@ -558,10 +584,11 @@ node ops/eval-event-layer.mjs                   # 效果 A/B（必跑）
 - **召回**：命中任一片 → 注入层出现「🧩 事件缝合」卡（摘要＋兄弟 id 索引），
   **不塞全文**（38 片合计 47,223 字符，注入预算仅 4,000）；取全簇用 `memory_recall(action=event, id=…)`。
 - **噪声闸**：无关查询不产卡（标题词面 ≥2 重叠，过滤「怎么/什么」类停用 2-gram）。
-- **自动化**：04:30 语义层链 13k1f 回补 → 13k1e 建 `same_event` 链式边，均在日志回流之后。
+- **自动化**：每日哨兵（日志回流后）跑 `ops/nightly-maintenance.sh` 单入口四步——锚缝合 → 建链（含 `same_event` 链式边）→ 多片簇摘要 → 事件关系抽取。独立产品用户可用 `ops/launchd/com.leafmem.nightly.plist.template` 部署每夜 launchd。
 
-**实测**：4,012 事件／723 多片簇覆盖 2,278 条；experience 链接覆盖 4.8%→41.1%；
-效果 A/B 可达视野 64→193（全簇可达），噪声 0/3。
+**实测（2026-12-04 存量全量回补终态）**：4,012 事件／723 多片簇**全部有摘要**；324 个 ≥3 片簇抽得 952 条事件边（悬空 0/幽灵 0）；experience 链接覆盖 4.8%→41.1%；效果 A/B 可达视野 64→193（全簇可达），噪声 0/3。
+
+**事件关系语义闸**（`ops/event-relation-batch.mjs`）：`produced` 只认**新产出**（修改/封装既有文件不算）；`involves` 只认**事件参与者**（文档内容里提到的人名不算）；`followed` 的 evidence 须是时序陈述句（机械闸，非仅 prompt 要求）。调优纪律：先 `--eval` 固定评测集人工核 → 裁定 → 才放量。
 
 ### 3.6 每日日志回流（ops/ingest-daily-logs.py）
 
