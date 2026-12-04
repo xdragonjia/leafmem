@@ -110,6 +110,11 @@ function gate(relations, ctx) {
     } else if (!otherIds.has(r.target)) { rej("target_event_unknown"); continue; }
     const ev = String(r.evidence ?? "").replace(/\s+/g, " ").trim();
     if (!ev || ev.length < 6 || !normText.includes(ev)) { rej("evidence_not_substring"); continue; }
+    // 🔴 followed 证据须是时序陈述（2026-12-04 放量抽查抓出「门禁实测首版污染」
+    // 非时序句却产 followed 边）——prompt 要求必须落机械闸，否则只是建议。
+    if (r.relation === "followed" && !/之后|后第一次|随后|接着|收口后|完成后|继|承接|次日|其后/.test(ev)) {
+      rej("followed_evidence_not_temporal"); continue;
+    }
     let conf = Number(r.confidence);
     if (!Number.isFinite(conf) || conf < 0.6 || conf > 1) { rej("confidence_out_of_range"); continue; }
     conf = Math.min(conf, 0.9);
