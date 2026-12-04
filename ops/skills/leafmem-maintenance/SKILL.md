@@ -1,6 +1,6 @@
 ---
 name: leafmem-maintenance
-version: "1.13.2"
+version: "1.14.0"
 agent_created: true
 author: xiaoxia
 description: >
@@ -200,6 +200,12 @@ description: >
   - **判据（报告字段）**：`edgesInserted>0`（过闸边数≠新增数＝幂等假 ok，脚本 exit 2）；`coveredMemories` 上升；`invalid` 项须读 `~/.leafmem/relation-batch/relation_gap.json` 复核是否闸误杀（禁让误杀被断点永久固化）。
   - **质量闸**（禁放宽）：端点禁 topic/unverified/archived 与泛词；evidence 必须是原文子串且含两端点名；confidence 按关系类型封顶。
   - **禁并发**：脚本有 run.lock，与手动跑重叠会 exit 2；确认前进程已死再删锁。
+  - 🔴 **动作（2026-12-04 B117）：事件层缝合**——`node ~/projects/leafmem/ops/backfill-event-anchors.mjs`（幂等，日链 13k1f 已挂）。
+    - **为什么**：experience 占 65.8% 是回忆经历的主力；同一事件分片写入后须缝回（最大簇 38 片曾零链接）。
+    - **判据**：`multiFragmentEvents>0`（零多片簇＝归一化失效）／`anchorCollision≤1`／锚覆盖率 ≥95%（低于须查日志格式变化）。
+    - **无锚者**：读 `~/.leafmem/event-layer/event_anchor_gap.json`——有 daily-log 标签却无锚＝格式异常须复核；无标签的方法型内容**不建簇**（属 kind 治理）。
+    - **效果验收（必跑）**：`node ~/projects/leafmem/ops/eval-event-layer.mjs`——判据＝事件卡送达率、可达视野提升、**无关查询噪声必须 0**。
+    - **禁**：把兄弟片全文塞进注入（38 片 47,223 字符 vs 预算 4,000，结构性送不达）；只送摘要＋id 索引，取全用 `action=event`。
   - 🔴 **效果验收（2026-12-04 小龙「测试效果了吗」后立）**：边数/错误率/送达率都是**过程指标**，跑完必须再跑 `node ~/projects/leafmem/ops/eval-association.mjs`——真实库 A/B 对照（同查询集关/开 expandGraph），判据＝**期望邻居命中数提升**（首轮基线 23→54，+135%）＋无关查询 top5 图扩展涌入=0。禁从过程指标推断效果；外部基准（LongMemEval）测不出本机新机制。
   - **汇报行（无条件）**：「关系批处理：已执行（queue=N/ok=M/新增边=K/覆盖记忆=C/invalid=I）；效果 A/B：期望命中 X→Y」或「未执行＋原因」。
 
@@ -306,6 +312,8 @@ description: >
 | `ops/mirror-sync.js` | 镜像同步（🔴 安装目录 `~/projects/leafmem`） | 9 |
 | `ops/observation.py` | 周度观察采集（约 20 指标，零 LLM） | 10 |
 | `ops/entity-relink.mjs` | 实体补链（只加不删，跑前备份） | 11 |
+| `ops/backfill-event-anchors.mjs` | 事件锚回补（零 LLM 缝合分片经历） | 11 |
+| `ops/eval-event-layer.mjs` | 事件层效果 A/B（送达/可达/噪声） | 11 |
 | `ops/llm-relation-batch.mjs` | 关系语义层离线 LLM 批处理（断点/锁/质量闸/gap 登记） | 11 |
 | `ops/backfill-entity-links.mjs` | L1 索引覆盖回填（孤岛记忆补实体链接） | 11 |
 | `ops/consolidation.js` | ⚠️ 历史脚本（缺 DEEPSEEK_API_KEY 不可运行；去重已归步骤 4） | — |

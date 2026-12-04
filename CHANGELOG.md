@@ -1,3 +1,28 @@
+## [Unreleased] - 2026-12-04（事件层：缝合分片经历＋annotate 实体层，B117）
+
+### Fixed
+- 🔴 **撤销「日志类关系价值低」的错误设计**：experience 占全库 65.8%（6,137/9,329），是「回忆我经历过的事」的主力数据，却被整类排除在关系抽取外。实测同一条记忆用知识型枚举抽 0 边、换事件型枚举立刻出边 ⇒ 根因是**关系类型不匹配**（拿 Graphiti EntityEdge 的 schema 干 EpisodicEdge 的活），不是数据没价值。42 来源调研证实：没有任何主流系统排除经历，HippoRAG 2 消融显示去掉原始段落节点 Recall@5 87.1→81.0。
+
+### Added
+- **事件层**（`src/event/`）：锚解析＋SqliteEventStore＋按调用访问器；schema memory_events / memory_event_fragments / event_relations 全 FK。
+- **归一化铁律**：先剥 `·n/m`、`·续n` 分片后缀再取 key——不剥损失 40% 缝合率（445 簇/1,349 条 → 719 簇/2,278 条）。
+- **召回事件卡** `layers.event`：摘要＋兄弟 id 索引，**不塞全文**（最大簇 38 片 47,223 字符 vs 预算 4,000，评审 P0-3）；`action=event` 取全簇（卡里承诺的入口真实存在）。
+- **annotate 实体层**：词表外强形态工作资产保留为 provisional，落 `unverified`＋metadata（不新增 kind，继承既有 TTL/approve/黑名单）；type-family 互斥守卫（person 永不与 tool/asset 合并）。
+- **自动化**：04:30 链新增 13k1f 事件回补，13k1e 建链扩展 same_event 链式边，两步移到 13k1c 日志回流之后（原序致缝合延迟一天）。
+- 评测工具 `ops/eval-event-layer.mjs`（效果 A/B）。
+
+### Fixed（实施中实测抓出）
+- **事件卡预算缺陷**：12 个 UUID 索引 455 字符 > 400 预算 ⇒ 首卡即 break 返回空，与上轮硬截断丢项同族。改为按预算降级数量而非放弃。
+- **噪声放大**：无关查询本就召回不相关记忆（B116），事件卡会放大整簇。两轮修闸：①只比标题＋停用 2-gram 过滤（「怎么」在正文误命中）②低分命中须 ≥2 主题词重叠（「推荐一部电影」撞「纪检部推荐小龙」单词）。
+- **旧表补 FK**：entity_relations / entity_links 的 memory_id 补外键（966 幽灵边根因，上轮只清数据未补约束）。
+- **事件层路径**：须取自真实 SqliteMemoryStore.path，否则只传 store 的调用方会在仓库里另建空库。
+
+### Verified
+- **442/442** 测试；4,012 事件／723 多片簇覆盖 2,278 条／最大 38 片／零锚碰撞。
+- experience 链接覆盖 **4.8% → 41.1%**（292→2,523）。
+- 效果 A/B：事件卡送达 8/8，可达视野 **64 → 193**（全簇），噪声 **0/3**。
+- 架构对账 exit 0；链 dry-run 114 步缺脚本 0；技能元数据门禁通过。
+
 ## [Unreleased] - 2026-12-04（关系语义层：离线 LLM 批处理＋保持性根治＋送达面）
 
 ### Added
