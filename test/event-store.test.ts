@@ -221,7 +221,10 @@ describe("nightly maintenance entry (ownership wiring)", () => {
     const { execFileSync } = await import("node:child_process");
     const { readFileSync } = await import("node:fs");
     const path = new URL("../ops/nightly-maintenance.sh", import.meta.url).pathname;
-    execFileSync("/bin/zsh", ["-n", path]); // 语法
+    // zsh 语法检查仅在本机有 zsh 时跑（CI ubuntu 无 zsh）；顺序/路径判据跨平台必跑
+    try { execFileSync("/bin/zsh", ["-n", path]); } catch (e) {
+      if ((e as { code?: string }).code !== "ENOENT") throw e;
+    }
     const s = readFileSync(path, "utf8");
     // 只核执行行（# 开头是注释，注释顺序不代表执行顺序）
     const execLines = s.split("\n").filter((l) => !l.trim().startsWith("#"));
