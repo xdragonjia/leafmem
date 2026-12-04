@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { openSqliteDatabase, parseJsonObject, parseJsonStringArray } from "../system/sqlite.js";
+import { kindsMergeable } from "./types.js";
 import type {
   Entity,
   EntityKind,
@@ -56,6 +57,11 @@ export class SqliteEntityStore implements EntityStore {
     const now = new Date().toISOString();
 
     if (existing) {
+      // 🔴 type-family 守卫（B117 评审 P0-2）：person 永不与 tool/asset 合并。
+      // 错误合并是实体治理唯一不可回滚故障（Maximem）；违反则拒绝合并、保留原实体。
+      if (!kindsMergeable(existing.kind, input.kind)) {
+        return rowToEntity(existing);
+      }
       const mergedAliases = [...new Set([...parseJsonStringArray(existing.aliases_json), ...aliases])];
       const metadata = input.metadata
         ? { ...parseJsonObject(existing.metadata_json), ...input.metadata }

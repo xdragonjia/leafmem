@@ -144,8 +144,48 @@ export type ExtractedEntity = {
   name: string;
   kind: EntityKind;
   aliases?: string[];
+  /**
+   * 🔴 annotate 模式（2026-12-04 B117）：词表未命中但形态可信的候选。
+   * 落库时 kind='unverified' ＋ metadata.provisional=true，继承既有 TTL/approve/
+   * 黑名单全套治理（不新增 kind——新 kind 会绕过 BANNED_ENDPOINT_KINDS 质量闸，
+   * 且与 reconcile/curate 的治理闭环冲突，独立评审 P0-2）。
+   */
+  provisional?: boolean;
 };
 
 export interface EntityExtractor {
   extract(text: string): Promise<ExtractedEntity[]>;
+}
+
+/**
+ * 🔴 type-family 互斥守卫（2026-12-04 B117，评审 P0-2）。
+ *
+ * 依据：Maximem 行业横评——错误合并是实体治理里唯一不可回滚的故障。
+ * person 与 tool/asset/tech 分属不同本体族，同名也不得合并
+ * （如「Python」既是技术名也可能被误抽为人名）。
+ * unverified 是过渡态，可与任何族合并（approve 时才定族）。
+ */
+const TYPE_FAMILIES: Record<string, string> = {
+  person: "actor",
+  org: "actor",
+  agent: "actor",
+  tool: "artifact",
+  asset: "artifact",
+  project: "artifact",
+  tech: "artifact",
+  namespace: "artifact",
+  domain: "concept",
+  topic: "concept",
+};
+
+export function typeFamily(kind: string): string {
+  return TYPE_FAMILIES[kind] ?? "other";
+}
+
+/** 两 kind 是否允许归并（unverified/archived 过渡态放行）。 */
+export function kindsMergeable(a: string, b: string): boolean {
+  if (a === b) return true;
+  const TRANSIENT = new Set(["unverified", "archived"]);
+  if (TRANSIENT.has(a) || TRANSIENT.has(b)) return true;
+  return typeFamily(a) === typeFamily(b);
 }

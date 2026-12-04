@@ -413,3 +413,44 @@ describe("SqliteEntityStore relation semantics", () => {
     assert.equal((await store.getRelationsForMemory("sm2")).length, 0);
   });
 });
+
+describe("annotate mode + type-family guard (B117 P3)", () => {
+  it("annotate keeps out-of-vocab asset candidates as provisional", async () => {
+    const { RuleBasedEntityExtractor } = await import("../src/entity/extractor.js");
+    const ex = new RuleBasedEntityExtractor({ strict: true, annotate: true, vocabPath: "/nonexistent.json" });
+    const got = await ex.extract("修复了 backfill_event_anchors.py 与 eval-event-layer.mjs 两个脚本");
+    const prov = got.filter((e) => e.provisional);
+    assert.ok(prov.length >= 1, "词表外工作资产须保留为 provisional（不阻断）");
+    assert.ok(prov.every((e) => e.kind === "asset"));
+  });
+
+  it("strict without annotate still drops them (negative control)", async () => {
+    const { RuleBasedEntityExtractor } = await import("../src/entity/extractor.js");
+    const ex = new RuleBasedEntityExtractor({ strict: true, annotate: false, vocabPath: "/nonexistent.json" });
+    const got = await ex.extract("修复了 backfill_event_anchors.py 脚本");
+    assert.equal(got.filter((e) => e.provisional).length, 0, "关闭 annotate 须维持旧行为");
+  });
+
+  it("annotate does not admit bare generic words (noise guard)", async () => {
+    const { RuleBasedEntityExtractor } = await import("../src/entity/extractor.js");
+    const ex = new RuleBasedEntityExtractor({ strict: true, annotate: true, vocabPath: "/nonexistent.json" });
+    const got = await ex.extract("我们要坚持原则和方法论，做好判据与门禁");
+    assert.equal(got.filter((e) => e.provisional).length, 0, "泛词不得进 provisional");
+  });
+
+  it("type-family guard rejects person×tool merge", async () => {
+    const { kindsMergeable } = await import("../src/entity/types.js");
+    assert.equal(kindsMergeable("person", "tool"), false);
+    assert.equal(kindsMergeable("person", "asset"), false);
+    assert.equal(kindsMergeable("tool", "asset"), true, "同族可合并");
+    assert.equal(kindsMergeable("unverified", "person"), true, "过渡态放行");
+  });
+
+  it("store refuses cross-family merge and keeps original", async () => {
+    const store = new InMemoryEntityStore();
+    const p = await store.upsertEntity({ name: "Python", kind: "person" });
+    const again = await store.upsertEntity({ name: "Python", kind: "tech" });
+    assert.equal(again.id, p.id);
+    assert.equal(again.kind, "person", "跨族合并须拒绝，保留原 kind");
+  });
+});

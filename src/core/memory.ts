@@ -1754,10 +1754,15 @@ export class LeafMem {
     const extracted = await this.entityExtractor.extract(text);
     const storedEntities = [];
     for (const entity of extracted) {
+      // 🔴 annotate 产物落 unverified＋metadata.provisional（评审 P0-2：不新增 kind）。
+      // 继承既有治理全套：BANNED_ENDPOINT_KINDS 禁作语义边端点／TTL 归档／approve 升终态。
       const stored = await this.entityStore.upsertEntity({
         name: entity.name,
         aliases: entity.aliases,
-        kind: entity.kind,
+        kind: entity.provisional ? "unverified" : entity.kind,
+        metadata: entity.provisional
+          ? { provisional: true, suggestedKind: entity.kind, discoveredAt: new Date().toISOString() }
+          : undefined,
       });
       storedEntities.push(stored);
       await this.entityStore.link(stored.id, record.id, "mentions");

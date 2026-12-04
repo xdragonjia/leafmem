@@ -100,6 +100,15 @@ const NOISE_MENTIONS = new Set([
 const NOISE_MENTION_RE = /^(?:\d+(?:\.\d+)?(?:s|m|min|h|d|k|w|ms)|\d+[kmw]|v\d+.*)$/i;
 // 命名空间/包名形态：下划线/点多段小写标识（clawhub_yhongm / user_15d05850）
 const NAMESPACE_LIKE_RE = /^[a-z0-9]+(?:[_][a-z0-9]+)+$/;
+
+/**
+ * 工作资产形态（2026-12-04 B117 annotate 模式）。
+ *
+ * 为什么需要：词表 88.6% 来自 LeafBrain 业务本体（8,824 人名，命中 1.8%），
+ * 而我天天用的脚本/文件/技能（asset 864/tool 105）本体层没有对应类型 ⇒ 系统性漏抽。
+ * 只收强形态（带扩展名/路径分隔/连字符技能名），不收裸词，防噪声。
+ */
+const ASSET_LIKE_RE = /(?:^|[\s`"'(（])([a-z0-9][a-z0-9._-]{2,58}\.(?:py|mjs|mjs|js|ts|sh|json|md|sql|ya?ml|toml))(?=$|[\s`"')）,，。;；:：])/g;
 // 🔴 person 似然（2026-10-21）：中文 2-4 字 / 首大写英文名 / 全小写纯字母单词；
 //    驼峰字段名(paraId)/全大写(GROUP)/带下划线/带数字 一律不像人名
 const PERSON_LIKE_RE = /^(?:[一-鿿]{2,4}|[A-Z][a-z]+(?:[- ][A-Z][a-z]+)*|[a-z]{2,20})$/;
@@ -140,7 +149,7 @@ function isDomainLike(name: string): boolean {
 export class RuleBasedEntityExtractor implements EntityExtractor {
   private vocab: VocabEntry[];
 
-  constructor(options?: { vocabPath?: string; strict?: boolean }) {
+  constructor(options?: { vocabPath?: string; strict?: boolean; annotate?: boolean }) {
     // Custom (P0-1 fix, 2026-08-07): the controlled vocabulary is only loaded
     // when explicitly requested (strict mode, an explicit vocabPath, or the
     // LEAFMEM_ENTITY_VOCAB env override). A bare `new RuleBasedEntityExtractor()`
@@ -154,6 +163,12 @@ export class RuleBasedEntityExtractor implements EntityExtractor {
       leafmemEnv("ENTITY_VOCAB") !== undefined;
     this.vocab = wantsVocab ? loadControlledVocab(options?.vocabPath) : [];
     this.strict = options?.strict ?? false;
+    // 🔴 annotate 模式（2026-12-04 B117）：strict 之上的「未命中不阻断」通道。
+    // 行业默认（Cognee annotate / Maximem 横评）：词表命中则 canonical 化，
+    // 未命中保留为 provisional 进复核队列，而不是直接丢弃。
+    // 本机取证：词表 8,824 个业务人名只命中 157（1.8%），而工作资产（asset/tool）
+    // 本体层根本没有对应类型 ⇒ strict-only 会系统性漏抽经历实体。
+    this.annotate = options?.annotate ?? (leafmemEnv("ENTITY_ANNOTATE") === "1");
     // 🔴 2026-10-21 词表热加载（小龙问"通过接口可以动态更新呢"）：记词表路径+mtime，
     // 每次 extract 检查 mtime 变化即重载——宿主更新词表无需重启服务（原实现构造时
     // 一次性加载，导出新词表后必须重启才生效，是"动态更新"的断点）
@@ -164,6 +179,7 @@ export class RuleBasedEntityExtractor implements EntityExtractor {
   }
 
   private readonly strict: boolean;
+  private readonly annotate: boolean;
   private readonly vocabPath?: string;
   private vocabMtime: number;
 
@@ -246,6 +262,17 @@ export class RuleBasedEntityExtractor implements EntityExtractor {
 
     if (this.strict) {
       // Strict mode: skip noisy heuristics (quoted strings / PascalCase).
+      if (!this.annotate) return [...entities.values()];
+      // annotate：词表外但形态可信的工作资产候选，标 provisional 保留（不阻断）。
+      // 只收「像文件名/脚本名/技能名」的形态，不收泛词——防重蹈「越存越乱」。
+      for (const m of text.matchAll(ASSET_LIKE_RE)) {
+        const name = m[1]!;
+        const key = name.toLowerCase();
+        if (entities.has(key) || KNOWN_TECH.has(key) || KNOWN_TOOLS.has(key)) continue;
+        if (NOISE_MENTIONS.has(key) || isNoiseMention(name)) continue;
+        if (name.length < 4 || name.length > 60) continue;
+        entities.set(key, { name, kind: "asset", provisional: true });
+      }
       return [...entities.values()];
     }
 

@@ -82,7 +82,7 @@ async function main(): Promise<void> {
       // entity subsystem. Strict rule-based extractor + controlled vocab keeps
       // this zero-LLM. Enables ENTITY_MATCH_BOOST (+0.18) and graph context.
       entityStore: new SqliteEntityStore(sqlitePath),
-      entityExtractor: new RuleBasedEntityExtractor({ strict: true }),
+      entityExtractor: new RuleBasedEntityExtractor({ strict: true, annotate: true }),
     });
     const adapter = createWorkBuddyMemoryAdapter({
       memory,

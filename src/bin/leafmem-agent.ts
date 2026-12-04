@@ -536,7 +536,7 @@ async function runServe(input: AgentServiceOptions): Promise<void> {
     },
     // Custom (2026-08-07 P0-1): entity subsystem (strict vocab, zero LLM).
     entityStore: new SqliteEntityStore(config.storagePath),
-    entityExtractor: new RuleBasedEntityExtractor({ strict: true }),
+    entityExtractor: new RuleBasedEntityExtractor({ strict: true, annotate: true }),
   });
   const events = new SqliteInspectEventStore(config.storagePath);
   const platform = new LeafMemPlatformService({ memory, events });
