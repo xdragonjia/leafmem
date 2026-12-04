@@ -1,3 +1,14 @@
+## [1.15.0] - 2026-12-04（事件摘要 L1，B117 P4）
+
+### Added
+- 步骤 11 增 `daily-event-digest.mjs`（日链 13k1g）：多片簇滚动摘要＋结果，超限分段 map-reduce。
+
+### Fixed
+- 🔴 **thinking 预算**：max_tokens 1024 致 kimi-k3 `finish_reason=length`、content 恒空（reasoning 最少 900+）。改 8192；空 content 半衰重试不静默换链。
+
+### Verified
+- 样本 5 簇全成功（27/37/38/25/22 片，分 2–3 段），17 次调用；摘要落库并在事件卡消费侧回读确认。
+
 ## [1.14.0] - 2026-12-04（事件层：缝合分片经历，B117）
 
 ### Added
