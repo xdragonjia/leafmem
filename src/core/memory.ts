@@ -291,7 +291,14 @@ export class LeafMem {
     // 事件层（2026-12-04 B117）：把分片写入的同源经历缝回「同一事件」。
     // 零 LLM——锚来自正文 `[日期·标题]` 结构（实测覆盖 98.6%）。
     // 仅 sqlite 后端启用；内存后端无 schema，保持 null（fail-open）。
-    this.eventStore = storageBackend === "sqlite" ? new EventStoreAccessor(sqlitePath, openSqliteDatabase) : null;
+    // 🔴 只在「真实 sqlite 存储」下启用：传自定义 store（非 InMemoryStore）时
+    // resolveStorageBackend 仍返回 sqlite，但真实数据不在该 sqlite 文件里——
+    // 此时若开事件层会在默认相对路径 .leafmem/memory.sqlite 建空库（实测测试污染仓库）。
+    const usesRealSqlite = storageBackend === "sqlite" && (!options.store || this.store instanceof SqliteMemoryStore);
+    // 🔴 路径必须取自真实 store：调用方可能只传 store 不传 storagePath，
+    // 此时用默认相对路径会在仓库里另建空库（实测测试污染 .leafmem/）。
+    const eventPath = this.store instanceof SqliteMemoryStore ? this.store.path : sqlitePath;
+    this.eventStore = usesRealSqlite ? new EventStoreAccessor(eventPath, openSqliteDatabase) : null;
     this.active = new ActiveMemoryManager({
       store:
         storageBackend === "memory" || options.store instanceof InMemoryStore

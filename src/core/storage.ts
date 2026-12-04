@@ -30,6 +30,11 @@ type MemoryItemRow = {
 export class SqliteMemoryStore implements MemoryStore {
   constructor(private readonly filePath: string) {}
 
+  /** 真实库路径（事件层等派生存储须与之同库，禁用默认路径另建空库）。 */
+  get path(): string {
+    return this.filePath;
+  }
+
   async load(): Promise<MemoryRecord[]> {
     using db = openSqliteDatabase(this.filePath);
     const rows = db
