@@ -4,10 +4,11 @@
 # 为什么存在：事件缝合/摘要/关系抽取此前只挂在宿主私有自动化链上，
 # GitHub 独立产品用户拿不到——产品必须自带维护通道（同构 sqlite-backup）。
 #
-# 三步（零 LLM 步无条件跑；LLM 步需配置 ~/.leafmem/maintenance.json）：
+# 四步（零 LLM 步无条件跑；LLM 步需配置 ~/.leafmem/maintenance.json）：
 #   1. backfill-event-anchors  事件锚回补（零 LLM，幂等）
-#   2. daily-event-digest      多片簇摘要（LLM，增量）
-#   3. event-relation-batch    事件关系抽取（LLM，增量）
+#   2. build-memory-links      记忆链接 same_topic/supersede/same_event（零 LLM）
+#   3. daily-event-digest      多片簇摘要（LLM，增量）
+#   4. event-relation-batch    事件关系抽取（LLM，增量）
 #
 # 配置 ~/.leafmem/maintenance.json：
 #   { "modelsPath": "/path/to/models.json",   // 必填才跑 LLM 步；格式同 workbuddy models 清单

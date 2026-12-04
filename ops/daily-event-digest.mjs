@@ -24,7 +24,7 @@ import { openSqliteDatabase, ensureMemorySubsystemSchema } from "../dist/system/
 import { SqliteEventStore } from "../dist/event/index.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, unlinkSync } from "node:fs";
 
 const DB = process.env.LEAFMEM_DB || join(homedir(), ".leafmem/memory.sqlite");
 const STATE = join(homedir(), ".leafmem/event-layer");
@@ -209,6 +209,17 @@ async function worker() {
   }
 }
 mkdirSync(STATE, { recursive: true });
+// 🔴 进程锁（2026-12-04 实测双进程同写 progress 竞态覆盖）：同脚本单实例，
+// 锁带 pid，持有者已死则接管（防崩溃残留锁死）。
+const LOCK = join(STATE, PROGRESS.split("/").pop() + ".lock");
+if (existsSync(LOCK)) {
+  const pid = Number(readFileSync(LOCK, "utf8"));
+  let alive = false;
+  try { process.kill(pid, 0); alive = true; } catch {}
+  if (alive) { console.error(`FAIL: 另一实例 pid=${pid} 在跑，本实例退出（防 progress 竞态）`); process.exit(2); }
+}
+writeFileSync(LOCK, String(process.pid));
+process.on("exit", () => { try { if (Number(readFileSync(LOCK,"utf8"))===process.pid) unlinkSync(LOCK); } catch {} });
 await Promise.all(Array.from({ length: Math.min(WORKERS, queue.length) }, worker));
 db.close();
 

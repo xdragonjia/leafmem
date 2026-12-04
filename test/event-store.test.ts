@@ -215,3 +215,25 @@ describe("event relations (P5)", () => {
     db.close();
   });
 });
+
+describe("nightly maintenance entry (ownership wiring)", () => {
+  test("script exists, syntax-valid, and runs 4 steps in order", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { readFileSync } = await import("node:fs");
+    const path = new URL("../ops/nightly-maintenance.sh", import.meta.url).pathname;
+    execFileSync("/bin/zsh", ["-n", path]); // 语法
+    const s = readFileSync(path, "utf8");
+    // 只核执行行（# 开头是注释，注释顺序不代表执行顺序）
+    const execLines = s.split("\n").filter((l) => !l.trim().startsWith("#"));
+    const body = execLines.join("\n");
+    const order = ["backfill-event-anchors", "build-memory-links", "daily-event-digest", "event-relation-batch"];
+    let last = -1;
+    for (const step of order) {
+      const i = body.indexOf(step);
+      assert.ok(i > last, `四步顺序须为 锚→建链→摘要→关系（${step} 位置错）`);
+      last = i;
+    }
+    // 产品化判据：不得依赖 ~/WorkBuddy 本机路径
+    assert.ok(!s.includes("WorkBuddy/scripts"), "单入口须用产品内实现，禁本机路径");
+  });
+});
