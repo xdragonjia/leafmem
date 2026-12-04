@@ -1,6 +1,6 @@
 ---
 name: leafmem-maintenance
-version: "1.13.1"
+version: "1.13.2"
 agent_created: true
 author: xiaoxia
 description: >
@@ -200,7 +200,8 @@ description: >
   - **判据（报告字段）**：`edgesInserted>0`（过闸边数≠新增数＝幂等假 ok，脚本 exit 2）；`coveredMemories` 上升；`invalid` 项须读 `~/.leafmem/relation-batch/relation_gap.json` 复核是否闸误杀（禁让误杀被断点永久固化）。
   - **质量闸**（禁放宽）：端点禁 topic/unverified/archived 与泛词；evidence 必须是原文子串且含两端点名；confidence 按关系类型封顶。
   - **禁并发**：脚本有 run.lock，与手动跑重叠会 exit 2；确认前进程已死再删锁。
-  - **汇报行（无条件）**：「关系批处理：已执行（queue=N/ok=M/新增边=K/覆盖记忆=C/invalid=I）」或「未执行＋原因」。
+  - 🔴 **效果验收（2026-12-04 小龙「测试效果了吗」后立）**：边数/错误率/送达率都是**过程指标**，跑完必须再跑 `node ~/projects/leafmem/ops/eval-association.mjs`——真实库 A/B 对照（同查询集关/开 expandGraph），判据＝**期望邻居命中数提升**（首轮基线 23→54，+135%）＋无关查询 top5 图扩展涌入=0。禁从过程指标推断效果；外部基准（LongMemEval）测不出本机新机制。
+  - **汇报行（无条件）**：「关系批处理：已执行（queue=N/ok=M/新增边=K/覆盖记忆=C/invalid=I）；效果 A/B：期望命中 X→Y」或「未执行＋原因」。
 
 **备注**：🔴 只加确有所指的专名，不加通用词； MCP stdio 进程的词表在进程启动时加载，宿主重启后生效，launchd 后台服务可 launchctl kickstart -k 即时生效
 🔴 **语义边保边纪律（2026-12-04）**：update/remember 去重合流走 `syncEntitiesForRecord`，只重建 co_occurs，语义边按「两端点仍在重抽后 links 集内 **且** evidence 仍是新正文子串」保留，不满足即剪枝（`pruneStaleSemanticEdges`）。故**改写记忆正文时若删掉了因果/派生叙述，对应语义边会被自动删除**——这是设计意图，重建靠批处理重跑（content_hash 变→自动重跑）。
