@@ -291,17 +291,22 @@
   .doc-code,.doc-mermaid{position:relative;margin:12px 0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
   .doc-code pre,.doc-mermaid pre{margin:0;padding:28px 14px 12px;background:#0f172a;color:#e2e8f0;font-family:var(--mono);font-size:12.5px;line-height:1.6;overflow-x:auto;white-space:pre}
   .doc-mermaid pre{background:#fffbe6;color:#5b4a12}
-  /* 2026-12-04：宽图（架构图 viewBox 4579px）缩到 764px 后节点字 ~5px 不可读，
-     违反可读性底线。改为横向滚动保原生尺寸＋「放大」全屏overlay。 */
-  .mermaid-out{overflow-x:auto;padding:8px 0}
-  .mermaid-out svg{min-width:1100px;height:auto;display:block}
-  .mermaid-zoom-btn{position:absolute;top:6px;right:8px;z-index:2;font-size:12px;padding:2px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer;color:#5b4a12}
-  .mermaid-zoom-btn:hover{background:#fef3c7}
+  /* 2026-12-04 二轮（小龙对照 GitHub 内置渲染器指出）：inline 应 fit 容器宽整图可见，
+     细读靠右上角控件（全屏/放大/缩小/复位），禁固定 min-width 致裁切横滚。 */
+  .mermaid-out{overflow:hidden;padding:8px 0}
+  .mermaid-out svg{width:100%;height:auto;display:block}
+  .mermaid-ctrl{position:absolute;top:6px;right:8px;z-index:2;display:flex;gap:4px}
+  .mermaid-ctrl button{font-size:12px;line-height:1;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer;color:#5b4a12}
+  .mermaid-ctrl button:hover{background:#fef3c7}
   .mermaid-overlay{position:fixed;inset:0;z-index:999;background:rgba(15,23,42,.92);display:flex;flex-direction:column;padding:16px}
   .mermaid-overlay-bar{display:flex;justify-content:space-between;align-items:center;color:#e2e8f0;font-size:13px;margin-bottom:8px}
   .mermaid-overlay-bar button{font-size:13px;padding:4px 14px;border:1px solid #475569;border-radius:6px;background:#1e293b;color:#e2e8f0;cursor:pointer}
-  .mermaid-overlay-body{flex:1;overflow:auto;background:#fff;border-radius:8px;padding:16px}
-  .mermaid-overlay-body svg{width:100%;height:auto;min-width:3200px}
+  .mermaid-overlay-body{flex:1;overflow:auto;background:#fff;border-radius:8px;padding:16px;cursor:grab}
+  .mermaid-overlay-body:active{cursor:grabbing}
+  .mermaid-overlay-body svg{height:auto;display:block;margin:0 auto}
+  .mermaid-overlay-ctrl{position:absolute;right:24px;bottom:24px;z-index:1000;display:flex;flex-direction:column;gap:4px}
+  .mermaid-overlay-ctrl button{width:34px;height:30px;font-size:14px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;color:#334155;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+  .mermaid-overlay-ctrl button:hover{background:#f1f5f9}
   .doc-code-lang{position:absolute;top:6px;right:10px;font-size:10.5px;color:#94a3b8;font-family:var(--mono);text-transform:uppercase}
   .doc-mermaid .doc-code-lang{color:#b45309}
   .doc-flash{animation:docflash 1.2s ease}
@@ -2327,24 +2332,48 @@ async function initMermaid() {
         const { svg } = await mermaid.render('lm-mermaid-' + (i++), pre.textContent);
         out.innerHTML = svg;
         pre.style.display = 'none';
-        // 宽图可读性：容器横向滚动保原生尺寸；「放大」开全屏 overlay（Esc/点击关闭）
+        // GitHub 式控件：inline fit 容器宽整图可见；右上「⤢ 全屏 / </> 源码」；
+        // 全屏内右下缩放控件（+/-/复位）＋拖拽平移＋滚轮缩放（Esc/点遮罩关闭）
         const wrap = pre.parentElement;
-        if (!wrap.querySelector('.mermaid-zoom-btn')) {
-          const btn = document.createElement('button');
-          btn.className = 'mermaid-zoom-btn';
-          btn.textContent = '⤢ 放大';
-          btn.onclick = () => {
+        if (!wrap.querySelector('.mermaid-ctrl')) {
+          const ctrl = document.createElement('div');
+          ctrl.className = 'mermaid-ctrl';
+          const bFull = document.createElement('button');
+          bFull.textContent = '⤢'; bFull.title = '全屏查看（可缩放/拖拽）';
+          const bSrc = document.createElement('button');
+          bSrc.textContent = '</>'; bSrc.title = '查看 mermaid 源码';
+          bSrc.onclick = () => { pre.style.display = pre.style.display === 'none' ? '' : 'none'; };
+          bFull.onclick = () => {
             const ov = document.createElement('div');
             ov.className = 'mermaid-overlay';
-            ov.innerHTML = '<div class="mermaid-overlay-bar"><span>架构图（横向滚动查看全图，Esc 关闭）</span><button>✕ 关闭</button></div><div class="mermaid-overlay-body"></div>';
-            ov.querySelector('.mermaid-overlay-body').innerHTML = out.innerHTML;
-            ov.querySelector('button').onclick = () => ov.remove();
+            ov.innerHTML = '<div class="mermaid-overlay-bar"><span>架构图（滚轮缩放 · 拖拽平移 · Esc 关闭）</span><button>✕ 关闭</button></div><div class="mermaid-overlay-body"></div><div class="mermaid-overlay-ctrl"><button data-z="in" title="放大">＋</button><button data-z="out" title="缩小">－</button><button data-z="fit" title="复位 fit">⤾</button></div>';
+            const body = ov.querySelector('.mermaid-overlay-body');
+            body.innerHTML = out.innerHTML;
+            const svg = body.querySelector('svg');
+            const vb = (svg.getAttribute('viewBox') || '0 0 1000 1000').split(/\s+/).map(Number);
+            const natW = vb[2] || 1000;
+            let scale = 1;
+            const fit = () => { scale = Math.min(1, (body.clientWidth - 32) / natW); apply(); };
+            // 🔴 mermaid SVG 自带 max-width:<natW>px 内联样式，只改 width 会被钳死
+            // （实测放大无效根因）⇒ 同步覆盖 max-width。
+            const apply = () => { const w = Math.round(natW * scale) + 'px'; svg.style.width = w; svg.style.maxWidth = w; };
+            fit();
+            ov.querySelector('[data-z=in]').onclick = () => { scale = Math.min(4, scale * 1.25); apply(); };
+            ov.querySelector('[data-z=out]').onclick = () => { scale = Math.max(0.2, scale / 1.25); apply(); };
+            ov.querySelector('[data-z=fit]').onclick = fit;
+            body.addEventListener('wheel', (e) => { e.preventDefault(); scale = Math.min(4, Math.max(0.2, scale * (e.deltaY < 0 ? 1.1 : 0.9))); apply(); }, { passive: false });
+            let drag = null;
+            body.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, sl: body.scrollLeft, st: body.scrollTop }; body.setPointerCapture(e.pointerId); });
+            body.addEventListener('pointermove', (e) => { if (drag) { body.scrollLeft = drag.sl - (e.clientX - drag.x); body.scrollTop = drag.st - (e.clientY - drag.y); } });
+            body.addEventListener('pointerup', () => { drag = null; });
+            ov.querySelector('.mermaid-overlay-bar button').onclick = () => ov.remove();
             ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
             const onKey = (e) => { if (e.key === 'Escape') { ov.remove(); document.removeEventListener('keydown', onKey); } };
             document.addEventListener('keydown', onKey);
             document.body.appendChild(ov);
           };
-          wrap.appendChild(btn);
+          ctrl.appendChild(bFull); ctrl.appendChild(bSrc);
+          wrap.appendChild(ctrl);
         }
       } catch { /* 单图失败保留源码 */ }
     }

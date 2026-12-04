@@ -45,7 +45,7 @@ flowchart TB
 
     HOSTS["🖥️ 三宿主<br/>WorkBuddy · 昆仑小智 · DeepSeek Harness"]:::host
     HOOKS["⚡ 生命周期 Hook<br/>UserPromptSubmit 召回注入 · Stop 捕获"]:::hook
-    MCP["🔌 MCP 四工具<br/>write 写 · recall 召 · organize 理 · govern 管"]:::mcp
+    MCP["🔌 接入通道（MCP 与 CLI 同作用）<br/>交互会话：MCP 四工具 write/recall/organize/govern<br/>自动化会话：leafmem-cli · HTTP 直连同一引擎"]:::mcp
 
     subgraph STORE["🗂️ 六层记忆（SQLite · WAL · FTS5）"]
         direction LR

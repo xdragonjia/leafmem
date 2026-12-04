@@ -1,3 +1,4 @@
+import { readFileSync, existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -320,7 +321,7 @@ async function writeAgentServicePlist(options: ResolvedAgentServiceOptions): Pro
     ...(envBlock ? envBlock : []),
     `  <key>ProgramArguments</key>`,
     `  <array>`,
-    `    <string>${escapeXml(process.execPath)}</string>`,
+    `    <string>${escapeXml(stableNodePath(process.execPath))}</string>`,
     `    <string>${escapeXml(options.cliPath)}</string>`,
     `    <string>serve</string>`,
     `    <string>--config</string>`,
@@ -423,6 +424,24 @@ function execFileAsync(file: string, args: string[]): Promise<void> {
       resolve();
     });
   });
+}
+
+/**
+ * 🔴 2026-12-04：launchd plist 写死受管 node 精确版本路径，宿主升级删旧目录后
+ * 服务 EX_CONFIG(78) 起不来（实测 22.22.2-6 被删）。受管布局有 versions/current
+ * 指针文件（内容=当前版本号）⇒ 改走 current 间接路径，升级不失效。
+ * 非受管布局（系统 node 等）原样返回。
+ */
+function stableNodePath(execPath: string): string {
+  const m = execPath.match(/^(.*\/versions)\/[^/]+\/bin\/node$/);
+  if (!m) return execPath;
+  const currentFile = `${m[1]}/current`;
+  try {
+    const ver = readFileSync(currentFile, "utf8").trim();
+    const candidate = `${m[1]}/${ver}/bin/node`;
+    if (ver && existsSync(candidate)) return candidate;
+  } catch { /* 无 current 指针则回落原路径 */ }
+  return execPath;
 }
 
 function escapeXml(value: string): string {
