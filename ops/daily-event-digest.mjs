@@ -33,6 +33,7 @@ const INPUT_LIMIT = 24_000;
 const args = process.argv.slice(2);
 const DRY = args.includes("--dry-run");
 const BACKFILL = args.includes("--backfill");
+const FORCE = args.includes("--force");
 const EVAL = args.includes("--eval");
 const li = args.indexOf("--limit");
 const LIMIT = li >= 0 ? Number(args[li + 1]) : Infinity;
@@ -177,7 +178,10 @@ async function worker() {
   while (queueCopy.length) {
     const event = queueCopy.shift();
     const fragHash = `${event.fragmentCount}`;
-    if (!BACKFILL && progress[event.id]?.fragHash === fragHash && progress[event.id]?.status === "ok") { skipped++; continue; }
+    // 🔴 backfill 同样跳过已完成断点（2026-12-04 实测：原 !BACKFILL 条件致回补
+    // 重烧已完成簇——队列按片数 DESC 排序，前 40 恰是已完成的 40 个大簇）。
+    // 强制重摘要须显式 --force，回补语义＝补未完成的。
+    if (!FORCE && progress[event.id]?.fragHash === fragHash && progress[event.id]?.status === "ok") { skipped++; continue; }
     try {
       const r = await digestEvent(event);
       calls += r.segments === 1 ? 1 : r.segments + 1;
