@@ -1,3 +1,8 @@
+## [1.16.2] - 2026-12-04（归属纠正二轮：全量对账 5 项改动面）
+
+### Fixed
+- 🔴 一轮只撤 3 新增步，漏了 13k1e 位置移动与 NODE 常量（小龙「到底几步」质询）。全量对账后：**13k1e build_memory_links 也迁 obs-daily**（LeafMem 表的工作），实现收进产品 `ops/build-memory-links.py`（WorkBuddy 旧路径瘦封装保契约）；NODE 常量撤；13k1c 保留（共享 state 瘦封装是 11-03 有意设计）。leafbrain 链 112 步。
+
 ## [1.16.1] - 2026-12-04（调度归属纠正：LeafMem 工作挂自己的自动化）
 
 ### Fixed

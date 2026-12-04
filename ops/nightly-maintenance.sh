@@ -26,6 +26,9 @@ CFG="${HOME_DIR}/.leafmem/maintenance.json"
 echo "[$(date '+%F %T')] nightly start" >> "$LOG"
 "$NODE_BIN" "$REPO/ops/backfill-event-anchors.mjs" >> "$LOG" 2>&1
 echo "[$(date '+%F %T')] anchors exit=$?" >> "$LOG"
+# 记忆链接（same_topic/supersede/same_event）——原 leafbrain 链 13k1e，12-04 归属迁入
+python3 "$REPO/ops/build-memory-links.py" >> "$LOG" 2>&1
+echo "[$(date '+%F %T')] memory_links exit=$?" >> "$LOG"
 
 # 本机默认候选（宿主 models 清单）；产品用户以 maintenance.json 显式配置
 DEFAULT_MODELS="${HOME_DIR}/.workbuddy/models.json"
