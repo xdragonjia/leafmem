@@ -65,7 +65,11 @@ const TEXT_LIMIT = 3000;
 // 🔴 2026-12-04 第三轮（6e 维度自查：prompt 收紧两轮 23.9%→16.4%，换机械闸维度）：
 // 对实测错误模式做确定性拦截——检查/读取/命名/计划类 evidence 不可能是语义关系依据。
 // 只拦 derives_from/caused_by/supersedes（references 允许引用检查行为文档）。
-const NON_RELATION_EVIDENCE = /grep|检查出|扫描|残留检查|读取.{0,8}(冻结|旧)|任务名|未来以|为主宿主候选|候选方案|计划以/;
+// 第三轮实测补充（12-04 复核 3/41=7.3% 达标后的残余模式）：
+// ①「报 N 处旧值/体量旧值」＝检查发现，不是因果 ②「先执行 X 再 Y」的操作顺序纪律不是系统前置依赖
+// 🔴 裸词 grep/旧值 过宽已实证误杀：「LOG.md append-only 可 grep」是描述文件特性，
+// 却拦掉了真关系 INDEX.md derives_from build_knowledge_index.py ⇒ 必须带动作语境。
+const NON_RELATION_EVIDENCE = /grep\s*(了|检查|残留|扫)|检查出|残留检查|读取.{0,8}(冻结|旧)|任务名|未来以|为主宿主候选|候选方案|计划以|报\s*\d+\s*处|体量旧值|报.{0,6}旧值|先执行.{0,30}再|然后才做/;
 
 const models = JSON.parse(readFileSync(MODELS_PATH, "utf8"));
 const byId = new Map();
@@ -86,6 +90,7 @@ const SYSTEM_PROMPT = `你是记忆图谱的关系抽取器。输入＝一条工
 - ❌ **缓解/修复关系**：「B 的更新缓解了 A」——不是 caused_by（缓解不等于导致）
 - ❌ **计划/候选/意向**：「未来将以 A 为主」「A 是候选」——不是 supersedes（尚未发生的取代不是取代）
 - ❌ **禁用/建议**：「复杂场景禁用 B 改用 A」——不是 supersedes（使用建议不等于 B 已被作废）
+- ❌ **操作顺序纪律**：「先执行 A 再执行 B」「A 之后才做 B」——若讲的是**人的操作规范/收尾清单顺序**，不是 prerequisite_of（系统前置依赖须是技术上的必需，如「先下载才能蒸馏」）
 - ❌ **同句出现但无上述语义**：宁可不输出
 
 ## 第二步：确认是五种之一后，判方向
