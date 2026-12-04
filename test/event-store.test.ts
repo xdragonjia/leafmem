@@ -173,3 +173,45 @@ describe("event card relevance gate (noise control)", () => {
     assert.ok(fn("推荐一部电影", rec2) < 2, "单词撞车不得判相关");
   });
 });
+
+describe("event relations (P5)", () => {
+  test("listRelations returns argument edges with names; card shows them", async () => {
+    const { createLeafMem } = await import("../src/core/memory.js");
+    const { openSqliteDatabase, ensureMemorySubsystemSchema } = await import("../src/system/sqlite.js");
+    const dir = mkdtempSync(join(tmpdir(), "leafmem-p5-"));
+    const dbPath = join(dir, "p5.sqlite");
+    const memory = createLeafMem({ storagePath: dbPath });
+    const scope = { type: "agent" as const, id: "workbuddy" };
+    for (let i = 1; i <= 3; i++) {
+      await memory.remember({
+        scope, kind: "experience",
+        summary: `[2026-12-01·P5关系测试·${i}/3]`,
+        content: `P5关系测试片段${i}：` + Array.from({ length: 30 }, (_, k) => `t${i}_${k}`).join(" "),
+      });
+    }
+    const r = await memory.recall({ query: "P5关系测试", scopes: [scope], maxResults: 8 });
+    const got = memory.getEventFragments(r.hits[0]!.record.id) as { event: { id: string } };
+    const db = openSqliteDatabase(dbPath);
+    ensureMemorySubsystemSchema(db);
+    // 造实体＋论元边
+    db.prepare("INSERT INTO entities (id,name,name_key,aliases_json,kind,created_at,updated_at) VALUES ('ent_t1','测试工具','测试工具','[]','tool','2026-12-01','2026-12-01')").run();
+    db.prepare("INSERT INTO event_relations (id,source_event_id,target_entity_id,relation,confidence,evidence,origin,created_at) VALUES ('er_t1',?,'ent_t1','involves',0.8,'P5关系测试片段','llm-event-batch','2026-12-01')").run(got.event.id);
+    db.close();
+    const rels = memory.eventStore!.listRelations(got.event.id);
+    assert.equal(rels.length, 1);
+    assert.equal(rels[0]!.targetName, "测试工具");
+    const r2 = await memory.recall({ query: "P5关系测试", scopes: [scope], maxResults: 8 });
+    assert.ok((r2.layers?.event ?? "").includes("涉及:测试工具"), "事件卡须消费关系边");
+  });
+
+  test("event_relations CHECK rejects knowledge-type relations (negative)", async () => {
+    const { openSqliteDatabase, ensureMemorySubsystemSchema } = await import("../src/system/sqlite.js");
+    const dir = mkdtempSync(join(tmpdir(), "leafmem-p5neg-"));
+    const db = openSqliteDatabase(join(dir, "n.sqlite"));
+    ensureMemorySubsystemSchema(db);
+    assert.throws(() => {
+      db.prepare("INSERT INTO event_relations (id,relation,confidence,created_at) VALUES ('x','derives_from',0.8,'2026-12-01')").run();
+    }, /CHECK/, "知识型枚举不得进事件关系表");
+    db.close();
+  });
+});

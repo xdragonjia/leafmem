@@ -143,6 +143,19 @@ export class SqliteEventStore {
     return rows.map((r) => ({ memoryId: r.memory_id, seq: r.seq, summary: r.s }));
   }
 
+  /** 事件关系（P5 消费侧）：本事件的论元/事件族边，供事件卡展示。 */
+  listRelations(eventId: string): Array<{ relation: string; targetName: string; evidence: string }> {
+    const rows = this.db
+      .prepare(
+        "SELECT r.relation, COALESCE(e.name, ev.title) AS tn, r.evidence FROM event_relations r " +
+          "LEFT JOIN entities e ON e.id = r.target_entity_id " +
+          "LEFT JOIN memory_events ev ON ev.id = r.target_event_id " +
+          "WHERE r.source_event_id = ? ORDER BY r.confidence DESC LIMIT 4",
+      )
+      .all(eventId) as Array<{ relation: string; tn: string; evidence: string }>;
+    return rows.map((r) => ({ relation: r.relation, targetName: r.tn ?? "", evidence: r.evidence ?? "" }));
+  }
+
   listEvents(opts: { minFragments?: number; limit?: number } = {}): MemoryEvent[] {
     const rows = this.db
       .prepare(
@@ -191,6 +204,9 @@ export class EventStoreAccessor {
   }
   listFragments(eventId: string): Array<{ memoryId: string; seq: number; summary: string }> {
     return this.with((s) => s.listFragments(eventId));
+  }
+  listRelations(eventId: string): Array<{ relation: string; targetName: string; evidence: string }> {
+    return this.with((s) => s.listRelations(eventId));
   }
 }
 

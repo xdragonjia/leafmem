@@ -1491,7 +1491,18 @@ export class LeafMem {
         const more = siblings.length > shown.length
           ? `…另 ${siblings.length - shown.length} 片（用 memory_recall(action=event, id=${event.id}) 取全簇）`
           : "";
-        const card = `${head}${summary}${outcome}\n其余片段：${shown.join(",")}${more}`;
+        // P5 消费侧：事件关系（涉及/产出/时序）一行展示，预算内最多 3 个
+        let relLine = "";
+        try {
+          const rels = this.eventStore.listRelations(event.id);
+          if (rels.length) {
+            const LABEL: Record<string, string> = { involves: "涉及", produced: "产出", occurred_in: "发生于", followed: "承接", triggered_by: "触发于", blocked_by: "受阻于" };
+            const parts = rels.slice(0, 3).map((r) => `${LABEL[r.relation] ?? r.relation}:${r.targetName.slice(0, 16)}`);
+            const line = `\n事件关系：${parts.join("｜")}`;
+            if (used + head.length + summary.length + outcome.length + line.length + 120 <= maxChars) relLine = line;
+          }
+        } catch { /* fail-open */ }
+        const card = `${head}${summary}${outcome}${relLine}\n其余片段：${shown.join(",")}${more}`;
         if (used + card.length > maxChars && cards.length > 0) break;
         cards.push(card);
         used += card.length;

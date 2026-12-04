@@ -1,6 +1,6 @@
 ---
 name: leafmem-maintenance
-version: "1.15.0"
+version: "1.16.0"
 agent_created: true
 author: xiaoxia
 description: >
@@ -210,6 +210,11 @@ description: >
     - 🔴 **max_tokens 必须 ≥8192**：kimi-k3 的 thinking 最少耗 900+ token，1024 会让 `finish_reason=length` 且 content 恒空（实测）；预算是 reasoning＋content 共享。
     - 空 content 按半衰缩输入重试（不静默换模型）；超限簇走分段 map-reduce（最大簇 53,619 字符），**禁硬截断丢弃**。
     - 判据：`ok>0`／`modelUse` 主力占比／摘要含具体数字非空话。
+  - **动作（B117 P5）：事件型语义升华** `node ~/projects/leafmem/ops/event-relation-batch.mjs`（日链 13k1h，≥3片簇增量）。
+    - 🔴 **关系分族**：论元族 involves/produced/occurred_in（事件→实体）＋事件族 followed/triggered_by/blocked_by（事件→事件）；**禁知识型枚举**（对经历实测 0 边＝schema 错位）。
+    - 语义闸：produced 只认**新产出**（修改/封装既有文件❌）；involves 只认**事件参与者**（文档内容里的人名❌）；followed 的 evidence 须是时序陈述句。
+    - 调优纪律同步骤11：先 `--eval`（6簇分层评测集）人工核 → 裁定 → 才放量。首轮 5%→二轮 0% 错误率。
+    - 消费侧：事件卡「事件关系：涉及/产出/承接」行；判据＝卡内可见关系且 test/event-store.test.ts P5 组过。
   - 🔴 **效果验收（2026-12-04 小龙「测试效果了吗」后立）**：边数/错误率/送达率都是**过程指标**，跑完必须再跑 `node ~/projects/leafmem/ops/eval-association.mjs`——真实库 A/B 对照（同查询集关/开 expandGraph），判据＝**期望邻居命中数提升**（首轮基线 23→54，+135%）＋无关查询 top5 图扩展涌入=0。禁从过程指标推断效果；外部基准（LongMemEval）测不出本机新机制。
   - **汇报行（无条件）**：「关系批处理：已执行（queue=N/ok=M/新增边=K/覆盖记忆=C/invalid=I）；效果 A/B：期望命中 X→Y」或「未执行＋原因」。
 
@@ -317,6 +322,7 @@ description: >
 | `ops/observation.py` | 周度观察采集（约 20 指标，零 LLM） | 10 |
 | `ops/entity-relink.mjs` | 实体补链（只加不删，跑前备份） | 11 |
 | `ops/backfill-event-anchors.mjs` | 事件锚回补（零 LLM 缝合分片经历） | 11 |
+| `ops/event-relation-batch.mjs` | 事件型语义升华 L2（论元/事件族边） | 11 |
 | `ops/daily-event-digest.mjs` | 事件摘要 L1（多片簇滚动摘要） | 11 |
 | `ops/eval-event-layer.mjs` | 事件层效果 A/B（送达/可达/噪声） | 11 |
 | `ops/llm-relation-batch.mjs` | 关系语义层离线 LLM 批处理（断点/锁/质量闸/gap 登记） | 11 |
