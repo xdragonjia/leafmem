@@ -161,7 +161,10 @@ export function createMemoryRuntime(params: {
       // 模式 palaceLayer 取 retrieval 后端，memory.recall 的 dynamicContext 被丢）——
       // 在组合层显式并入，保证链接上下文不随后端选择丢失。
       const linkedLayer = palaceRecall.layers?.linked;
-      const dynamicContext = [taskWindow?.injectedContext, retrievalLayer, palaceLayer, linkedLayer]
+      // 🔴 2026-12-04 B117：事件卡与 linked 同族——跨后端保留通道，组合层显式并入。
+      // 不并入则 remote-emb 模式下随 core.dynamicContext 一起被丢弃（10-21 实测教训）。
+      const eventLayer = palaceRecall.layers?.event;
+      const dynamicContext = [taskWindow?.injectedContext, retrievalLayer, palaceLayer, linkedLayer, eventLayer]
         .filter(Boolean)
         .join("\n\n")
         .trim();
@@ -205,6 +208,7 @@ export function createMemoryRuntime(params: {
           graph: palaceRecall.layers?.graph,
           navigation: navigationLayer || undefined,
           linked: palaceRecall.layers?.linked,
+          event: eventLayer,
         },
       };
     },

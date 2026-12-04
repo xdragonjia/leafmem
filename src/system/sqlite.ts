@@ -223,6 +223,163 @@ export function ensureMemorySubsystemSchema(db: DatabaseSync): void {
   );
   db.exec("CREATE INDEX IF NOT EXISTS idx_memory_links_source ON memory_links(source_id);");
   db.exec("CREATE INDEX IF NOT EXISTS idx_memory_links_target ON memory_links(target_id);");
+  ensureEventLayerSchema(db);
+}
+
+/**
+ * 事件层 schema（2026-12-04，B117）。
+ *
+ * 为什么需要：experience 占全库 65.8%（6,137/9,329），是「回忆我经历过的事」的主力数据，
+ * 但同一事件被分片写入后没有任何机制缝回去——实测最大簇 38 片、共享 106 个实体、簇内零链接。
+ * 98.6% 的日志正文自带 `[YYYY-MM-DD·标题]` 锚，可零 LLM 聚出 719 簇覆盖 2,278 条。
+ *
+ * 同构物（调研 42 来源）：Graphiti SagaNode + HasEpisodeEdge（nodes.py:798-941）；
+ * LangChain ParentDocumentRetriever 的 parent_id 归属。
+ *
+ * 🔴 双时间戳：last_summarized_at（墙钟）与 last_summarized_frag_at（业务时间）分开存，
+ * 历史回填时才能正确判断「哪些片段还没摘要」（Graphiti 同款设计）。
+ */
+function ensureEventLayerSchema(db: DatabaseSync): void {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS memory_events (" +
+      "id TEXT PRIMARY KEY, " +
+      "event_date TEXT NOT NULL, " +
+      "title TEXT NOT NULL, " +
+      "anchor_key TEXT NOT NULL UNIQUE, " +
+      "summary TEXT, " +
+      "outcome TEXT, " +
+      "last_summarized_at TEXT, " +
+      "last_summarized_frag_at TEXT, " +
+      "created_at TEXT NOT NULL, " +
+      "updated_at TEXT NOT NULL" +
+      ");",
+  );
+  db.exec("CREATE INDEX IF NOT EXISTS idx_memory_events_date ON memory_events(event_date);");
+  // fragment_count 不存冗余计数（评审 P1-6：冗余计数会与真实行数漂移）——用 COUNT 派生。
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS memory_event_fragments (" +
+      "event_id TEXT NOT NULL, " +
+      "memory_id TEXT NOT NULL, " +
+      "seq INTEGER NOT NULL, " +
+      "created_at TEXT NOT NULL, " +
+      "PRIMARY KEY (event_id, memory_id), " +
+      "FOREIGN KEY (event_id) REFERENCES memory_events(id) ON DELETE CASCADE, " +
+      "FOREIGN KEY (memory_id) REFERENCES memory_items(id) ON DELETE CASCADE" +
+      ");",
+  );
+  db.exec("CREATE INDEX IF NOT EXISTS idx_event_fragments_memory ON memory_event_fragments(memory_id);");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_event_fragments_event ON memory_event_fragments(event_id, seq);");
+  // 事件族/论元族边（与 entity_relations 分离，避免污染实体图统计）。
+  // 三列 evidence/content_hash/origin 对齐关系层成果，保边剪枝与按通道重跑清理复用同型机制。
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS event_relations (" +
+      "id TEXT PRIMARY KEY, " +
+      "source_event_id TEXT, " +
+      "target_event_id TEXT, " +
+      "source_entity_id TEXT, " +
+      "target_entity_id TEXT, " +
+      "relation TEXT NOT NULL, " +
+      "memory_id TEXT, " +
+      "confidence REAL NOT NULL, " +
+      "evidence TEXT, " +
+      "content_hash TEXT, " +
+      "origin TEXT, " +
+      "created_at TEXT NOT NULL, " +
+      "FOREIGN KEY (source_event_id) REFERENCES memory_events(id) ON DELETE CASCADE, " +
+      "FOREIGN KEY (target_event_id) REFERENCES memory_events(id) ON DELETE CASCADE, " +
+      "FOREIGN KEY (source_entity_id) REFERENCES entities(id) ON DELETE CASCADE, " +
+      "FOREIGN KEY (target_entity_id) REFERENCES entities(id) ON DELETE CASCADE, " +
+      "FOREIGN KEY (memory_id) REFERENCES memory_items(id) ON DELETE CASCADE, " +
+      "CHECK (relation IN ('followed','triggered_by','blocked_by','involves','produced','occurred_in'))" +
+      ");",
+  );
+  db.exec("CREATE INDEX IF NOT EXISTS idx_event_relations_source_event ON event_relations(source_event_id);");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_event_relations_memory ON event_relations(memory_id);");
+  migrateMemoryIdForeignKeys(db);
+}
+
+/**
+ * 🔴 补 memory_id 外键（2026-12-04，评审 P1-2）。
+ *
+ * 根因：entity_relations.memory_id 与 entity_links.memory_id 建表时都没有 FK，
+ * 删记忆时这两列不会级联清理 ⇒ 实测积累 966 条幽灵边（端点实体还在，撤销锚点已失效）。
+ * 上一轮只做了数据清理没补约束，不补必复发（评审复测 entity_links 仍有 1 条幽灵）。
+ *
+ * SQLite 不支持 ALTER TABLE ADD CONSTRAINT ⇒ 建新表→拷贝→换名。
+ * 幂等：已有 FK 则跳过；事务内进行，行数对账不平即回滚。
+ */
+function migrateMemoryIdForeignKeys(db: DatabaseSync): void {
+  const needsFk = (table: string): boolean => {
+    const fks = db.prepare(`PRAGMA foreign_key_list(${table})`).all() as Array<{ from: string; table: string }>;
+    return !fks.some((f) => f.from === "memory_id" && f.table === "memory_items");
+  };
+  // entity_relations：整表重建（列固定，含三列扩展）
+  if (needsFk("entity_relations")) {
+    const before = (db.prepare("SELECT COUNT(*) AS c FROM entity_relations").get() as { c: number }).c;
+    db.exec("BEGIN;");
+    try {
+      db.exec(
+        "CREATE TABLE entity_relations_new (" +
+          "id TEXT PRIMARY KEY, source_entity_id TEXT NOT NULL, target_entity_id TEXT NOT NULL, " +
+          "relation TEXT NOT NULL, memory_id TEXT, confidence REAL NOT NULL, created_at TEXT NOT NULL, " +
+          "evidence TEXT, content_hash TEXT, origin TEXT, " +
+          "FOREIGN KEY (source_entity_id) REFERENCES entities(id) ON DELETE CASCADE, " +
+          "FOREIGN KEY (target_entity_id) REFERENCES entities(id) ON DELETE CASCADE, " +
+          "FOREIGN KEY (memory_id) REFERENCES memory_items(id) ON DELETE CASCADE);",
+      );
+      // 丢弃不可溯源行：①幽灵 memory_id（指向已删记忆）②悬空端点（实体已删）。
+      // 两者都无法参与遍历，且历史上因 python 侧 FK=OFF 积累过（1,798 悬空＋966 幽灵）。
+      // 迁移必须能处理这类存量，否则整库开不了；丢弃量计入对账，不静默。
+      db.exec(
+        "INSERT INTO entity_relations_new SELECT id, source_entity_id, target_entity_id, relation, " +
+          "memory_id, confidence, created_at, evidence, content_hash, origin FROM entity_relations " +
+          "WHERE (memory_id IS NULL OR memory_id IN (SELECT id FROM memory_items)) " +
+          "AND source_entity_id IN (SELECT id FROM entities) " +
+          "AND target_entity_id IN (SELECT id FROM entities);",
+      );
+      // 对账：迁移后行数 == 源表中满足 FK 的行数（丢弃量＝不可溯源行，可解释）
+      const kept = (db.prepare(
+        "SELECT COUNT(*) AS c FROM entity_relations WHERE (memory_id IS NULL OR memory_id IN (SELECT id FROM memory_items)) " +
+          "AND source_entity_id IN (SELECT id FROM entities) AND target_entity_id IN (SELECT id FROM entities)",
+      ).get() as { c: number }).c;
+      db.exec("DROP TABLE entity_relations;");
+      db.exec("ALTER TABLE entity_relations_new RENAME TO entity_relations;");
+      const after = (db.prepare("SELECT COUNT(*) AS c FROM entity_relations").get() as { c: number }).c;
+      if (after !== kept) throw new Error(`entity_relations 迁移行数对账不平: 应留 ${kept} 实得 ${after}（原 ${before}）`);
+      db.exec("COMMIT;");
+    } catch (err) {
+      db.exec("ROLLBACK;");
+      throw err;
+    }
+  }
+  // entity_links：复合主键表，同样重建
+  if (needsFk("entity_links")) {
+    db.exec("BEGIN;");
+    try {
+      db.exec(
+        "CREATE TABLE entity_links_new (" +
+          "entity_id TEXT NOT NULL, memory_id TEXT NOT NULL, relation TEXT NOT NULL, " +
+          "confidence REAL NOT NULL, created_at TEXT NOT NULL, " +
+          "PRIMARY KEY (entity_id, memory_id, relation), " +
+          "FOREIGN KEY (entity_id) REFERENCES entities(id) ON DELETE CASCADE, " +
+          "FOREIGN KEY (memory_id) REFERENCES memory_items(id) ON DELETE CASCADE);",
+      );
+      db.exec(
+        "INSERT INTO entity_links_new SELECT entity_id, memory_id, relation, confidence, created_at " +
+          "FROM entity_links WHERE memory_id IN (SELECT id FROM memory_items);",
+      );
+      db.exec("DROP TABLE entity_links;");
+      db.exec("ALTER TABLE entity_links_new RENAME TO entity_links;");
+      db.exec("COMMIT;");
+    } catch (err) {
+      db.exec("ROLLBACK;");
+      throw err;
+    }
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS idx_entity_links_memory ON entity_links(memory_id);");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_entity_relations_source ON entity_relations(source_entity_id);");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_entity_relations_target ON entity_relations(target_entity_id);");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_entity_relations_memory ON entity_relations(memory_id);");
 }
 
 export function parseJsonObject(

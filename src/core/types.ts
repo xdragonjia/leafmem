@@ -152,6 +152,8 @@ export type MemoryRecallResult = {
     navigation?: string;
     /** 🔴 2026-10-21 A-MEM：链接邻居上下文块（跨后端保留通道）。 */
     linked?: string;
+    /** 🔴 2026-12-04 B117：事件缝合卡（同一事件的摘要＋兄弟片段 id 索引）。 */
+    event?: string;
   };
 };
 

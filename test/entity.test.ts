@@ -312,6 +312,19 @@ describe("relation enums (single source of truth)", () => {
 // SqliteEntityStore：生产实现的 keepSemantic / 迁移 / 通道清理（内存版过≠SQLite 版过）
 // ---------------------------------------------------------------------------
 
+
+/** 造真实 memory_items 行（B117 起 memory_id 有 FK，假 id 会被正确拒绝）。 */
+async function seedMemory(dbPath: string, id: string): Promise<void> {
+  const { openSqliteDatabase } = await import("../src/system/sqlite.js");
+  const db = openSqliteDatabase(dbPath);
+  const now = new Date().toISOString();
+  db.prepare(
+    "INSERT OR IGNORE INTO memory_items (id, scope_type, scope_id, kind, content, summary, confidence, importance, source, tags_json, created_at, updated_at) " +
+      "VALUES (?, 'agent', 'workbuddy', 'lesson', '正文', NULL, 0.9, 0.5, 'manual', '[]', ?, ?)",
+  ).run(id, now, now);
+  db.close();
+}
+
 describe("SqliteEntityStore relation semantics", () => {
   it("migration adds evidence/content_hash/origin idempotently on legacy schema", async () => {
     const { openSqliteDatabase } = await import("../src/system/sqlite.js");
@@ -325,6 +338,24 @@ describe("SqliteEntityStore relation semantics", () => {
       "target_entity_id TEXT NOT NULL, relation TEXT NOT NULL, memory_id TEXT, " +
       "confidence REAL NOT NULL, created_at TEXT NOT NULL);",
     );
+    // 🔴 2026-12-04：memory_id 现有 FK（B117 补），测试须造真实 memory_items 行，
+    // 否则迁移会按设计丢弃幽灵行（这正是 966 幽灵边的清理语义）。
+    raw.exec(
+      "CREATE TABLE memory_items (id TEXT PRIMARY KEY, scope_type TEXT NOT NULL, scope_id TEXT NOT NULL, " +
+      "kind TEXT NOT NULL, content TEXT NOT NULL, summary TEXT, confidence REAL NOT NULL, " +
+      "importance REAL NOT NULL, source TEXT NOT NULL, tags_json TEXT NOT NULL, " +
+      "created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
+    );
+    raw.exec(
+      "INSERT INTO memory_items VALUES ('m1','agent','workbuddy','lesson','正文',NULL,0.9,0.5,'manual','[]','2026-01-01','2026-01-01');",
+    );
+    raw.exec(
+      "CREATE TABLE entities (id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, " +
+      "aliases_json TEXT NOT NULL, kind TEXT NOT NULL, metadata_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
+    );
+    for (const id of ["e1", "e2"]) {
+      raw.exec(`INSERT INTO entities VALUES ('${id}','n${id}','n${id}','[]','tool',NULL,'2026-01-01','2026-01-01')`);
+    }
     raw.exec("INSERT INTO entity_relations VALUES ('r_old','e1','e2','caused_by','m1',0.9,'2026-01-01')");
     raw.close();
 
@@ -343,7 +374,9 @@ describe("SqliteEntityStore relation semantics", () => {
   it("keepSemantic keeps live-endpoint semantic edges, drops co_occurs and dangling", async () => {
     const { SqliteEntityStore } = await import("../src/entity/store-sqlite.js");
     const dir = mkdtempSync(join(tmpdir(), "leafmem-relstore-"));
-    const store = new SqliteEntityStore(join(dir, "s.sqlite"));
+    const dbPath = join(dir, "s.sqlite");
+    const store = new SqliteEntityStore(dbPath);
+    await seedMemory(dbPath, "sm1");
     const a = await store.upsertEntity({ name: "sq-a", kind: "tool" });
     const b = await store.upsertEntity({ name: "sq-b", kind: "tool" });
     await store.relate({ sourceEntityId: a.id, targetEntityId: b.id, relation: "caused_by", memoryId: "sm1", confidence: 0.9 });
@@ -362,7 +395,9 @@ describe("SqliteEntityStore relation semantics", () => {
   it("clearRelationsByOrigin and removeRelation work on SQLite", async () => {
     const { SqliteEntityStore } = await import("../src/entity/store-sqlite.js");
     const dir = mkdtempSync(join(tmpdir(), "leafmem-relorigin-"));
-    const store = new SqliteEntityStore(join(dir, "o.sqlite"));
+    const dbPath = join(dir, "o.sqlite");
+    const store = new SqliteEntityStore(dbPath);
+    await seedMemory(dbPath, "sm2");
     const a = await store.upsertEntity({ name: "so-a", kind: "tool" });
     const b = await store.upsertEntity({ name: "so-b", kind: "tool" });
     const c = await store.upsertEntity({ name: "so-c", kind: "tool" });

@@ -9,6 +9,7 @@ import { RetrievalManager } from "../retrieval/manager.js";
 import type { VectorStore } from "../retrieval/vector-store.js";
 import type { MemoryEmbeddingProvider } from "../retrieval/types.js";
 import { openSqliteDatabase } from "../system/sqlite.js";
+import { EventStoreAccessor } from "../event/store.js";
 import { TaskContextManager } from "../task/manager.js";
 import { InMemoryTaskContextStore, SqliteTaskContextStore } from "../task/store.js";
 import type { MemoryInferencer, MemoryStorageBackend } from "../system/types.js";
@@ -254,6 +255,8 @@ export class LeafMem {
   readonly retrieval: RetrievalManager;
   readonly maintenance: MaintenanceManager;
   readonly entityStore: EntityStore | null;
+  /** 事件层存储（B117）；内存后端为 null。 */
+  readonly eventStore: EventStoreAccessor | null;
   readonly entityExtractor: EntityExtractor | null;
 
   /** Serialize mutating operations to prevent read-modify-write races. */
@@ -285,6 +288,10 @@ export class LeafMem {
     this.inferencer = options.inferencer ?? null;
     this.entityStore = options.entityStore ?? null;
     this.entityExtractor = options.entityExtractor ?? null;
+    // 事件层（2026-12-04 B117）：把分片写入的同源经历缝回「同一事件」。
+    // 零 LLM——锚来自正文 `[日期·标题]` 结构（实测覆盖 98.6%）。
+    // 仅 sqlite 后端启用；内存后端无 schema，保持 null（fail-open）。
+    this.eventStore = storageBackend === "sqlite" ? new EventStoreAccessor(sqlitePath, openSqliteDatabase) : null;
     this.active = new ActiveMemoryManager({
       store:
         storageBackend === "memory" || options.store instanceof InMemoryStore
@@ -650,6 +657,12 @@ export class LeafMem {
       await this.deleteRecord(records, id);
       await this.retrieval.deleteVector(id);
       await this.clearEntityLinks(id);
+      // 事件层：脱离簇＋空簇清理（FK 也会级联，但空 event 行需显式清）
+      try {
+        this.eventStore?.detach(id);
+      } catch {
+        // fail-open
+      }
       // Custom (2026-08-10): prune dangling principle.supports references to
       // the deleted record. Every deletion path (MCP govern delete,
       // consolidation scripts, API) lands in forget(), so cleaning here
@@ -1339,6 +1352,7 @@ export class LeafMem {
     // （不占 hits 配额——主命中 8 槽常满，填空位设计永不触发）。邻居是
     // 预组织的高相关子集（同主题/因果/取代前体），单独成块防淹没主结果。
     const linkedContext = await this.formatLinkedNeighbors(hits, 900);
+    const eventContext = this.formatEventCards(hits, 400);
     const graphContext = await this.formatEntityGraphContext(query, hits);
     const navigationContext = formatMemoryNavigation(
       hits.map((hit) => hit.record),
@@ -1357,11 +1371,85 @@ export class LeafMem {
       dynamicContext: dynamicContext || undefined,
       navigationContext: navigationContext || undefined,
       evidence: hits.map((hit) => hit.evidence),
-      layers: graphContext || navigationContext || linkedContext
+      layers: graphContext || navigationContext || linkedContext || eventContext
         ? { graph: graphContext || undefined, navigation: navigationContext || undefined,
-            linked: linkedContext || undefined }
+            linked: linkedContext || undefined, event: eventContext || undefined }
         : undefined,
     };
+  }
+
+  /**
+   * 事件卡（2026-12-04 B117）——「同一事件」的缝合出口。
+   *
+   * 🔴 为什么不把兄弟片全塞进 hits：实测最大簇 38 片正文合计 47,223 字符，
+   * 而注入预算 maxChars=4,000、图扩展 cap=4、每条 ≤220 字 ⇒ 结构性送不达
+   * （独立评审 P0-3；与上轮「送达面」教训同族）。
+   *
+   * 方案：独立通道 layers.event 送「摘要卡＋兄弟 id 索引」，≤400 字，
+   * 不抢图扩展名额；全文按 id 走 memory_recall(action=get) 取。
+   * 原文永远保留可检索——摘要只做索引不做替代（Zep 摘要丢订单号事故的对策）。
+   */
+  /**
+   * 取某记忆所属事件的全簇片段（2026-12-04 B117）。
+   * 事件卡只列前几个 id，其余靠此入口取全——**卡里承诺的入口必须真实存在**。
+   * 入参可以是记忆 id 或事件 id。
+   */
+  getEventFragments(id: string): { event: unknown; fragments: Array<{ id: string; seq: number; summary: string }> } | null {
+    if (!this.eventStore) return null;
+    try {
+      const got = this.eventStore.getEventForMemory(id) ?? (() => {
+        const ev = this.eventStore!.getEvent(id);
+        return ev ? { event: ev, siblings: [] as Array<{ memoryId: string; seq: number }> } : null;
+      })();
+      if (!got) return null;
+      const all = this.eventStore.listFragments(got.event.id);
+      return {
+        event: got.event,
+        fragments: all.map((f) => ({ id: f.memoryId, seq: f.seq, summary: f.summary })),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private formatEventCards(hits: MemorySearchHit[], maxChars: number): string {
+    if (hits.length === 0 || !this.eventStore) return "";
+    try {
+      const seen = new Set<string>();
+      const cards: string[] = [];
+      let used = 0;
+      for (const hit of hits.slice(0, 5)) {
+        const got = this.eventStore.getEventForMemory(hit.record.id);
+        if (!got || seen.has(got.event.id)) continue;
+        const { event, siblings } = got;
+        if (siblings.length === 0) continue; // 单片事件无需缝合
+        seen.add(event.id);
+        // 🔴 预算自适应（实测教训）：12 个完整 UUID 索引长 455 字符 > 400 预算，
+        // 原实现首卡即 break ⇒ 返回空＝「建了但送不达」，与硬截断丢项同族。
+        // 修法＝按剩余预算动态决定列几个 id，**降级而非放弃**；id 用 8 位短前缀
+        // （memory_recall(action=search) 可按前缀定位，全 id 见 hits）。
+        const head =
+          `【同一事件】${event.eventDate} ${event.title.slice(0, 40)}` +
+          `（共 ${event.fragmentCount} 片，本次命中其一）`;
+        const summary = event.summary ? ` 摘要：${event.summary.slice(0, 100)}` : "";
+        const outcome = event.outcome ? ` 结果：${event.outcome.slice(0, 40)}` : "";
+        // 🔴 用完整 id 不用短前缀：短 id 无法直接 action=get，读者会误以为可取（送达面三问③）。
+        // 预算换数量：能列几个列几个，其余给「取全簇」的可执行入口。
+        const budget = maxChars - used - head.length - summary.length - outcome.length - 60;
+        const fit = Math.max(1, Math.floor(budget / 37)); // 36 位 UUID + 分隔符
+        const shown = siblings.slice(0, Math.min(fit, 6)).map((s) => s.memoryId);
+        const more = siblings.length > shown.length
+          ? `…另 ${siblings.length - shown.length} 片（用 memory_recall(action=event, id=${event.id}) 取全簇）`
+          : "";
+        const card = `${head}${summary}${outcome}\n其余片段：${shown.join(",")}${more}`;
+        if (used + card.length > maxChars && cards.length > 0) break;
+        cards.push(card);
+        used += card.length;
+      }
+      return cards.length ? `🧩 事件缝合（命中片段所属的完整事件）:\n${cards.join("\n")}` : "";
+    } catch {
+      return "";
+    }
   }
 
   /**
@@ -1518,6 +1606,31 @@ export class LeafMem {
     await this.retrieval.indexRecord(record);
     await this.syncEntitiesForRecord(record);
     await this.autoLinkRelated(record);
+    this.syncEventAnchor(record);
+  }
+
+  /**
+   * 事件锚同步（2026-12-04 B117）——写入必经汇聚点。
+   *
+   * 为什么在这里：remember / update / 去重合流全部经 syncDerivedState，
+   * 挂在壳层（如 MCP handler）会漏掉不经壳的通道（修复前两问①）。
+   *
+   * 行为：先脱离旧簇（正文改写可能换锚），再按新锚挂接；无锚则不建簇。
+   * fail-open：事件层是增强，异常绝不阻断写入。
+   */
+  private syncEventAnchor(record: MemoryRecord): void {
+    if (!this.eventStore) return;
+    try {
+      this.eventStore.detach(record.id);
+      this.eventStore.attach({
+        memoryId: record.id,
+        summary: record.summary,
+        content: record.content,
+        createdAt: record.createdAt,
+      });
+    } catch {
+      // fail-open
+    }
   }
 
   /**

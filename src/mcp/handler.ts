@@ -62,7 +62,7 @@ export function createMemoryToolSet(params: {
   // ---------------------------------------------------------------------
   // LeafMem closed-loop tool surface (2026-08-09 refactor):
   //   memory_write    — write memory   (remember/commit/task_append/active_distill)
-  //   memory_recall   — recall memory  (recall/search/get/list/task_window/active_get)
+  //   memory_recall   — recall memory  (recall/search/get/list/task_window/active_get/event)
   //   memory_organize — curate memory  (prepare/apply/reflect/profile/decay/calibrate/rebuild)
   //   memory_govern   — manage memory  (update/delete/attribute/pin)
   // ---------------------------------------------------------------------
@@ -74,7 +74,7 @@ export function createMemoryToolSet(params: {
         type: "object",
         additionalProperties: false,
         properties: {
-          action: { type: "string", enum: ["recall", "search", "get", "list", "task_window", "active_get"] },
+          action: { type: "string", enum: ["recall", "search", "get", "list", "task_window", "active_get", "event"] },
           message: { type: "string" },
           query: { type: "string" },
           id: { type: "string" },
@@ -148,7 +148,14 @@ export function createMemoryToolSet(params: {
             profile: await params.memory.active.read("profile", scope),
           };
         }
-        throw new Error("action must be recall, search, get, list, task_window, or active_get");
+        if (action === "event") {
+          // 2026-12-04 B117：取某记忆所属事件的全簇片段（事件卡里承诺的入口，必须真实存在）
+          const id = expectString(args.id, "id");
+          const got = params.memory.getEventFragments(id);
+          if (!got) return { event: null, fragments: [] };
+          return got;
+        }
+        throw new Error("action must be recall, search, get, list, task_window, active_get, or event");
       },
     },
     {
