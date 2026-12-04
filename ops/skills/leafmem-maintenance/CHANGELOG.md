@@ -1,3 +1,8 @@
+## [1.16.1] - 2026-12-04（调度归属纠正：LeafMem 工作挂自己的自动化）
+
+### Fixed
+- 🔴 事件层三步（锚/摘要/关系）原误挂 leafbrain 语义层链 13k1f/g/h——LeafMem 有现成的 leafmem-obs-daily（05:30）与 canary-weekly，挂别人的链既越界又让 GitHub 独立产品空缺。已撤出 leafbrain 链（113 步），改挂 obs-daily 经 `ops/nightly-maintenance.sh` 单入口（M9）；launchd nightly 模板留仓库作产品可选通道，本机不部署（防双跑）。
+
 ## [1.16.0] - 2026-12-04（事件型语义升华 L2，B117 P5）
 
 ### Added

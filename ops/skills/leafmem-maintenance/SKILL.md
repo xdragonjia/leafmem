@@ -1,6 +1,6 @@
 ---
 name: leafmem-maintenance
-version: "1.16.0"
+version: "1.16.1"
 agent_created: true
 author: xiaoxia
 description: >
@@ -206,11 +206,11 @@ description: >
     - **无锚者**：读 `~/.leafmem/event-layer/event_anchor_gap.json`——有 daily-log 标签却无锚＝格式异常须复核；无标签的方法型内容**不建簇**（属 kind 治理）。
     - **效果验收（必跑）**：`node ~/projects/leafmem/ops/eval-event-layer.mjs`——判据＝事件卡送达率、可达视野提升、**无关查询噪声必须 0**。
     - **禁**：把兄弟片全文塞进注入（38 片 47,223 字符 vs 预算 4,000，结构性送不达）；只送摘要＋id 索引，取全用 `action=event`。
-  - **动作（B117 P4）：事件摘要** `node ~/projects/leafmem/ops/daily-event-digest.mjs`（日链 13k1g 已挂，只摘要当日 touched **多片簇**，实测日均 3.8）。
+  - **动作（B117 P4）：事件摘要** `node ~/projects/leafmem/ops/daily-event-digest.mjs`（每日 05:30 obs-daily 单入口，只摘要当日 touched **多片簇**，实测日均 3.8）。
     - 🔴 **max_tokens 必须 ≥8192**：kimi-k3 的 thinking 最少耗 900+ token，1024 会让 `finish_reason=length` 且 content 恒空（实测）；预算是 reasoning＋content 共享。
     - 空 content 按半衰缩输入重试（不静默换模型）；超限簇走分段 map-reduce（最大簇 53,619 字符），**禁硬截断丢弃**。
     - 判据：`ok>0`／`modelUse` 主力占比／摘要含具体数字非空话。
-  - **动作（B117 P5）：事件型语义升华** `node ~/projects/leafmem/ops/event-relation-batch.mjs`（日链 13k1h，≥3片簇增量）。
+  - **动作（B117 P5）：事件型语义升华** `node ~/projects/leafmem/ops/event-relation-batch.mjs`（每日 05:30 obs-daily 单入口，≥3片簇增量）。
     - 🔴 **关系分族**：论元族 involves/produced/occurred_in（事件→实体）＋事件族 followed/triggered_by/blocked_by（事件→事件）；**禁知识型枚举**（对经历实测 0 边＝schema 错位）。
     - 语义闸：produced 只认**新产出**（修改/封装既有文件❌）；involves 只认**事件参与者**（文档内容里的人名❌）；followed 的 evidence 须是时序陈述句。
     - 调优纪律同步骤11：先 `--eval`（6簇分层评测集）人工核 → 裁定 → 才放量。首轮 5%→二轮 0% 错误率。
