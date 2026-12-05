@@ -545,7 +545,10 @@ export class PurposeManager {
 
   /** 评选：置信度/价值/风险加权＋战略对齐加分＋需求轮换防单曲循环。 */
   selectGoal(goals: WorkGoal[], recent: WorkGoal[], drives: Record<WorkNeed, number>): WorkGoal | null {
-    const active = goals.filter((g) => !["rejected", "done", "expired"].includes(g.status));
+    // 🔴 B118（2026-12-05）：confirmed（已采纳结算）也排除——原只排 rejected/done/expired，
+    // 导致已结算目标凭 confidence+learning 加成恒排第一，晨间连续三日重复推送同一目标。
+    // confirmed 语义＝adopted 回执已落（applyOutcome L589），认识已结算，应让位新候选。
+    const active = goals.filter((g) => !["rejected", "done", "expired", "confirmed"].includes(g.status));
     if (active.length === 0) return null;
     const recentNeeds = recent.slice(-3).map((g) => g.domain);
     const scored = active.map((g) => {

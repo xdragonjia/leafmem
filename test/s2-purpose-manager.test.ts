@@ -75,6 +75,19 @@ test("goals: form from materials, select with risk/rotation, outcome learning", 
   // rejected 不再被评选
   const sel2 = pm.selectGoal([rej], [], drives);
   assert.equal(sel2, null);
+  // 🔴 B118 回归：confirmed（已采纳结算）也不再被评选——防已结算目标恒排第一重复推送
+  // 用独立新目标走 adopted→confirmed（避免复用已 rejected 的 sel 快照）
+  const g2 = pm.formGoals([{ text: "发现记忆召回在跨会话场景下漏掉已结算目标，需要修复评选过滤逻辑", source: "thought", owner: "self" }], drives)[0];
+  await pm.saveGoal(g2);
+  const conf = (await pm.applyOutcome(g2, "adopted")).goal;
+  assert.equal(conf.status, "confirmed");
+  const sel3 = pm.selectGoal([conf], [], drives);
+  assert.equal(sel3, null, "confirmed goal must not be re-selected");
+  // 负例守卫：hypothesis 新候选仍可选（防排除过宽把池清空）
+  const fresh = pm.formGoals([{ text: "想弄明白晨间推送重复同一目标的根因并验证修复效果", source: "thought", owner: "self" }], drives);
+  await pm.saveGoal(fresh[0]);
+  const sel4 = pm.selectGoal([...fresh, conf], [], drives);
+  assert.ok(sel4 && sel4.status === "hypothesis", "fresh hypothesis still selectable");
 });
 
 test("drives evolve: decay toward default, persona bias floor, material boost", async () => {
