@@ -133,6 +133,20 @@ else
   echo "⚠️  npm 不可用，跳过打包产物审计"
 fi
 
+# ---- 6.8 CHANGELOG 正文↔版本索引一致性（2026-12-05 立）----
+# 事故同型两次：11-28 根 CHANGELOG 索引漏 3 行、12-05 leafmem-maintenance 索引漏 9 行。
+# 模式「正文与索引双写不同步」：收尾 git status 发现不了，须在此汇聚点机械拦截。
+# 判据/自检：python3 ops/check-changelog-index.py [--self-test]（9 项含事故同型负例）。
+if command -v python3 >/dev/null 2>&1; then
+  if CL_OUT=$(python3 ops/check-changelog-index.py 2>&1); then
+    ok "CHANGELOG 正文↔索引一致"
+  else
+    bad "CHANGELOG 索引不一致:\n$CL_OUT"
+  fi
+else
+  echo "⚠️  python3 不可用，跳过 CHANGELOG 索引审计"
+fi
+
 # ---- 7. package.json 版本与 tag 一致性提示 ----
 VER=$(/usr/bin/python3 -c "import json;print(json.load(open('package.json'))['version'])")
 if git tag -l | grep -q "v$VER"; then ok "git tag v$VER 已存在"; else echo "⚠️  git tag v$VER 尚未创建（发布后建议补打）"; fi
