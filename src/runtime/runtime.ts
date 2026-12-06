@@ -254,20 +254,25 @@ export function createMemoryRuntime(params: {
       // 🔴 B127-W4：§3 到达率指纹——限定 User profile 段内搜索（防 context/experience
       // 字面假阳性，评审隐患6）；独立文件 profile_injection_log.jsonl（不污染 B121
       // injection_log 分母，build_utilization arrival_rate 口径不变）。
-      try {
-        const fs = await import("node:fs");
-        const os = await import("node:os");
-        const path = await import("node:path");
-        const dir = path.join(os.homedir(), ".leafbrain", "ontology", "runs");
-        fs.mkdirSync(dir, { recursive: true });
-        const s3 = profileHard.includes("## §3") ? 1 : 0;
-        fs.appendFileSync(path.join(dir, "profile_injection_log.jsonl"),
-          JSON.stringify({
-            ts: new Date().toISOString(), host: "leafmem-runtime",
-            profile_s3: s3, total_chars: injectedContext.length,
-            total_dropped: totalDropped, scopes: scopes.map((s) => `${s.type}:${s.id}`),
-          }) + "\n");
-      } catch { /* 度量 fail-open：不阻塞召回主链 */ }
+      // 🔴 测试隔离（2026-12-06 实测教训）：npm test 的 console/http 测试走真实
+      // HTTP 路由→runtime，指纹写生产文件＝测试轮混入到达率分母（6 缺轮假告警根因）。
+      // NODE_ENV=test 或 LEAFMEM_NO_INJECTION_LOG=1 时跳过；生产服务两变量均不设。
+      if (process.env.NODE_ENV !== "test" && process.env.LEAFMEM_NO_INJECTION_LOG !== "1") {
+        try {
+          const fs = await import("node:fs");
+          const os = await import("node:os");
+          const path = await import("node:path");
+          const dir = path.join(os.homedir(), ".leafbrain", "ontology", "runs");
+          fs.mkdirSync(dir, { recursive: true });
+          const s3 = profileHard.includes("## §3") ? 1 : 0;
+          fs.appendFileSync(path.join(dir, "profile_injection_log.jsonl"),
+            JSON.stringify({
+              ts: new Date().toISOString(), host: "leafmem-runtime",
+              profile_s3: s3, total_chars: injectedContext.length,
+              total_dropped: totalDropped, scopes: scopes.map((s) => `${s.type}:${s.id}`),
+            }) + "\n");
+        } catch { /* 度量 fail-open：不阻塞召回主链 */ }
+      }
       return {
         ...palaceRecall,
         hits: deliveredHits as typeof palaceRecall.hits,
