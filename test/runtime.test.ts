@@ -92,3 +92,53 @@ test("optional LLM proposal extractor can capture structured memories", async ()
   assert.equal(result.stored.length, 1);
   assert.equal(result.stored[0]!.content, "Alice prefers terse status updates.");
 });
+
+// ── B127-W3/W4（2026-12-06）：总预算＋B115 不变量＋§3 指纹 ──────────────────
+test("W3a 富输入正常轮：profile 硬保留＋hits 在位（total<cap）", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  await memory.active.write({
+    kind: "profile", scope,
+    content: "# 画像\n> 维护纪律噪声\n\n## §3 工作纪律·铁律级\n- 技能加载铁律。\n\n## §1 身份\n- 小龙。",
+  });
+  await memory.remember({ content: "巡察立行立改须巡察办审批单独建台账", scope, kind: "lesson" });
+  const runtime = createMemoryRuntime({ memory, defaultScopes: [scope], maxTotalChars: 12000 });
+  const recall = await runtime.buildRecallContext({ userMessage: "立行立改审批", scopes: [scope] });
+  assert.ok(recall.injectedContext.includes("技能加载铁律"), "profile §3 硬保留");
+  assert.ok(!recall.injectedContext.includes("维护纪律噪声"), "噪声剥离（B125）");
+  assert.ok(recall.hits.length >= 1, "富输入 hits 在位");
+});
+
+test("W3b 负例：cap 压到 palace 被丢 ⇒ hits 同步清空（B115 不变量）", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  await memory.active.write({
+    kind: "profile", scope,
+    content: "## §3 工作纪律·铁律级\n- 铁律条目。",
+  });
+  for (let i = 0; i < 8; i++) {
+    await memory.remember({ content: `巡察整改评估条目${i}：四查十二看阶段评估全面评估督导评估回头看虚假整改六把关`, scope, kind: "lesson" });
+  }
+  // cap=120：profile(~40) 硬保留后余量不足以容纳 palace 层（评审：判据必须真走到丢弃分支）
+  const runtime = createMemoryRuntime({ memory, defaultScopes: [scope], maxTotalChars: 120 });
+  const recall = await runtime.buildRecallContext({ userMessage: "巡察整改评估", scopes: [scope] });
+  assert.ok(recall.injectedContext.includes("铁律条目"), "profile 硬保留");
+  const palaceDropped = !recall.layers?.palace && !recall.layers?.retrieval;
+  assert.ok(palaceDropped, "W3b 前置：cap=120 必须真把 palace/retrieval 压丢（防判据空转）");
+  if (palaceDropped) {
+    assert.equal(recall.hits.length, 0, "丢 palace/retrieval ⇒ hits 必须同步清空（B115 不变量）");
+  } else {
+    // palace 保留时 hits 须在位（同源）
+    assert.ok(recall.hits.length >= 1);
+  }
+});
+
+test("W3c 极小 cap=100：profile 块仍硬保留（允许超，铁律不截）", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  await memory.active.write({ kind: "profile", scope, content: "## §3 工作纪律·铁律级\n- 铁律长条目。".repeat(20) });
+  await memory.remember({ content: "测试记忆条目", scope, kind: "lesson" });
+  const runtime = createMemoryRuntime({ memory, defaultScopes: [scope], maxTotalChars: 100 });
+  const recall = await runtime.buildRecallContext({ userMessage: "测试", scopes: [scope] });
+  assert.ok(recall.injectedContext.includes("铁律长条目"), "极小 cap 下 profile 硬保留不截");
+});

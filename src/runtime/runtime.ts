@@ -73,12 +73,17 @@ export function createMemoryRuntime(params: {
   memory: LeafMem;
   defaultScopes?: MemoryScope[];
   maxRecallChars?: number;
+  maxTotalChars?: number;
   proposalExtractor?: MemoryProposalExtractor;
 }): MemoryRuntime {
   const options: MemoryRuntimeOptions = {
     defaultScopes: params.defaultScopes,
     maxRecallChars: params.maxRecallChars ?? 4_000,
   };
+  // 🔴 B127-W3（2026-12-06）：全链总软预算（评审致命1/2 根治版）。
+  // 硬保留仅 profile 块；其余层按剩余预算整层收放；丢 palace/retrieval ⇒ hits 同步清空
+  //（B115 同源不变量，防「对账说真话注入说假话」慢性毒药）。
+  const maxTotalChars = params.maxTotalChars ?? 12_000;
 
   return {
     async buildRecallContext(turn: MemoryTurnInput) {
@@ -154,9 +159,6 @@ export function createMemoryRuntime(params: {
         params.memory as unknown as { list: (o: { scopes?: unknown[] }) => Promise<Array<Record<string, unknown>>> },
         scopes,
       );
-      const stableContext = [activeLayer, statusPageLayer, navigationLayer]
-        .filter(Boolean).join("\n\n").trim();
-      turn.signal?.throwIfAborted();
       // 🔴 2026-10-21：A-MEM 链接邻居块经 layers.linked 跨后端保留（remote-embeddings
       // 模式 palaceLayer 取 retrieval 后端，memory.recall 的 dynamicContext 被丢）——
       // 在组合层显式并入，保证链接上下文不随后端选择丢失。
@@ -164,7 +166,58 @@ export function createMemoryRuntime(params: {
       // 🔴 2026-12-04 B117：事件卡与 linked 同族——跨后端保留通道，组合层显式并入。
       // 不并入则 remote-emb 模式下随 core.dynamicContext 一起被丢弃（10-21 实测教训）。
       const eventLayer = palaceRecall.layers?.event;
-      const dynamicContext = [taskWindow?.injectedContext, retrievalLayer, palaceLayer, linkedLayer, eventLayer]
+      // 🔴 B127-W3：全层统一预算装配。硬保留＝activeLayer 内 User profile 段（含 §3 铁律）；
+      // context/experience 子块与 statusPage/navigation/task/retrieval/palace/linked/event
+      // 全部参与预算丢弃（低优先先丢：navigation→statusPage→task→retrieval→palace→linked→event）。
+      // 输出顺序保持 stable 在前 dynamic 在后（KV 缓存友好，一期路2 共识）。
+      const profileSegs: string[] = [];
+      const activeRest: string[] = [];
+      for (const block of activeBlocks) {
+        const pi = block.indexOf("User profile:");
+        if (pi >= 0) {
+          const before = block.slice(0, pi).trim();
+          const after = block.slice(pi);
+          // profile 段到下一个已知块标题为止（Active context/Active experience）
+          const ends = [after.indexOf("\nActive context:"), after.indexOf("\nActive experience:")].filter((x) => x >= 0);
+          const cut = ends.length > 0 ? Math.min(...ends) : after.length;
+          profileSegs.push(after.slice(0, cut).trim());
+          const restAfter = after.slice(cut).trim();
+          if (before) activeRest.push(before);
+          if (restAfter) activeRest.push(restAfter);
+        } else {
+          activeRest.push(block);
+        }
+      }
+      const profileHard = profileSegs.join("\n\n").trim();
+      let budgetUsed = profileHard.length;
+      const totalDropped: string[] = [];
+      // 丢弃优先级序列（先丢者在前）；每层整层收放，禁句中截断。
+      const dropOrder: Array<{ name: string; text: string | undefined }> = [
+        { name: "navigation", text: navigationLayer || undefined },
+        { name: "statusPage", text: statusPageLayer || undefined },
+        { name: "task", text: taskWindow?.injectedContext || undefined },
+        { name: "retrieval", text: retrievalLayer },
+        { name: "palace", text: palaceLayer || undefined },
+        { name: "linked", text: linkedLayer || undefined },
+        { name: "event", text: eventLayer || undefined },
+        { name: "activeRest", text: activeRest.join("\n\n") || undefined },
+      ];
+      const keptLayers = new Map<string, string>();
+      // 先按保留优先级（反序＝高优先先占预算）装配：activeRest→event→linked→palace→retrieval→task→statusPage→navigation
+      for (const layer of [...dropOrder].reverse()) {
+        if (!layer.text) continue;
+        if (budgetUsed + layer.text.length + 2 <= maxTotalChars) {
+          keptLayers.set(layer.name, layer.text);
+          budgetUsed += layer.text.length + 2;
+        } else {
+          totalDropped.push(layer.name);
+        }
+      }
+      const stableContext = [profileHard, keptLayers.get("activeRest"), keptLayers.get("statusPage"), keptLayers.get("navigation")]
+        .filter(Boolean).join("\n\n").trim();
+      turn.signal?.throwIfAborted();
+      // 🔴 B127-W3：dynamic 各层取预算装配后的保留集（被丢层不进注入文本）。
+      const dynamicContext = [keptLayers.get("task"), keptLayers.get("retrieval"), keptLayers.get("palace"), keptLayers.get("linked"), keptLayers.get("event")]
         .filter(Boolean)
         .join("\n\n")
         .trim();
@@ -184,7 +237,7 @@ export function createMemoryRuntime(params: {
       const palaceIsRetrieval =
         params.memory.retrieval.backend === "builtin" &&
         params.memory.retrieval.usesRemoteEmbeddings;
-      const deliveredHits = palaceIsRetrieval
+      const deliveredHitsRaw = palaceIsRetrieval
         ? retrievalRecall.hits
             .filter((h) => h.record)
             .map((h) => ({
@@ -193,22 +246,44 @@ export function createMemoryRuntime(params: {
               evidence: (h.metadata as { evidence?: unknown[] } | undefined)?.evidence ?? [],
             }))
         : palaceRecall.hits;
+      // 🔴 B127-W3（评审致命2）：丢 palace/retrieval 层 ⇒ hits 同步清空——
+      // B115 同源不变量扩展到预算丢弃场景（注入无而 hits 有＝对账假阴性复发）。
+      const palaceKept = keptLayers.has("palace") || keptLayers.has("retrieval");
+      const deliveredHits = palaceKept ? deliveredHitsRaw : [];
+      const injectedContext = [stableContext, dynamicContext].filter(Boolean).join("\n\n").trim();
+      // 🔴 B127-W4：§3 到达率指纹——限定 User profile 段内搜索（防 context/experience
+      // 字面假阳性，评审隐患6）；独立文件 profile_injection_log.jsonl（不污染 B121
+      // injection_log 分母，build_utilization arrival_rate 口径不变）。
+      try {
+        const fs = await import("node:fs");
+        const os = await import("node:os");
+        const path = await import("node:path");
+        const dir = path.join(os.homedir(), ".leafbrain", "ontology", "runs");
+        fs.mkdirSync(dir, { recursive: true });
+        const s3 = profileHard.includes("## §3") ? 1 : 0;
+        fs.appendFileSync(path.join(dir, "profile_injection_log.jsonl"),
+          JSON.stringify({
+            ts: new Date().toISOString(), host: "leafmem-runtime",
+            profile_s3: s3, total_chars: injectedContext.length,
+            total_dropped: totalDropped, scopes: scopes.map((s) => `${s.type}:${s.id}`),
+          }) + "\n");
+      } catch { /* 度量 fail-open：不阻塞召回主链 */ }
       return {
         ...palaceRecall,
         hits: deliveredHits as typeof palaceRecall.hits,
-        injectedContext: [stableContext, dynamicContext].filter(Boolean).join("\n\n").trim(),
+        injectedContext,
         stableContext: stableContext || undefined,
         dynamicContext: dynamicContext || undefined,
-        navigationContext: navigationLayer || undefined,
+        navigationContext: keptLayers.get("navigation") || undefined,
         layers: {
           active: activeLayer || undefined,
-          task: taskWindow?.injectedContext || undefined,
-          retrieval: retrievalLayer,
-          palace: palaceLayer || undefined,
+          task: keptLayers.get("task") || undefined,
+          retrieval: keptLayers.get("retrieval"),
+          palace: keptLayers.get("palace") || undefined,
           graph: palaceRecall.layers?.graph,
-          navigation: navigationLayer || undefined,
-          linked: palaceRecall.layers?.linked,
-          event: eventLayer,
+          navigation: keptLayers.get("navigation") || undefined,
+          linked: keptLayers.get("linked"),
+          event: keptLayers.get("event"),
         },
       };
     },

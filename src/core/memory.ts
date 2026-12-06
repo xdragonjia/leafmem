@@ -965,7 +965,7 @@ export class LeafMem {
     scope?: MemoryScope;
     content: string;
     dryRun?: boolean;
-  }): Promise<{ ran: boolean; sectionsBefore: number; sectionsAfter: number; merged: number; content: string }> {
+  }): Promise<{ ran: boolean; sectionsBefore: number; sectionsAfter: number; merged: number; content: string; warnings: ProfileWarning[] }> {
     const scope = options.scope ?? { type: "agent", id: "workbuddy" };
     const dryRun = options.dryRun ?? false;
     const existing = await this.active.read("profile", scope);
@@ -987,6 +987,12 @@ export class LeafMem {
     }
 
     const nextContent = renderProfileSections(preamble, merged);
+    // 🔴 B127-W2（2026-12-06）：写入侧治理告警（提醒非闸门，不阻断写入）。
+    // 评审隐患4：日期只扫 §6 节 body 且按行首日期（条目标记），剪枝日志历史日期留档不算。
+    const warnings = profileGovernanceWarnings(merged, nextContent, this.now());
+    for (const w of warnings) {
+      process.stderr.write(`[leafmem] profile 治理告警 ${w.code}（${w.section}）：${w.detail}\n`);
+    }
     if (!dryRun && nextContent !== existingContent) {
       await this.active.write({
         kind: "profile",
@@ -1001,6 +1007,7 @@ export class LeafMem {
       sectionsAfter: merged.length,
       merged: mergedCount,
       content: dryRun ? nextContent : (await this.active.read("profile", scope))?.content ?? nextContent,
+      warnings,
     };
   }
 
@@ -2261,6 +2268,40 @@ function renderProfileSections(preamble: string, sections: ProfileSection[]): st
     parts.push(`## ${s.title}\n${s.body.replace(/\n+$/, "")}`);
   }
   return parts.join("\n\n") + "\n";
+}
+
+// 🔴 B127-W2（2026-12-06）：画像写入侧治理告警（结构化，便于 maintenance 步骤7 机械分拣）。
+export type ProfileWarning = { code: "section_oversize" | "profile_oversize" | "section6_stale"; section: string; detail: string };
+
+export function profileGovernanceWarnings(
+  sections: ProfileSection[],
+  content: string,
+  now: Date,
+): ProfileWarning[] {
+  const warnings: ProfileWarning[] = [];
+  for (const sec of sections) {
+    if (sec.body.length > 2000) {
+      warnings.push({ code: "section_oversize", section: sec.title, detail: `节正文 ${sec.body.length} 字符超 2000，建议拆分` });
+    }
+  }
+  if (content.length > 6000) {
+    warnings.push({ code: "profile_oversize", section: "(全文)", detail: `画像总长 ${content.length} 字符超 6000，建议剪枝` });
+  }
+  // §6 剪枝提醒：只扫 §6 节 body，按行首日期（条目标记）；「剪枝日志」行是留档不算活跃条目。
+  const s6 = sections.find((s) => s.title.startsWith("§6"));
+  if (s6) {
+    const cutoff = now.getTime() - 30 * 24 * 3600 * 1000;
+    const stale: string[] = [];
+    for (const line of s6.body.split("\n")) {
+      if (/剪枝日志/.test(line)) continue;
+      const m = /^[-*]\s*\[?(\d{4}-\d{2}-\d{2})/.exec(line.trim());
+      if (m && Date.parse(m[1]!) < cutoff) stale.push(m[1]!);
+    }
+    if (stale.length > 0) {
+      warnings.push({ code: "section6_stale", section: s6.title, detail: `§6 含 ${stale.length} 条 >30 天条目（${stale.slice(0, 3).join("、")}…），按维护纪律④剪枝` });
+    }
+  }
+  return warnings;
 }
 
 type ProfileDeltaOp =

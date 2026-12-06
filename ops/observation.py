@@ -25,6 +25,7 @@ import sqlite3
 import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 DB = os.path.expanduser("~/.leafmem/memory.sqlite")
 LOG_DIR = os.environ.get("LEAFMEM_OBSERVATION_LOG") or os.path.join(os.path.expanduser("~"), ".leafmem", "observation")
@@ -135,6 +136,32 @@ def collect(db, now_ms):
         last_reflect = (json.loads(ctx[0] or "{}").get("lastReflectAt"))
     m["last_reflect_at"] = last_reflect
 
+    # 🔴 B127-W4（2026-12-06）：§3 铁律到达率（近7天，独立文件不污染 B121 分母）。
+    # 跨仓读 ~/.leafbrain/ontology/runs/profile_injection_log.jsonl；fail-open：
+    # 缺文件输出「无数据」（None），禁把断链伪装成 0%（B88 纪律）。
+    m["profile_s3_arrival"] = None
+    m["profile_s3_count"] = 0
+    try:
+        pij = Path.home() / ".leafbrain" / "ontology" / "runs" / "profile_injection_log.jsonl"
+        if pij.exists():
+            cutoff_iso = datetime.fromtimestamp((now_ms - 7 * DAY) / 1000, timezone.utc).isoformat()
+            rows = []
+            for line in pij.read_text(encoding="utf-8").splitlines():
+                try:
+                    rec = json.loads(line)
+                except Exception:
+                    continue
+                if rec.get("ts", "") >= cutoff_iso:
+                    # 🔴 生产口径：只算 agent:workbuddy scope 在列的轮（测试 scope/空 scope
+                    # 无画像属正常，混入分母＝到达率失真——12-06 实测 29% 假告警根因）。
+                    if "agent:workbuddy" in (rec.get("scopes") or []):
+                        rows.append(rec)
+            m["profile_s3_count"] = len(rows)
+            if rows:
+                m["profile_s3_arrival"] = round(sum(1 for r in rows if r.get("profile_s3")) / len(rows), 4)
+    except Exception:
+        pass
+
     # decay candidates (informational)
     cutoff = now_ms - 180 * DAY
     recent = now_ms - 90 * DAY
@@ -170,6 +197,15 @@ def judge(cur, prev):
         findings.append(("WARN", f"reflect 超过 10 天未运行（last={cur['last_reflect_at'][:10]}），周检可能未挂接 reflect"))
     if cur["profile_present"] and cur["profile_updated_at"] and (ms(cur["ts"]) - ms(cur["profile_updated_at"])) > 14 * DAY:
         findings.append(("WARN", f"画像超过 14 天未刷新（updated={cur['profile_updated_at'][:10]}）"))
+    # 🔴 B127-W4：§3 到达率（count 原值随行输出，防「全0也报0%」断链伪装；评审隐患5）。
+    if cur.get("profile_s3_count", 0) >= 10:
+        _rate = cur.get("profile_s3_arrival")
+        if _rate is not None and _rate < 0.95:
+            findings.append(("WARN", f"§3 铁律到达率 {_rate:.0%}（近7天 {cur['profile_s3_count']} 轮，count={cur['profile_s3_count']}）——画像注入通道须查"))
+        else:
+            findings.append(("INFO", f"§3 铁律到达率 {_rate:.0%}（近7天 {cur['profile_s3_count']} 轮）"))
+    elif cur.get("profile_present"):
+        findings.append(("INFO", f"§3 到达率样本不足（count={cur.get('profile_s3_count', 0)}<10），暂不判定"))
     # 🔴 2026-12-04：语义边零增长＝步骤 11 批处理触发条件（技能判据的机械读面）
     if prev and "batch_edges" in prev:
         days = (ms(cur["ts"]) - ms(prev["ts"])) / DAY
