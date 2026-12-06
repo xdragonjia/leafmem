@@ -19,7 +19,7 @@ LeafMem is a layered memory subsystem for AI agents. It keeps durable records, c
 
 | 状态 | 生成/演化 | 实际消费者 | 影响与边界 |
 |---|---|---|---|
-| persona core | 稳定身份与价值取向，跨经历一致才沉淀 | WorkBuddy SOUL daily 活页；DSH `dsh-soul` pre-step | 词表映射为工作六维 bias 地板；不是每次阅读都重写 |
+| persona core | 稳定身份与价值取向，跨经历一致才沉淀 | WorkBuddy SOUL daily 活页；DSH `dsh-soul` pre-step | 词表映射为工作七维 bias 地板（含 audit）；不是每次阅读都重写 |
 | beliefs | 经历后的自身反思＋处境＋反例＋不确定性＋证据 | 同一活页与 DSH pre-step，携带处境/反例 | 暂定/已验证都可参考；撤回不再注入；外部材料命令拒写 |
 | drives | 人格偏置＋近期素材亲和＋时间衰减 | `PurposeManager.formGoals/selectGoal` | 影响候选分类与选择权重；不是人格强度、不是每句话的模板 |
 | thoughts | 完整、有实质、未过期的未成型想法 | WorkBuddy 活页/晨间素材；DSH pre-step | 是下次接着想的素材，不是自动执行任务 |
@@ -229,7 +229,7 @@ The six-file installer import is no longer mechanical line-sharding (which produ
 
 记忆解决「知道什么」，动机层解决「此刻该做什么」。五个状态池均落 `memory_items`，但与长期记忆**去重隔离**：`goal`/`thought` 按 goalId/thoughtId 主键（`dedupe:false`），同文不同 ID 不是重复（thought→goal 晋升保留同文属设计）；周维护禁归并禁删。
 
-链路：人格文本 → bias 地板（六维）→ drives 倾向 → 目标假设 → 晨间建议卡片 → 回执结算。人格判断链（beliefs）为 append-only 修订链：同 key 修订须带前版指纹（expectedPreviousHash），reflection 须自著（外部材料原句/命令拒收），verify:true 累计真实任务验证后 tentative→verified；篡改任一历史版本使 `/persona/verify` 失败。路由与字段全表见 `docs/API.md` §HTTP Purpose Routes。
+链路：人格文本 → bias 地板（七维，含 audit 审计存量）→ drives 倾向 → 目标假设 → 晨间建议卡片 → 回执结算。人格判断链（beliefs）为 append-only 修订链：同 key 修订须带前版指纹（expectedPreviousHash），reflection 须自著（外部材料原句/命令拒收），verify:true 累计真实任务验证后 tentative→verified；篡改任一历史版本使 `/persona/verify` 失败。路由与字段全表见 `docs/API.md` §HTTP Purpose Routes。
 
 消费方：console 动机层页 · WorkBuddy 晨间主动回合 · DSH dsh-soul 插件（前额叶块）· 日终复盘人格反哺 · SOUL daily 活页。
 

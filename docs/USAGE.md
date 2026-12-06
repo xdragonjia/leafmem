@@ -29,7 +29,7 @@ DSH 通过官方插件机制接入（无 mcp.json）：`leafmem-agent install ds
 
 ### 2c. 动机层（purpose）
 
-console 侧栏「🧭 动机层」查看人格核心/**人格判断链**/驱动六维/目标池/惦记。动机层按**单 scope** 存储，
+console 侧栏「🧭 动机层」查看人格核心/**人格判断链**/驱动七维（含 audit 审计存量）/目标池/惦记。动机层按**单 scope** 存储，
 UI 选「全部记忆」时默认主宿主 `agent:workbuddy`。API 读路由支持 GET（`?scope=agent:workbuddy`）。
 素材质量三闸：完整性（结构碎片）／性质（助手回执元话语）／时效（与当前设置冲突）。详见 README「动机层」。
 

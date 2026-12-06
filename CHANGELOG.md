@@ -1,3 +1,22 @@
+## [Unreleased] - 2026-12-06（注入面一期/二期＋动机 audit 优先＋素材三源结算：B125–B130）
+
+### Added
+- **B125 画像按节注入**：`formatProfileForInjection`（cap 3800；优先级 §3铁律＞§1身份＞§4约定＞§2偏好＞§5环境；§3 硬保留＋2×cap 绝对硬顶；剥维护纪律噪声；§6 不注入；整节收放禁句中截断；全文指针宿主中立双名）——替换 1500 头部 slice（08-09 上线即带病，§3/§4 铁律 119 天不可达）。
+- **B127-W2 画像写入治理**：mergeProfile 返回结构化 warnings（section_oversize/profile_oversize/section6_stale，§6 行首日期作用域）。
+- **B127-W3 全链总预算**：runtime `maxTotalChars=12000`；硬保留仅 profile 块；层丢弃 navigation→statusPage→task→retrieval→palace→linked→event；**丢 palace/retrieval ⇒ hits 同步清空**（B115 同源不变量扩展到预算场景）。
+- **B127-W4 §3 到达率**：独立 `profile_injection_log.jsonl`（B121 分母不混）＋observation 到达率指标（生产 scope 过滤＋count≥10 守卫）；NODE_ENV=test 隔离测试副作用。
+- **B128 内容级审计**：observation 源→装配复算，§3/§1 不可达＝ALERT（存在性巡检掩盖内容残缺的根治）。
+- **B129 audit 第七维**：WORK_NEEDS 扩 audit（drives 基线 0.35 最高）；selectGoal audit 来源 ×1.5＞learning ×1.35（向内怀疑优先，小龙战略裁定）；formGoals audit 亲和地板 0.6；observation findings 落盘；context 双 scope 去重；console/dsh-soul 七维同步。
+- **B130 audit 素材三源＋结算闭环**：obs 稳定症状键/注入遥测 24h/复盘同族队列（子配额 2/1/1）；断供连续 2 轮→done 缓冲＋素材复现→**reopen**（新 outcome，终态复活防回归永久静音）；`rankGoals` 评分序响应（回退取次优）；`--audit-probe` 阳性探针（observation subprocess，断链＝ALERT）。
+
+### Fixed
+- **B126 惊奇守卫**（leafbrain 侧配套）：空/未命中终态不注惊奇；_ledger_surprises 真消费 kws；DSH 插件 const→let 根修（B121 索引卡兜底自 12-05 从未生效）。
+- save_state 合并读丢 auditMissCount（跨轮缓冲计数须显式保留）。
+
+### Verified
+- 468/468 测试；V4 结算 e2e（缓冲/对偶/reopen）真实 HTTP；goal_key.py Python 镜像 parity 9/9；生产度量零污染。
+- 设计＝outputs/项目/leafmem-productization/design/（B129/B130）＋leafbrain-productization/design/（B125-B127）；git 5f31390→73a7304。
+
 ## [Unreleased] - 2026-12-04（事件层：缝合分片经历＋annotate 实体层，B117）
 
 ### Fixed

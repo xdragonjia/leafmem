@@ -322,8 +322,8 @@ Single-scope state (persona / drives / thoughts / goals). Reads accept GET (`?sc
 | `/v1/purpose/thoughts` | `GET`/`POST` | List pending thoughts |
 | `/v1/purpose/thought` | `POST` | Add thought（fragment → 422） |
 | `/v1/purpose/goals` | `GET`/`POST` | List goal pool |
-| `/v1/purpose/select` | `POST` | Score & select goal from materials |
-| `/v1/purpose/outcome` | `POST` | Settle goal outcome (adopted/ignored/rejected/done) |
+| `/v1/purpose/select` | `POST` | Score & select goal from materials; response `goals` sorted by score desc (B130 rankGoals, fallback takes 2nd-best); audit-source goals ×1.5 (> learning ×1.35) |
+| `/v1/purpose/outcome` | `POST` | Settle goal outcome (adopted/ignored/rejected/done/**reopen**) — reopen revives done/rejected goals when the audit symptom recurs (B130, prevents regression permanent-silence); non-settled goal → error |
 
 **Persona belief**（2026-11-30）: body = `key, statement, reflection, appliesWhen, counterexample,
 uncertainty, sourceId, evidence[], expectedPreviousHash?, verify?`.
