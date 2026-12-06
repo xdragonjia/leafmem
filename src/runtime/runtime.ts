@@ -118,11 +118,27 @@ export function createMemoryRuntime(params: {
       });
       mark("retrievalRecall");
       turn.signal?.throwIfAborted();
-      const activeBlocks = (
+      const activeBlocksRaw = (
         await Promise.all(scopes.map(async (scope) => await params.memory.active.formatRecall(scope)))
       )
         .map((block) => block.trim())
         .filter(Boolean);
+      // 🔴 B129-M5（评审 H4/O4）：per-scope 文档级去重——双 scope（agent:workbuddy
+      // 与 project）同内容 context 双写致每轮重复注入（12-06 注入块实证）。按块内
+      // 各文档段（User profile/Active context/Active experience）内容去重，保序；
+      // 非整块全等（双 scope 仅 context 同而 profile 异时整块去重会漏）。
+      const seenSegs = new Set<string>();
+      const activeBlocks: string[] = [];
+      for (const block of activeBlocksRaw) {
+        const segs = block.split(/\n\n(?=User profile:|Active context:|Active experience:)/);
+        const kept = segs.filter((s) => {
+          const key = s.trim();
+          if (!key || seenSegs.has(key)) return false;
+          seenSegs.add(key);
+          return true;
+        });
+        if (kept.length > 0) activeBlocks.push(kept.join("\n\n"));
+      }
       const activeLayer = activeBlocks.join("\n\n");
       turn.signal?.throwIfAborted();
       mark("activeBlocks");

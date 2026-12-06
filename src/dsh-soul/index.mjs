@@ -29,7 +29,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 export const name = 'soul'
 export const inject = ['agents', 'tools']
 
-const NEED_LABELS = { learn: '弄明白', fix: '修复', improve: '改进', verify: '验证', share: '分享', create: '创造' }
+const NEED_LABELS = { learn: '弄明白', fix: '修复', improve: '改进', verify: '验证', share: '分享', create: '创造', audit: '审计存量' }
 
 export const textOf = content => typeof content === 'string' ? content : (content ?? []).filter(b => b.type === 'text').map(b => b.text).join('\n')
 

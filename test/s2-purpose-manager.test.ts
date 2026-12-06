@@ -401,3 +401,59 @@ test("persona lifecycle: two independent tasks support, replay dedupes, valid co
   assert.equal((await pm.verifyPersona()).ok, true);
   await assert.rejects(() => pm.addPersonaBelief({ ...base, expectedPreviousHash: withdrawn.hash }), /retracted belief/);
 });
+
+// ── B129 audit 第七维＋向内怀疑优先（2026-12-06 小龙战略裁定）──────────────
+test("B129-V1 七维枚举：WORK_NEEDS 含 audit，drives 基线 audit 最高", async () => {
+  const { WORK_DEFAULT_DRIVES, WORK_NEED_LABELS } = await import("../src/core/purpose-manager.js");
+  assert.equal(WORK_NEEDS.length, 7);
+  assert.ok(WORK_NEEDS.includes("audit" as any));
+  assert.equal(WORK_DEFAULT_DRIVES.audit, 0.35);
+  assert.ok(WORK_DEFAULT_DRIVES.audit > WORK_DEFAULT_DRIVES.learn);
+  assert.equal(WORK_NEED_LABELS.audit, "审计存量");
+});
+
+test("B129-V2 真实 ALERT 路由 audit（评审 F2：source=audit 地板，不靠词表）", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const drives = { learn: 0.25, fix: 0.2, improve: 0.25, verify: 0.3, share: 0.15, create: 0.1, audit: 0.35 };
+  // 真实 ALERT 原文（含 share/learn 干扰词），source=audit 必须路由 audit
+  const goals = pm.formGoals([
+    { text: "审计存量（只查证不改动）：画像注入内容级审计：§3 铁律不可达注入预算——B125 同族复发，立即查", source: "audit", owner: "self" },
+    { text: "审计存量（只查证不改动）：recall 回流停滞：3 天 recall_total 无增长，P0-2 反馈回路可能未生效", source: "audit", owner: "self" },
+  ], drives);
+  assert.ok(goals.length >= 1);
+  assert.ok(goals.every((g) => g.domain === "audit"), `audit 素材必须路由 audit 域: ${goals.map(g=>g.domain)}`);
+  // 对照：learn 素材不回归
+  const learnGoals = pm.formGoals([{ text: "想弄明白 MemGPT 机制的原理，调研其记忆分层架构为什么这样设计", source: "thought", owner: "self" }], drives);
+  assert.ok(learnGoals.some((g) => g.domain === "learn"), `learn 对照不回归: ${learnGoals.map(g=>g.domain)}`);
+});
+
+test("B129-V3 audit 来源 ×1.5 略优先 learn ×1.35（非硬序，高分 learn 仍胜）", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const drives = { learn: 0.25, fix: 0.2, improve: 0.25, verify: 0.3, share: 0.15, create: 0.1, audit: 0.35 };
+  const base = { owner: "self" as const, object: "x", intent: "x", confidence: 0.5, value: 0.5, urgency: 0.2, risk: 0.1, status: "hypothesis" as const, attempts: 0, createdAt: 0, lastSeenAt: 0, expiresAt: 0 };
+  const gAudit = { ...base, id: "ga", domain: "audit" as const, evidence: [{ text: "x", source: "audit", at: 0 }] };
+  const gLearn = { ...base, id: "gl", domain: "learn" as const, evidence: [{ text: "x", source: "learning", at: 0 }] };
+  // 同分：audit 胜（×1.5 ＞ ×1.35）
+  const sel = pm.selectGoal([gLearn, gAudit], [], drives);
+  assert.equal(sel?.id, "ga");
+  // 高分 learn 仍胜低分 audit（非硬序）
+  const gLearnHigh = { ...gLearn, id: "glh", confidence: 0.95, value: 0.95 };
+  const gAuditLow = { ...gAudit, id: "gal", confidence: 0.3, value: 0.3 };
+  const sel2 = pm.selectGoal([gAuditLow, gLearnHigh], [], drives);
+  assert.equal(sel2?.id, "glh");
+});
+
+test("B129-O1 守卫：工作 drives 七维完整，evolveDrives 不丢 audit（防 normalizeDrives 空转复发）", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const state = {
+    core: "严谨取证", bias: { audit: 0.2 },
+    drives: { learn: 0.3, fix: 0.2, improve: 0.25, verify: 0.3, share: 0.15, create: 0.1, audit: 0.4 },
+    drivesAt: Date.now(), lastEmotion: "",
+  };
+  const next = pm.evolveDrives(state as any, [{ text: "巡检发现存量问题" }], 0);
+  assert.ok(WORK_NEEDS.every((n) => typeof (next as any)[n] === "number" && Number.isFinite((next as any)[n])), "七维全有限值");
+  assert.ok((next as any).audit >= 0.35, `audit 维不得被丢: ${(next as any).audit}`);
+});

@@ -142,3 +142,19 @@ test("W3c 极小 cap=100：profile 块仍硬保留（允许超，铁律不截）
   const recall = await runtime.buildRecallContext({ userMessage: "测试", scopes: [scope] });
   assert.ok(recall.injectedContext.includes("铁律长条目"), "极小 cap 下 profile 硬保留不截");
 });
+
+test("B129-V5 context 双 scope 去重：同内容只注一遍，不同内容都在", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const s1 = { type: "agent" as const, id: "workbuddy" };
+  const s2 = { type: "project" as const, id: "proj_dedup" };
+  await memory.active.write({ kind: "context", scope: s1, content: "user: 测试问题\nassistant: 测试回答" });
+  await memory.active.write({ kind: "context", scope: s2, content: "user: 测试问题\nassistant: 测试回答" });
+  const runtime = createMemoryRuntime({ memory, defaultScopes: [s1, s2] });
+  const recall = await runtime.buildRecallContext({ userMessage: "测试", scopes: [s1, s2] });
+  const ctxCount = (recall.injectedContext.match(/Active context:/g) || []).length;
+  assert.equal(ctxCount, 1, "双 scope 同内容 context 只注一遍");
+  await memory.active.write({ kind: "context", scope: s2, content: "user: 不同问题\nassistant: 不同回答" });
+  const r2 = await runtime.buildRecallContext({ userMessage: "测试2", scopes: [s1, s2] });
+  const c2 = (r2.injectedContext.match(/Active context:/g) || []).length;
+  assert.equal(c2, 2, "不同内容两份都在");
+});

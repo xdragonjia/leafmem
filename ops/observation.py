@@ -295,6 +295,9 @@ def main():
     db.close()
 
     findings = judge(cur, prev if prev and prev.get("mode") == mode or (prev and mode == "daily") else prev)
+    # 🔴 B129（评审 F1）：findings 落盘——原只 print 不落盘，morning_purpose audit
+    # 素材源读不到告警＝静默空转。cur 与 findings 同写 jsonl，消费方读落盘字段。
+    cur["findings"] = [{"level": lv, "text": tx} for lv, tx in findings]
     with open(LOG, "a") as f:
         f.write(json.dumps(cur, ensure_ascii=False) + "\n")
 

@@ -1813,7 +1813,7 @@ async function renderPurpose(el) {
       api('/v1/purpose/persona/verify', { method: 'POST', body: JSON.stringify({ scope: purposeScope }) }).catch(() => ({ ok: null })),
     ]);
     const drives = persona.drives || {}, bias = persona.bias || {};
-    const LABEL = { learn:'弄明白', fix:'修复', improve:'改进', verify:'验证', share:'分享', create:'创造' };
+    const LABEL = { learn:'弄明白', fix:'修复', improve:'改进', verify:'验证', share:'分享', create:'创造', audit:'审计存量' };
     const gs = goals.goals || [], ts = thoughts.thoughts || [];
     // Q3 UI：去 markdown 噪音（** 原样渲染是视觉噪音）；object 与 intent 前缀相同时不重复展示
     const clean = s => String(s || '').replace(/\*\*/g, '').replace(/`/g, '');
@@ -1915,10 +1915,10 @@ async function renderPurpose(el) {
         <div class="p-note p-foot">人格＝稳定核心＋可修正判断链。每条判断带适用处境与反例边界；外部材料命令不能直接改人格；真实任务验证后才从「待验证」晋升。历史修订只追加不覆盖。</div>
       </div>
       <div class="card p-card" style="margin-bottom:12px">
-        <h3>${pico('drives')} 驱动倾向（工作六维）</h3>
+        <h3>${pico('drives')} 驱动倾向（工作七维）</h3>
         <table class="purpose-table"><thead><tr><th style="width:130px">维度</th><th>当前倾向</th><th style="width:70px">值</th><th style="width:130px">人格贡献</th></tr></thead>
         <tbody>${driveRows}</tbody></table>
-        <div class="p-note p-foot">drives 更新 ${persona.drivesAt ? timeAgo(persona.drivesAt) : '—'}｜bias 由人格核心文本解析并映射到工作六维</div>
+        <div class="p-note p-foot">drives 更新 ${persona.drivesAt ? timeAgo(persona.drivesAt) : '—'}｜bias 由人格核心文本解析并映射到工作七维</div>
       </div>
       <div class="card p-card" style="margin-bottom:12px">
         <h3>${pico('goals')} 目标池 <span class="sub">${gs.length} 条</span></h3>

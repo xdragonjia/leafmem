@@ -12,7 +12,10 @@
  * owner 区分：self（小虾）/owner（小龙）/automation（自动化任务）。
  */
 import {
-  normalizeDrives, deriveDrives, analyzePersona, needAffinity, textSimilarity,
+  // 🔴 B129（评审 O1）：删 normalizeDrives/deriveDrives 死 import——工作 drives
+  // 走 evolveDrives（按 WORK_NEEDS 遍历），不得过社交九维 normalizeDrives（会丢
+  // audit 维，重演 11-30 bias 地板空转）。守卫测试见 s2-purpose-manager.test.ts。
+  analyzePersona, textSimilarity,
   createPurposeState, normalizePurposeState,
   applyPurposeOutcome, planNextFire, evaluatePurposeTick,
   ensurePurposeSchedule, prunePurposeState, DEFAULT_PURPOSE_CONFIG,
@@ -21,22 +24,25 @@ import type { LeafMem } from "./memory.js";
 import type { MemoryRecord, MemoryScope } from "./types.js";
 
 /** 工作域需求维度（surfcore 九维的工作化映射）。 */
-export const WORK_NEEDS = ["learn", "fix", "improve", "verify", "share", "create"] as const;
+export const WORK_NEEDS = ["learn", "fix", "improve", "verify", "share", "create", "audit"] as const;
 export type WorkNeed = (typeof WORK_NEEDS)[number];
 
 export const WORK_NEED_LABELS: Record<WorkNeed, string> = {
   learn: "弄明白", fix: "修复", improve: "改进", verify: "验证", share: "分享", create: "创造",
+  audit: "审计存量",
 };
 
-/** 工作域默认驱动（基线倾向：验证/改进偏高，符合小虾严谨取证人格）。 */
+/** 工作域默认驱动。🔴 B129（2026-12-06 小龙战略裁定「向内怀疑优先」）：
+ * audit 基线 0.35 最高——存量不出问题＞新功能；audit 解决过程完整走十步⊇learn。 */
 export const WORK_DEFAULT_DRIVES: Record<WorkNeed, number> = {
   learn: 0.25, fix: 0.2, improve: 0.25, verify: 0.3, share: 0.15, create: 0.1,
+  audit: 0.35,
 };
 
 /**
  * 🔴 2026-11-30 Q1 修机制空转：analyzePersona 来自移植的社交引擎（PURPOSE_NEEDS 九维：
- * play/learn/install/connect/care/share/identity/create/consume），而 drives 已换工作六维。
- * 原实现 bias 直接返回九维 → deriveDrives 取 bias[工作六维] 时 learn/share/create 外全为 undefined，
+ * play/learn/install/connect/care/share/identity/create/consume），而 drives 已换工作七维（B129 加 audit）。
+ * 原实现 bias 直接返回九维 → deriveDrives 取 bias[工作维] 时 learn/share/create 外全为 undefined，
  * **人格特质对动机几乎无影响**（bias 地板空转）。此处做语义映射，让特质真正参与动机。
  * 映射依据：install(搭建/安装)→fix+improve；connect(连接/协作)→share；care(照护/守护)→verify；
  * identity(身份/自我)→learn；play(玩/探索)→create；consume(消费/吸收)→learn。
@@ -50,6 +56,8 @@ export function biasToWorkNeeds(socialBias: Record<string, number>): Record<Work
     verify: g("care"),
     share: Math.max(g("share"), g("connect")),
     create: Math.max(g("create"), g("play")),
+    // B129：审计存量＝关心(care)＋装维(install)的社交引擎近邻映射。
+    audit: Math.max(g("care"), g("install")),
   };
 }
 
@@ -201,6 +209,11 @@ export function workNeedAffinity(text: string): Record<WorkNeed, number> {
     verify: ["验证", "验收", "测试", "核对", "确认", "判据", "门禁", "复验", "证据", "抽查"],
     share: ["分享", "汇报", "总结", "告诉", "推送", "报告", "发现", "值得"],
     create: ["创建", "新建", "设计", "写", "构建", "生成", "方案", "插件", "技能"],
+    // B129：audit 词表含真实巡检信号词（评审 F2：原理想词表与真实 ALERT 脱节，
+    // 5 条真实 ALERT 仅 1 条路由 audit；补回归/停滞/不可达等真实信号词）。
+    audit: ["巡检", "审计", "存量", "怀疑", "质检", "遗漏", "盲区", "没发现", "一直在跑",
+            "看起来正常", "为什么没", "内容级", "完整性", "回归", "停滞", "未刷新",
+            "不可达", "须查", "复发", "零增长", "陈旧", "到达率"],
   };
   const out = {} as Record<WorkNeed, number>;
   for (const need of WORK_NEEDS) {
@@ -274,7 +287,7 @@ export class PurposeManager {
     const active = [...latestByKey.values()].filter((b) => b.status !== "retracted").sort((a, b) => b.updatedAt - a.updatedAt);
     const head = active.length ? active.reduce((x, y) => x.updatedAt > y.updatedAt ? x : y).hash : "";
     const persona = analyzePersona(core);
-    // bias 映射到工作六维（原返回社交九维致 bias 地板空转，见 biasToWorkNeeds 注释）
+    // bias 映射到工作七维（原返回社交九维致 bias 地板空转，见 biasToWorkNeeds 注释）
     return { core, bias: biasToWorkNeeds(persona.bias), drives, drivesAt, lastEmotion: "", beliefs: active, chainHead: head };
   }
 
@@ -514,6 +527,9 @@ export class PurposeManager {
           && /owner=|due=|下一步并入|销项/.test(m.text)) continue;
       if (/这条是我主动单列的|不做脚注处理|按纪律登记/.test(m.text)) continue;
       const aff = workNeedAffinity(m.text);
+      // 🔴 B129（评审 F2）：source=audit 素材给 audit 亲和地板 0.6——巡检告警是
+      // 结构化信号，域判定不靠词表碰运气（ALERT 文本天然含 share/learn 词会抢路由）。
+      if (m.source === "audit") aff.audit = Math.max(aff.audit, 0.6);
       let best: WorkNeed = "share"; let bestScore = -1;
       for (const n of WORK_NEEDS) { const s = aff[n] * (0.35 + (drives[n] ?? 0)); if (s > bestScore) { bestScore = s; best = n; } }
       if (bestScore <= 0) continue;
@@ -558,6 +574,10 @@ export class PurposeManager {
       if (recentNeeds.includes(g.domain)) w *= 0.72; // 轮换
       // 主动学习的新鲜认识优先于台账复述；仅候选/元数据/骨架不给此加成。
       if (g.evidence?.some((e) => e.source === "learning")) w *= 1.35;
+      // 🔴 B129（小龙裁定「向内怀疑优先」）：audit 来源 ×1.5 ＞ learning ×1.35——
+      // 存量不出问题＞新功能；audit 解决过程完整走十步⊇learn。只保留来源加成
+      // （评审 H2：撤域×1.15 防叠加 1.46 碾压 learn，「略优先」非绝对硬序）。
+      if (g.evidence?.some((e) => e.source === "audit")) w *= 1.5;
       // 🔴 高风险硬闸（S6 验收补，2026-11-29）：risk≥0.5 的 fix/create  goal 强制降为
       // 建议态（domain 改 share/verify），不能擅自执行——surfcore「高风险只能问」同构。
       // 原注释承诺但无代码＝缺口；morning_purpose 建议态是下游兜底，此处是源头硬闸。
