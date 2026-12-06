@@ -105,10 +105,15 @@ export class ActiveMemoryManager {
     // back into recall, so distilled knowledge never guided the agent — a
     // dead loop. Capped to keep the active layer from crowding out hits.
     const profile = await this.read("profile", scope);
+    // 🔴 B125（2026-12-06）：头部硬截断 1500 → 按节优先级选取（§3 铁律硬保留）。
+    // 原 clampChars 头部 slice 恰好保住 §1§2、丢掉 §3§4 铁律/约定——B113/B118v2
+    // 「头部硬截断丢关键段」同族第 3 处。设计＝leafbrain-productization/design/
+    // 注入面完善-B125B126-设计-20261206.md（独立评审 0 致命 7 隐患全采纳）。
+    const profileText = profile?.content.trim()
+      ? formatProfileForInjection(profile.content.trim())
+      : "";
     const blocks = [
-      profile?.content.trim()
-        ? `User profile:\n${clampChars(profile.content.trim(), 1500)}`
-        : "",
+      profileText ? `User profile:\n${profileText}` : "",
       context?.content.trim()
         ? `Active context:\n${context.content.trim()}`
         : "",
@@ -154,4 +159,91 @@ function clampChars(content: string, maxChars: number): string {
     return content;
   }
   return content.slice(0, maxChars).trimEnd();
+}
+
+// ── B125 画像按节注入（2026-12-06）──────────────────────────────────────────
+// 范式＝B121v2 结构化限额：整节收放（禁句中截断）/安全类硬保留/跳过非 break/
+// 全文指针。外部依据＝Letta memory blocks（每块 limit＋整理非截断）。
+const PROFILE_INJECTION_MAX_CHARS = 3800;
+const PROFILE_FULLTEXT_POINTER =
+  "（画像节选，全文：memory_recall / leafmem_memory_recall(action=active_get)）";
+// 节优先级：§3 铁律(0)＞§1 身份(1)＞§4 约定(2)＞§2 偏好(3)＞§5 环境(4)。
+// §6 动态项目不注入（BACKLOG 承载）；未知节保守丢弃＋stderr 告警（防静默吞新节）。
+const PROFILE_SECTION_PRIORITY: Record<string, number> = { "3": 0, "1": 1, "4": 2, "2": 3, "5": 4 };
+
+export function formatProfileForInjection(
+  content: string,
+  cap: number = PROFILE_INJECTION_MAX_CHARS,
+): string {
+  const text = content.trim();
+  if (!text) return "";
+  const firstSection = text.search(/^## /m);
+  if (firstSection === -1) {
+    // 自由格式降级：按行整行收放（禁头部 slice/句中截断），超限附指针。
+    return assembleWholeUnits(text.split("\n"), cap, "\n");
+  }
+  // 剥噪：首个 ## 之前＝标题＋维护纪律（编辑规范，非用户事实）。
+  const bodyText = text.slice(firstSection);
+  const parts = bodyText.split(/(?=^## )/m).filter((s) => s.trim());
+  const sections: Array<{ priority: number; body: string }> = [];
+  let excluded = false;
+  for (const part of parts) {
+    const m = part.match(/^## §(\d+)/);
+    const priority = m ? PROFILE_SECTION_PRIORITY[m[1]] : undefined;
+    if (priority === undefined) {
+      excluded = true;
+      if (m) {
+        process.stderr.write(`[leafmem] profile §${m[1]} 不在注入优先级表，已丢弃（全文走 active_get）\n`);
+      }
+      continue;
+    }
+    sections.push({ priority, body: part.trim() });
+  }
+  if (sections.length === 0) {
+    return assembleWholeUnits(parts.map((p) => p.trim()), cap, "\n\n");
+  }
+  sections.sort((a, b) => a.priority - b.priority);
+  const kept: string[] = [];
+  let used = 0;
+  let dropped = excluded;
+  const hardCap = cap * 2; // §3 绝对硬顶（Taleb：防膨胀 §3 无界全量注入）
+  for (const sec of sections) {
+    const cost = sec.body.length + 2;
+    if (sec.priority === 0) {
+      if (used + cost <= hardCap) {
+        kept.push(sec.body); used += cost;
+      } else {
+        // 超硬顶：§3 节内按行收放＋告警（不静默全注）。
+        process.stderr.write(`[leafmem] profile §3 超绝对硬顶 ${hardCap}，节内按行收放\n`);
+        const lines = sec.body.split("\n");
+        const room = Math.max(0, hardCap - used);
+        const sub: string[] = [];
+        let u = 0;
+        for (const line of lines) {
+          if (u + line.length + 1 <= room) { sub.push(line); u += line.length + 1; }
+          else { dropped = true; }
+        }
+        kept.push(sub.join("\n")); used += u;
+        dropped = true;
+      }
+      continue;
+    }
+    if (used + cost <= cap) { kept.push(sec.body); used += cost; }
+    else { dropped = true; } // 跳过非 break：后续小节仍可入（B121v2 同构）
+  }
+  const body = kept.join("\n\n");
+  return dropped ? `${body}\n${PROFILE_FULLTEXT_POINTER}` : body;
+}
+
+function assembleWholeUnits(units: string[], cap: number, sep: string): string {
+  const kept: string[] = [];
+  let used = 0;
+  let dropped = false;
+  for (const unit of units) {
+    const cost = unit.length + sep.length;
+    if (used + cost <= cap) { kept.push(unit); used += cost; }
+    else { dropped = true; }
+  }
+  const body = kept.join(sep).trim();
+  return dropped && body ? `${body}\n${PROFILE_FULLTEXT_POINTER}` : body;
 }
