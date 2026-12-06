@@ -130,6 +130,43 @@ def collect(db, now_ms):
     m["profile_present"] = prof is not None
     m["profile_updated_at"] = prof[1] if prof else None
     m["profile_sections"] = prof[0].count("## ") if prof else 0
+    # 🔴 B128（2026-12-06 小龙追问「为什么119天没发现」后立）：画像注入**内容级**审计。
+    # 原巡检只有存在性/新鲜度判据（present/sections/14天），违反「存在性断言冒充有效性」
+    # 纪律——画像每周被"检查"但检查的是"在不在"不是"对不对"。本判据直接复算注入算法
+    # 的输入输出：源文档高优先节（§3铁律/§1身份）是否真能进注入预算。
+    m["profile_injection_audit"] = None
+    if prof:
+        try:
+            content = prof[0]
+            # 与 formatProfileForInjection 同口径：剥首个 ## 前噪声，按节优先级装配 cap=3800
+            import re as _re
+            first = content.find("## ")
+            body = content[first:] if first >= 0 else content
+            secs = _re.split(r"(?m)(?=^## )", body)
+            prio = {"3": 0, "1": 1, "4": 2, "2": 3, "5": 4}
+            ranked = []
+            for s in secs:
+                mm = _re.match(r"^## §(\d+)", s.strip())
+                if mm and mm.group(1) in prio:
+                    ranked.append((prio[mm.group(1)], s.strip()))
+            ranked.sort(key=lambda x: x[0])
+            used, kept_titles, dropped_titles = 0, [], []
+            for p, s in ranked:
+                cost = len(s) + 2
+                if p == 0 or used + cost <= 3800:
+                    kept_titles.append(s.split("\n")[0][:20]); used += cost
+                else:
+                    dropped_titles.append(s.split("\n")[0][:20])
+            has_s3 = any("§3" in t for t in kept_titles)
+            has_s1 = any("§1" in t for t in kept_titles)
+            m["profile_injection_audit"] = {
+                "source_chars": len(content), "injected_chars": used,
+                "s3_reachable": has_s3, "s1_reachable": has_s1,
+                "dropped": dropped_titles,
+                "noise_preamble_chars": first if first >= 0 else 0,
+            }
+        except Exception:
+            pass
     ctx = db.execute("SELECT metadata_json FROM active_documents WHERE kind='context' AND scope_id=?", (SCOPE,)).fetchone()
     last_reflect = None
     if ctx:
@@ -197,6 +234,18 @@ def judge(cur, prev):
         findings.append(("WARN", f"reflect 超过 10 天未运行（last={cur['last_reflect_at'][:10]}），周检可能未挂接 reflect"))
     if cur["profile_present"] and cur["profile_updated_at"] and (ms(cur["ts"]) - ms(cur["profile_updated_at"])) > 14 * DAY:
         findings.append(("WARN", f"画像超过 14 天未刷新（updated={cur['profile_updated_at'][:10]}）"))
+    # 🔴 B128 内容级审计判定：高优先节不可达＝ALERT（不是 WARN——铁律丢 119 天无人知
+    # 的教训：存在性全绿掩盖内容残缺，此类必须最高级告警）。
+    _pa = cur.get("profile_injection_audit")
+    if _pa:
+        if not _pa["s3_reachable"]:
+            findings.append(("ALERT", f"画像注入内容级审计：§3 铁律不可达注入预算（源 {_pa['source_chars']} 字符，装配 {_pa['injected_chars']}）——B125 同族复发，立即查 formatProfileForInjection"))
+        elif not _pa["s1_reachable"]:
+            findings.append(("ALERT", f"画像注入内容级审计：§1 身份不可达注入预算——立即查"))
+        elif _pa["dropped"]:
+            findings.append(("WARN", f"画像注入有节被丢（{'、'.join(_pa['dropped'])}）——确认是否预期（§6 不注入属预期）"))
+        else:
+            findings.append(("INFO", f"画像注入内容级审计 PASS（源 {_pa['source_chars']}→装配 {_pa['injected_chars']} 字符，§3/§1 可达，噪声 {_pa['noise_preamble_chars']} 字符已剥）"))
     # 🔴 B127-W4：§3 到达率（count 原值随行输出，防「全0也报0%」断链伪装；评审隐患5）。
     if cur.get("profile_s3_count", 0) >= 10:
         _rate = cur.get("profile_s3_arrival")
