@@ -297,6 +297,29 @@ def main():
     findings = judge(cur, prev if prev and prev.get("mode") == mode or (prev and mode == "daily") else prev)
     # 🔴 B129（评审 F1）：findings 落盘——原只 print 不落盘，morning_purpose audit
     # 素材源读不到告警＝静默空转。cur 与 findings 同写 jsonl，消费方读落盘字段。
+    # 🔴 B130（评审 A5/H2/H3）：audit 素材链阳性探针——检测机制必须自检可被触发，
+    # 否则只是安慰剂（Taleb：静默全绿＝119 天事故同构）。
+    # 时序：探针读 OBS_LOG 末行——上一轮已落盘（本轮 cur 尚未 append），上一轮有
+    # ALERT 而素材链断＝真阳性；本轮新 ALERT 的探针覆盖在下一轮（每轮必跑，不漏）。
+    # 通道：subprocess 调技能侧契约化入口（不 import 技能文件——耦合方向产品仓→
+    # 技能入口）；断链/超时/文件缺失→ALERT 而非静默绿。只断言 obs 来源子集。
+    probe_script = os.environ.get("MORNING_PROBE_SCRIPT") or os.path.join(
+        os.path.expanduser("~"), ".workbuddy", "skills",
+        "daily-retrospective", "scripts", "morning_purpose.py")
+    try:
+        import subprocess
+        pr = subprocess.run([sys.executable, probe_script, "--audit-probe"],
+                            capture_output=True, text=True, timeout=30)
+        if pr.returncode != 0:
+            raise RuntimeError(f"probe exit={pr.returncode}: {(pr.stderr or pr.stdout)[:80]}")
+        pd = json.loads(pr.stdout.strip().splitlines()[-1]) if pr.stdout.strip() else {}
+        if not pd.get("ok"):
+            findings.append(("ALERT", f"audit 素材链断裂：obs 告警 {pd.get('obs_alerts')} 条但素材产出 {pd.get('obs_materials')} 条——晨间向内怀疑通道失效，立即查 morning_purpose._obs_audit_materials"))
+        else:
+            findings.append(("INFO", f"audit 素材链阳性探针 PASS（obs 告警 {pd.get('obs_alerts')}→素材 {pd.get('obs_materials')}）"))
+    except Exception as e:
+        findings.append(("ALERT", f"audit 探针断链（{str(e)[:60]}）——技能侧 morning_purpose.py --audit-probe 不可达，向内怀疑通道失去自检"))
+    # 🔴 B129（评审 F1）：findings 落盘（含探针）——morning_purpose audit 素材源读落盘字段。
     cur["findings"] = [{"level": lv, "text": tx} for lv, tx in findings]
     with open(LOG, "a") as f:
         f.write(json.dumps(cur, ensure_ascii=False) + "\n")

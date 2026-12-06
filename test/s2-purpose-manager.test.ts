@@ -457,3 +457,52 @@ test("B129-O1 守卫：工作 drives 七维完整，evolveDrives 不丢 audit（
   assert.ok(WORK_NEEDS.every((n) => typeof (next as any)[n] === "number" && Number.isFinite((next as any)[n])), "七维全有限值");
   assert.ok((next as any).audit >= 0.35, `audit 维不得被丢: ${(next as any).audit}`);
 });
+
+// ── B130（2026-12-06）：rankGoals 评分序＋reopen 终态复活 ──────────────────
+test("B130-V3 rankGoals 评分降序＝selectGoal 首选一致＋独立手算权重例", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const drives = { learn: 0.25, fix: 0.2, improve: 0.25, verify: 0.3, share: 0.15, create: 0.1, audit: 0.35 };
+  const base = { owner: "self" as const, object: "x", intent: "x", confidence: 0.5, value: 0.5, urgency: 0.2, risk: 0.1, status: "hypothesis" as const, attempts: 0, createdAt: 0, lastSeenAt: 0, expiresAt: 0 };
+  const gAudit = { ...base, id: "ga", domain: "audit" as const, evidence: [{ text: "x", source: "audit", at: 0 }] };
+  const gLearn = { ...base, id: "gl", domain: "learn" as const, evidence: [{ text: "x", source: "learning", at: 0 }] };
+  const gShare = { ...base, id: "gs", domain: "share" as const, evidence: [{ text: "x", source: "thought", at: 0 }] };
+  const ranked = pm.rankGoals([gShare, gLearn, gAudit], [], drives);
+  assert.equal(ranked[0].id, "ga", "评分序首位＝audit（×1.5）");
+  assert.equal(ranked[1].id, "gl", "次位＝learn（×1.35）");
+  assert.equal(ranked[2].id, "gs");
+  const sel = pm.selectGoal([gShare, gLearn, gAudit], [], drives);
+  assert.equal(sel?.id, ranked[0].id, "rankGoals 首位＝selectGoal 首选");
+  // 独立手算权重（G2：防同源公式恒真）：gAudit w=(0.55+0.35+0.175-0.025)*(0.65+0.55*0.35)*1.5
+  // =1.05*0.8425*1.5=1.3269…；gLearn w=1.05*(0.65+0.55*0.25)*1.35=1.05*0.7875*1.35=1.1159…
+  assert.ok(1.05 * 0.8425 * 1.5 > 1.05 * 0.7875 * 1.35, "手算：audit＞learn");
+  // rankGoals 不改形（H1：高风险变形仅在 selectGoal 最终选中时做）
+  const gRisk = { ...base, id: "gr", domain: "fix" as const, risk: 0.6, evidence: [{ text: "x", source: "thought", at: 0 }] };
+  const ranked2 = pm.rankGoals([gRisk], [], drives);
+  assert.equal(ranked2[0].domain, "fix", "rankGoals 不得变形 domain");
+  assert.equal(ranked2[0].intent, "x", "rankGoals 不得加前缀");
+});
+
+test("B130-F3 reopen：done 终态素材复现可复活（防回归永久静音）", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const drives = { learn: 0.25, fix: 0.2, improve: 0.25, verify: 0.3, share: 0.15, create: 0.1, audit: 0.35 };
+  const goals = pm.formGoals([{ text: "审计存量（只查证不改动）：巡检告警：测试症状键", source: "audit", owner: "self" }], drives);
+  assert.ok(goals.length >= 1);
+  const saved = await pm.saveGoal(goals[0]);
+  await pm.applyOutcome(saved, "done", "b130-test-done");
+  const doneGoal = (await pm.listGoals()).find((g) => g.id === saved.id);
+  assert.equal(doneGoal?.status, "done");
+  // reopen：重置 hypothesis＋TTL 续期
+  const { goal: reopened } = await pm.applyOutcome(doneGoal!, "reopen", "b130-test-reopen-ep1");
+  assert.equal(reopened.status, "hypothesis");
+  assert.ok(reopened.expiresAt > Date.now(), "reopen 须续期 TTL");
+  // 幂等：同 receiptKey 重试不增 attempts
+  const again = await pm.applyOutcome(reopened, "reopen", "b130-test-reopen-ep1");
+  assert.ok(again.idempotent);
+  // reopen 后回评选池
+  const sel = pm.selectGoal(await pm.listGoals(), [], drives);
+  assert.equal(sel?.id, saved.id, "reopen 后须可再评选");
+  // 非终态 reopen 须拒
+  await assert.rejects(() => pm.applyOutcome(reopened, "reopen", "b130-test-reopen-invalid"), /settled/);
+});

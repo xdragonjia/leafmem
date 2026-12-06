@@ -154,14 +154,18 @@ export async function handlePurposeRoutes(
     const candidates = await pm.listGoals();
     // listGoals 是最近更新降序；最近曝光窗口必须取列表头而非旧尾部。
     const selected = pm.selectGoal(candidates, candidates.slice(0, 5), drives);
-    json(res, 200, { drives, goals: candidates, selected, dryRun }); return;
+    // 🔴 B130（评审 H3/H1）：响应 goals 按评分降序——morning_purpose 回退取次优
+    // 而非池序（原池序＝更新降序，回退可能跳过次优）。recent 曝光窗口仍用池序头部，
+    // rankGoals 只排序不改形（高风险变形仅在 selectGoal 最终选中时做）。
+    const ranked = pm.rankGoals(candidates, candidates.slice(0, 5), drives);
+    json(res, 200, { drives, goals: ranked, selected, dryRun }); return;
   }
   // 回执学习
   if (path === "/v1/purpose/outcome") {
     const goalId = String(body.goalId ?? "");
     const receiptKey = String(body.receiptKey ?? "");
-    const outcome = String(body.outcome ?? "") as "adopted" | "ignored" | "rejected" | "done";
-    if (!goalId || !["adopted", "ignored", "rejected", "done"].includes(outcome)) {
+    const outcome = String(body.outcome ?? "") as "adopted" | "ignored" | "rejected" | "done" | "reopen";
+    if (!goalId || !["adopted", "ignored", "rejected", "done", "reopen"].includes(outcome)) {
       json(res, 400, { error: "goalId and valid outcome required" }); return;
     }
     const goals = await pm.listGoals();

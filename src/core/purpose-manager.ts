@@ -591,8 +591,29 @@ export class PurposeManager {
     return scored[0]?.g ?? null;
   }
 
-  /** 幂等回执：相同 receiptKey 重试不增加 attempts；同键异结论返回冲突。 */
-  async applyOutcome(goal: WorkGoal, outcome: "adopted" | "ignored" | "rejected" | "done", receiptKey = ""): Promise<{ goal: WorkGoal; idempotent: boolean }> {
+  /** 🔴 B130（评审 H1）：评分排序只读不改形——高风险变形仅在 selectGoal 最终选中时做。
+   *  供 select 路由响应 goals 字段排序（回退取评分次优）；recent 曝光窗口仍用池序头部。 */
+  rankGoals(goals: WorkGoal[], recent: WorkGoal[], drives: Record<WorkNeed, number>): WorkGoal[] {
+    const active = goals.filter((g) => !["rejected", "done", "expired", "confirmed"].includes(g.status));
+    const recentNeeds = recent.slice(-3).map((g) => g.domain);
+    const scored = active.map((g) => {
+      let w = 0.55 + g.confidence * 0.7 + g.value * 0.35 - g.risk * 0.25;
+      w *= 0.65 + 0.55 * (drives[g.domain] ?? 0);
+      if (g.alignsTo) w *= 1.2;
+      if (recentNeeds.includes(g.domain)) w *= 0.72;
+      if (g.evidence?.some((e) => e.source === "learning")) w *= 1.35;
+      if (g.evidence?.some((e) => e.source === "audit")) w *= 1.5;
+      if (g.risk >= 0.5 && (g.domain === "fix" || g.domain === "create")) w *= 0.6;
+      return { g, w };
+    });
+    scored.sort((a, b) => b.w - a.w);
+    return scored.map((s) => s.g);
+  }
+
+  /** 幂等回执：相同 receiptKey 重试不增加 attempts；同键异结论返回冲突。
+   *  🔴 B130（评审 F3）：reopen＝done/rejected 终态复活（素材复现时重置 hypothesis）——
+   *  无 reopen 则自动结算后同症状回归永久静音（B128「119 天无人知」机械复刻）。 */
+  async applyOutcome(goal: WorkGoal, outcome: "adopted" | "ignored" | "rejected" | "done" | "reopen", receiptKey = ""): Promise<{ goal: WorkGoal; idempotent: boolean }> {
     const key = receiptKey.trim();
     const records = await this.memory.list({ scopes: [this.scope], limit: 5000 });
     const current = records.find((r) => r.kind === "goal" && r.metadata?.goalId === goal.id);
@@ -613,6 +634,14 @@ export class PurposeManager {
     else if (outcome === "ignored") { next.confidence = Math.max(0.05, stored.confidence - 0.01); }
     else if (outcome === "rejected") { next.confidence = Math.max(0.05, stored.confidence - 0.03); next.status = "rejected"; }
     else if (outcome === "done") { next.status = "done"; }
+    else if (outcome === "reopen") {
+      // 终态复活：重置 hypothesis＋TTL 续期（新 episode）；confidence 保留学习值。
+      if (!["done", "rejected", "expired"].includes(stored.status)) {
+        throw new Error("reopen only applies to settled goals");
+      }
+      next.status = "hypothesis";
+      next.expiresAt = Date.now() + 7 * 86_400_000;
+    }
     if (key) next.outcomeReceipts = [...receipts, { key, outcome, at: new Date().toISOString() }].slice(-50);
     const verified = await this.persistGoal(next, true);
     if (verified.status !== next.status || verified.attempts !== next.attempts
