@@ -29,7 +29,12 @@ shippable_only() {
     f="${line%%:*}"
     if [[ ! -e "$f" ]]; then echo "$line"; continue; fi
     # git 跟踪源码∪公开 ops 域∪dist；未跟踪运行记录仍由 npm/zip 内容域审计。
-    if [[ "$f" == dist/* || "$f" == ops/* ]]; then echo "$line"; continue; fi
+    # 🔴 2026-12-07 修：ops/* 白名单须排除 gitignore 的运行产物（runs/ 等）——
+    #    11-23 修复意图即「运行产物不算发布面」，但 ops/* 整目录放行把
+    #    ops/skills/*/runs/*.json（已 ignore、跟踪数 0）重新放进判定域，
+    #    今晨巡检新生成的 runs 文件即触发假阳性阻断 push（实证 pattern_compliance_20261207.json）。
+    if [[ "$f" == dist/* ]]; then echo "$line"; continue; fi
+    if [[ "$f" == ops/* ]] && ! git check-ignore -q -- "$f" 2>/dev/null; then echo "$line"; continue; fi
     git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 && echo "$line"
   done
 }
@@ -90,7 +95,7 @@ else ok "无 design/ 项目档案入库"; fi
 if [[ -d design ]]; then
   bad "工作树存在 design/（即使未跟踪也须迁移/清理，防误提交）"
 fi
-PATH_HITS=$(path_hits)
+PATH_HITS=$(path_hits | shippable_only)
 # 禁止尾接 grep -q：pipefail 下首行早退会 SIGPIPE 上游，有命中也会假绿。
 if [[ -n "$PATH_HITS" ]]; then
   bad "公开源码/文档含本机绝对路径或真实运行库路径:\n$PATH_HITS"
