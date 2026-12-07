@@ -160,6 +160,9 @@ test("thoughtIntegrityCheck: fragments rejected, complete sentences pass", () =>
     "我突然想到一个改进点：晨间回合应该加战略对齐素材。",
     "这个门禁判据回头要补，下次记得验证消费侧。",
     "B104 修复完成后晨间卡片才能输出完整建议，需要跟踪。",
+    // 🔴 2026-12-07 假阳性回归：合法「把/被」起句处置问句不得被 truncated-head-particle 误杀
+    "把现有门禁断言逐条映射成区分哪一维失败类型的向量后，其秩是否等于我声明的状态维度？",
+    "被 B104 判为碎片的合法问句，应当复核正则是否过宽而不是改写句子绕过。",
   ];
   for (const v of valid) {
     const r = thoughtIntegrityCheck(v);

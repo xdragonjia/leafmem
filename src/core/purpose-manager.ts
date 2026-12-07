@@ -172,7 +172,11 @@ export function thoughtIntegrityCheck(text: string): { ok: boolean; reason: stri
   const asterisks = (t.match(/\*\*/g) ?? []).length;
   if (asterisks % 2 === 1) return { ok: false, reason: "unclosed-markdown-bold" };
   // 截断头助词：仅匹配真正不能起句的助词/连词（这/那/此/该/本 是合法指示代词起句，排除）
-  if (/^(的|和|与|或|了|着|过|把|被|并|而|但|却|就|才|又|也|都|还|更|及|等|之)/.test(t)) return { ok: false, reason: "truncated-head-particle" };
+  // 🔴 2026-12-07 假阳性修复：「把/被」移出黑名单——二者可合法起处置祈使句
+  //    （「把现有门禁断言逐条映射成…」「被判为碎片的合法问句应复核」），
+  //    原正则把 B104 学习惦记整句误杀（reason=truncated-head-particle）。
+  //    仅保留纯结构助词/连词（不能独立起句），把/被交回后段完整子句判据兜底。
+  if (/^(的|和|与|或|了|着|过|并|而|但|却|就|才|又|也|都|还|更|及|等|之)/.test(t)) return { ok: false, reason: "truncated-head-particle" };
   // 多行表格/代码块
   const newlines = (t.match(/\n/g) ?? []).length;
   if (newlines >= 2) return { ok: false, reason: "multiline-block" };
