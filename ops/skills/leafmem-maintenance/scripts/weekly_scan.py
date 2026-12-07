@@ -273,6 +273,40 @@ def scan_overwrite_residue(rows):
     return out
 
 
+def scan_instruction_pollution(rows):
+    """🔴 1d. 指令型偏好/决策残留（2026-12-07 立，B-261207-02 同族第 2 次）。
+
+    根因：runtime 规则抽取的 preference 线索含裸词「请用」，一次性操作/测试指令
+    （请用 tools.schedule_create…/实测任务/隔离验收）被误存为 preference/decision。
+    写入端守卫已修（src/system/sanitize.ts isOperationalInstruction，v8，
+    runtime.captureTurn 存储循环单点，仅 source=turn_inference）。
+
+    🔴 哨兵判据独立于守卫（评审 Y1：同判据兜底＝空转）——本段**全量列出**
+    source=turn_inference 的 preference/decision（宽判据＝人工复核清单），
+    另附守卫强信号命中项（高优先）。判据＝人工复核后残留 0；不是自动删除依据。
+    守卫放行的混合句/无 API 形态指令在此可见，兜底成立。
+    """
+    strong = re.compile(
+        r"tools\.\w+|mcp__|测试你的|实测任务|隔离验收|只读验收|只做一件事|注入面验证"
+        r"|rrule=|RRULE:FREQ=|target=this_session|schedule-[0-9a-f]{8}", re.I)
+    out = []
+    for r in rows:
+        if r["kind"] not in ("preference", "decision"):
+            continue
+        if r.get("source") != "turn_inference":
+            continue
+        c = r.get("content") or ""
+        out.append({
+            "id": r["id"],
+            "kind": r["kind"],
+            "strong_hit": bool(strong.search(c)),
+            "created": (r.get("created_at") or "")[:10],
+            "head": c[:60].replace("\n", " "),
+        })
+    out.sort(key=lambda x: (not x["strong_hit"], x["created"]))
+    return out
+
+
 def scan_fragments(rows):
     clusters = defaultdict(list)
     for r in rows:
@@ -400,6 +434,7 @@ def main():
         "distill": scan_distill(rows, args.days),
         "executor_dups": scan_executor_dups(rows),
         "overwrite_residue": scan_overwrite_residue(rows),
+        "instruction_pollution": scan_instruction_pollution(rows),
     }
 
     if args.json:
@@ -451,6 +486,16 @@ def main():
         if len(orr) > 12:
             print(f"  …… 共 {len(orr)} 条")
         print("  🔴 处置：正文内容权威，只修 metadata；有配对正确孪生才可删残影。")
+
+    ip = result.get("instruction_pollution", [])
+    print(f"\n=== 1d. 指令型偏好/决策残留（turn_inference 全量人工复核清单）: {len(ip)} 条 ===")
+    for r in ip[:15]:
+        mark = "🔴强信号" if r["strong_hit"] else "待复核"
+        print(f"  {r['id'][:8]} [{r['kind']}] {r['created']} {mark} :: {r['head']}")
+    if len(ip) > 15:
+        print(f"  …… 共 {len(ip)} 条")
+    if ip:
+        print("  🔴 判据独立于写入守卫（宽判据全量列出）：逐条人工裁定，指令/测试形态→删或降 note；真偏好保留。")
 
     print(f"\n=== 2. 碎片簇: 候选 {len(result['fragment_clusters'])} 个，"
           f"其中真碎片簇 {len(frags)} 个（maxJac>={COHESION_THRESHOLD}） ===")

@@ -226,3 +226,34 @@ PATCH /v1/memories/<id>?scope=agent:workbuddy  {"metadata":{...},"preserveUpdate
 ### 读数字的坑（同批实证）
 
 `weekly_scan.py --json` 的碎片簇字段是 `max_jac` 与 `is_fragment`。写成 `maxJac` 时 Python 取不到键、`dict.get(...,0)` 静默返回 0 ⇒ 报告里出现「真碎片簇 0 个」的**权威假阴性**，连续四周无人发现（真实值 28）。凡从 JSON 取判据字段，先打印 `list(d.keys())` 断言键存在，再取值。
+
+## §4e 指令型偏好/决策残留（2026-12-07，B-261207-02）
+
+### 根因与修复（写入端，已落地）
+
+- 根因：`runtime.ts` preference 线索正则含裸词「请用」，任何祈使指令（请用 tools.schedule_create…/实测任务/隔离验收）命中即存 preference。11-30 清 4 条、12-07 清 7+1 条（fdaa9f74 在周检后 5 小时写入＝活缺陷）。
+- 修复：`src/system/sanitize.ts` 导出 `isOperationalInstruction`（v8 强/弱分层：强信号＝API 调用形态/测试脚手架/任务参数任意长度拦；弱信号＝工具名提及/祈使调用/一次性语境仅 ≤200 字符且无持续语境词拦）。落点＝`runtime.captureTurn` 存储循环单点（覆盖 service 预置 proposals/adapters/未来 LLM 全路径），仅 `source=turn_inference ∧ kind∈{preference,decision}`。
+- **不在 memory_write 加守卫**：Stop-drive 是宿主语义提炼通道（不同根因），加正则会误拦合法提炼（manual decision 含 rrule=/mcp__ 属正常）。
+- explicit_remember（记住：…）豁免＝显式声明即升层机制。
+
+### 哨兵判据（1d 段，独立宽判据）
+
+🔴 不用守卫同一套正则做哨兵（评审实证：判据放行的哨兵照样放行＝兜底空转）。1d **全量列出** source=turn_inference 的 preference/decision 供人工复核，附强信号高优先标记。复核裁定：指令/测试形态→删或降 note；真偏好保留；团队过程裁定/自动化转录→降 note。
+
+### 存量处置先例（2026-12-07）
+
+- preference 删 5（备份 polluted-preference-5-before-purge-20261207.json）；decision 12 条剥壳/降 note（备份 turn-inference-decision-12-before-20261207.json）；teammate-message 剥标签保正文（实质裁定史不丢）。
+- 改 kind 必核：recallCount/tags/meta 未变＋FTS kind 同步（JOIN m.kind!=f.kind 计数=0）。
+
+### 排错表
+
+| 症状 | 第一动作 |
+|---|---|
+| 用户报告「说过以后都用 X 怎么忘了」 | 拿原句跑 isOperationalInstruction 查误拦；恢复通道＝「记住：…」 |
+| 1d 段出现 strong_hit=True | 逐条全文核→指令形态删/降 note（先备份） |
+| 1d 段待复核项 | 人工裁定真偏好保留（当前 4 条已裁定：5d1965ab/981ef338/3034884c/6a1bd385） |
+| 守卫改判据后 | 必跑 test/operational-instruction-guard.test.ts（正负例 fixture 内联固化）＋负例注入（短路守卫→4 测试变红） |
+
+### 验收基线（2026-12-07）
+
+npm test 480/480；V5 隔离实例（serve --config 临时库，key 须 mm_ 前缀 ≥20 字符）四注入；生产活体重放 stored=0；三源 9,683。

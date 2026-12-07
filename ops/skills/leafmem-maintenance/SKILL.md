@@ -99,6 +99,12 @@ description: >
 - **判据**：`weekly_scan.py`「1c」段 ＝ **0**（记录带 `source_file`+`section` 溯源，且正文 `[YYYY-MM-DD·` ≠ `doc_date`／文件名日期）。
 - **性质**：`remember()` 0.85 模糊合并吞同模板日志节的痕迹，无报错/告警且 `exact_dups`/`near_dups` 均抓不到。处置＝正文权威只修 metadata、无孪生禁删；增量已由 `looksStructuralChunk()` 汇聚点拦截。根因链/SQL/PATCH 必带 `?scope=` → `references/step4bc-dedup-and-kind-gates.md` §4d。
 
+#### 4e. 指令型偏好/决策残留门禁（🔴 2026-12-07 立，B-261207-02 同族第 2 次）
+
+- **判据**：`weekly_scan.py`「1d」段＝turn_inference preference/decision **全量人工复核清单**（宽判据独立于写入守卫，防同判据兜底空转）；复核后指令形态残留＝0。
+- **根因已修**：裸词「请用」线索误捕操作指令 → `isOperationalInstruction`（sanitize.ts v8）在 runtime.captureTurn 存储循环单点拦截（仅 source=turn_inference）。
+- 🔴 **排错项（用户报告「我说过以后都用 X 你怎么忘了」）**：第一动作拿原句跑 `isOperationalInstruction` 查守卫误拦，再查 recall；显式恢复通道＝「记住：…」（explicit_remember 豁免）。细则→`references/step4bc-dedup-and-kind-gates.md` §4e。
+
 ### 步骤 4d：🔴 模式三件套巡检
 `python3 scripts/pattern_compliance.py --out runs/pattern_compliance_<date>.json`（自检 5/5）。补 metadata 直接 govern(update) 即可——**引擎 ≥0.3.27 默认浅合并**（键值 null=删键；整包替换须显式 `metadataMode:"replace"`，维护场景禁用），11-19 裸写覆盖事故已在引擎层根治，不再依赖「先 get 合并」自觉。判据展开/三件套定义/存量处置→`references/pattern-triad.md`。
 
