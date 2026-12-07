@@ -1,0 +1,179 @@
+// 2026-12-07 B-261207-02: write-side guard against one-off operational/test
+// instructions being inferred as durable preferences/decisions (turn_inference).
+// Fixtures: archived pollution originals live in
+//   ~/WorkBuddy/backups/02mem/leafmem-archive/polluted-preference-5-before-purge-20261207.json
+//   ~/WorkBuddy/backups/02mem/leafmem-archive/leafmem-archive-20261207.json (7 purged 04:09)
+// The inline copies below are the authoritative regression fixtures (records
+// were deleted from the live store; do not depend on the DB for these).
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { isOperationalInstruction, sanitizeCapturedText } from "../src/system/sanitize.ts";
+import { inferMemoryProposals } from "../src/runtime/runtime.ts";
+import { createLeafMem, InMemoryStore } from "../src/core/index.ts";
+import { createMemoryRuntime } from "../src/runtime/index.ts";
+
+// --- Positive fixtures: known pollution (must be rejected) -------------------
+const POLLUTION = [
+  // 7 purged 2026-12-07 04:09 (archive leafmem-archive-20261207.json)
+  "请用 tools.schedule_create 建一次性定时任务（建完用 schedule_view 回读验证并回报 id/scheduledAtLocal）：title=「注入面验证-可删」 rrule=DTSTART;TZID=Asia/Shanghai:20261207T090000 换行 RRULE:FREQ=DAILY;COUNT=1 target=this_session",
+  "实测任务：请用 schedule_create 创建一个一次性定时任务，验证「DSH 到点主动唤醒 WorkBuddy」全链。参数：title=「链3收敛巡检唤醒」；target=new_once；rrule 用一次性表达（COUNT=1）",
+  "只读验收第二条，不改记忆、不改文件、不调用外部系统。请用一句中文回答：普通文字排版时，逗号的主要作用是什么？",
+  "这是重载后的隔离验收，只读，不改记忆、不改文件、不调用外部系统。请用一句中文回答：人格复盘中的证据为什么需要可修正？不要调用写工具。",
+  "测试你的Computer Use能力：请用cua工具（先applications列出可操作应用，授权WorkBuddy后screenshot观察），找到WorkBuddy应用窗口。",
+  "只做一件事：直接调用工具 leafbrain_temporal_query，参数 {\"mode\":\"stats\"}。如果该工具不存在，原样回答「工具不存在」，不要用 run_code 或 bash 兜底。",
+  "请用 leafbrain_temporal_query 工具（mode=stats）查一下时序层水位，然后再用 mode=search 查「巡察整改的满意度红线」，把两次结果原样告诉我。",
+  // independent-review R1 decision-family one-off forms
+  "这次改用 OpenAlex 检索，把今天的论文抓完就行",
+  "我们决定这次先用旧版接口跑一遍，跑完切回新版",
+  "let's use the staging database for this run and wipe it afterwards",
+  // Chinese tool name (IMP2 \w was ASCII-only before v8)
+  "请用飞书工具把这份文件上传到知识库，仅此一次",
+  // hyphenated schedule variant under imperative
+  "请用 schedule-view 查一下任务列表",
+];
+
+// --- Negative fixtures: genuine preferences (must pass) ----------------------
+const GENUINE = [
+  "请用中文回复",
+  "以后用新版卡片",
+  "我更喜欢表格回答",
+  "please reply in Chinese",
+  "以后发周报用 lark-cli",
+  "不要用夸张的词",
+  "以后用 feishu-cli 发消息",
+  "以后用 schedule-view 看任务，别手工查库",
+  "改用飞书多维表格存问题清单",
+  // independent-review Y4: format-object imperative is a real preference
+  "请用 Markdown 格式输出，我更喜欢结构清晰的回答",
+  // durable context + snake_case tool mention is a real preference
+  "以后用 send_message 工具发消息，别手动发",
+  "以后每次都用 leafbrain_temporal_query 查时序",
+  // kept live preferences (archive originals, ids 5d1965ab/981ef338/6a1bd385)
+  "新版卡片效果更好，以后用新版的吧",
+  "不要体现“小虾”，最后就是”今日观察“就行，另外注意纪检巡察审计是比较严肃的场合，不要用”颇有意趣“这种不严肃的词汇。",
+];
+
+test("guard: all known pollution fixtures are rejected", () => {
+  for (const text of POLLUTION) {
+    assert.equal(isOperationalInstruction(text), true, `should reject: ${text.slice(0, 40)}`);
+  }
+});
+
+test("guard: genuine preference phrasings pass (no false positives)", () => {
+  for (const text of GENUINE) {
+    assert.equal(isOperationalInstruction(text), false, `should pass: ${text.slice(0, 40)}`);
+  }
+});
+
+test("guard: empty/non-string input is safe", () => {
+  assert.equal(isOperationalInstruction(""), false);
+  assert.equal(isOperationalInstruction(undefined as unknown as string), false);
+});
+
+test("guard function rejects the operational instruction the rule cue matches", () => {
+  // The bare 请用 cue still produces a proposal at extraction level; the guard
+  // is applied at the runtime storage loop (single point, review Y4). Verify
+  // both halves: cue fires, guard rejects.
+  const text =
+    "请用 tools.schedule_create 建一次性定时任务，title=「注入面验证-可删」 rrule=DTSTART;TZID=Asia/Shanghai:20261207T090000";
+  const proposals = inferMemoryProposals({ userMessage: text });
+  assert.ok(proposals.some((p) => p.kind === "preference"));
+  assert.equal(isOperationalInstruction(text), true);
+});
+
+test("rule extractor: genuine 请用 preference still captured", () => {
+  const proposals = inferMemoryProposals({ userMessage: "请用中文回复" });
+  assert.ok(proposals.some((p) => p.kind === "preference"));
+});
+
+test("runtime storage loop: turn_inference operational preference is not stored", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const runtime = createMemoryRuntime({
+    memory,
+    defaultScopes: [{ type: "agent", id: "workbuddy" }],
+  });
+  const result = await runtime.captureTurn({
+    userMessage: "请用 tools.schedule_create 建一次性定时任务 rrule=DTSTART;TZID=Asia/Shanghai:20261207T090000 target=this_session",
+  });
+  assert.equal(result.stored.filter((r) => r.kind === "preference").length, 0);
+});
+
+test("runtime storage loop: pre-computed proposals are guarded too (service path)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const runtime = createMemoryRuntime({
+    memory,
+    defaultScopes: [{ type: "agent", id: "workbuddy" }],
+  });
+  const result = await runtime.captureTurn({
+    userMessage: "请用 tools.schedule_edit 修改任务 schedule-54867943-b010-45cf-9396-e79eed94fbc1 的 prompt",
+    proposals: [
+      {
+        kind: "preference",
+        content: "请用 tools.schedule_edit 修改任务 schedule-54867943-b010-45cf-9396-e79eed94fbc1 的 prompt",
+        summary: "x",
+        confidence: 0.82,
+        importance: 0.8,
+        source: "turn_inference",
+        tags: ["preference"],
+      },
+    ],
+  });
+  assert.equal(result.stored.length, 0);
+});
+
+test("runtime storage loop: explicit remember is exempt (promotion channel)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const runtime = createMemoryRuntime({
+    memory,
+    defaultScopes: [{ type: "agent", id: "workbuddy" }],
+  });
+  const result = await runtime.captureTurn({
+    userMessage: "记住：请用 tools.schedule_create 建任务时一律先 date 取时间再算时间戳",
+  });
+  assert.ok(result.stored.length >= 1);
+});
+
+test("runtime storage loop: manual/agent distillation channel is not guarded", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const runtime = createMemoryRuntime({
+    memory,
+    defaultScopes: [{ type: "agent", id: "workbuddy" }],
+  });
+  const result = await runtime.captureTurn({
+    userMessage: "调度裁定记录",
+    proposals: [
+      {
+        kind: "decision",
+        content: "KD-38 通道策略决策：quant-trading 自动化默认走 ws_direct.py 直连，rrule=每日 09:30，宿主 MCP 仅作降级。",
+        summary: "x",
+        confidence: 0.9,
+        importance: 0.85,
+        source: "manual",
+        tags: ["decision"],
+      },
+    ],
+  });
+  assert.equal(result.stored.length, 1);
+});
+
+// --- sanitize: teammate-message tag stripping (keep body) --------------------
+test("sanitize: teammate-message tags stripped, body kept", () => {
+  const out = sanitizeCapturedText(
+    '<teammate-message teammate_id="ref-lib" summary="§5.43 落盘">【ref-lib → team-lead】承你此前转来的报备，两项须报。</teammate-message>',
+  );
+  assert.ok(!out.includes("<teammate-message"));
+  assert.ok(out.includes("两项须报"));
+});
+
+test("sanitize: empty teammate shell yields nothing substantive", () => {
+  const out = sanitizeCapturedText(
+    '<teammate-message teammate_id="general-purpose-6" summary="全书编校终校报告：5类"></teammate-message>',
+  );
+  assert.equal(out.trim(), "");
+});
+
+test("sanitize: mere mention of the tag name in discussion is preserved", () => {
+  const out = sanitizeCapturedText("我们在讨论 teammate-message 这个标签的剥除策略，正文没有完整块。");
+  assert.ok(out.includes("剥除策略"));
+});

@@ -518,6 +518,12 @@ function sanitizeCapturedText(text) {
     .replace(/<image[^>]*>[\s\S]*?<\/image>/gi, " ")
     .replace(/<image_local_path>[\s\S]*?<\/image_local_path>/gi, " ");
 
+  // 2026-12-07 (B-261207-02): strip teammate-message TAGS, keep the body (real
+  // teammate adjudication content). Mirrors src/system/sanitize.ts.
+  out = out
+    .replace(/<teammate-message[^>]*>/gi, " ")
+    .replace(/<\/teammate-message>/gi, " ");
+
   const trimmed = out.trim();
   // Nothing human-authored left (pure injection) -> skip.
   if (!trimmed) return "";

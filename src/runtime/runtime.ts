@@ -1,6 +1,7 @@
 import { type LeafMem } from "../core/memory.js";
 import type { MemoryInput, MemoryRecord, MemoryScope } from "../core/types.js";
 import type { MemoryInferencer } from "../system/types.js";
+import { isOperationalInstruction } from "../system/sanitize.js";
 import type { TaskContextEntry } from "../task/types.js";
 import type {
   CapturedMemoryProposal,
@@ -310,7 +311,20 @@ export function createMemoryRuntime(params: {
     },
 
     async captureTurn(turn: MemoryTurnInput): Promise<MemoryCaptureResult> {
-      const proposals = turn.proposals ?? await extractMemoryProposals(params.proposalExtractor, turn);
+      const rawProposals = turn.proposals ?? await extractMemoryProposals(params.proposalExtractor, turn);
+      // 2026-12-07 (B-261207-02): single-point write-side guard at the storage
+      // loop — covers EVERY capture path (service pre-computed proposals,
+      // adapters afterTurn/captureTurnLight, future LLM extractor) without
+      // relying on each caller filtering. Scope: host rule inference only
+      // (source=turn_inference); explicit remembers and the agent's deliberate
+      // distillation writes (manual/user-feedback/automation/session_commit via
+      // memory_write) are a different channel, bounded by the weekly sentinel.
+      const proposals = rawProposals.filter(
+        (proposal) =>
+          proposal.source !== "turn_inference" ||
+          (proposal.kind !== "preference" && proposal.kind !== "decision") ||
+          !isOperationalInstruction(proposal.content),
+      );
       const scopes = resolveScopes(turn.scopes, options.defaultScopes);
       const taskEntries: TaskContextEntry[] = [];
       if (turn.taskId && scopes[0]) {
