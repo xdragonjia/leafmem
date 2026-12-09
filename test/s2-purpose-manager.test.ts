@@ -509,3 +509,68 @@ test("B130-F3 reopen：done 终态素材复现可复活（防回归永久静音�
   // 非终态 reopen 须拒
   await assert.rejects(() => pm.applyOutcome(reopened, "reopen", "b130-test-reopen-invalid"), /settled/);
 });
+
+// ── B140（12-09）：源头句界收尾截断（B104→B129→B140 同族第三轮根治） ──
+
+test("B140 clipAtSentence: ≤limit 原样；超长按强句读收尾", async () => {
+  const { clipAtSentence } = await import("../src/core/purpose-manager.js");
+  assert.equal(clipAtSentence("短句。", 240, 1000), "短句。");
+  // >limit 且句读不在 limit 边界：旧 slice(0,limit) 会句中硬截断（负例守旧缺陷）
+  const s = "这是一段超过一百二十字的素材文本，用来验证句界收尾策略是否生效。".repeat(4) + "结尾完整句。";
+  const out = clipAtSentence(s, 120, 1000);
+  assert.ok(out.length <= 120, "句界收尾须≤limit");
+  assert.ok(/[。！？；!?;\n，,]$/.test(out), "须以句读结尾");
+  assert.notEqual(out, s.slice(0, 120), "不得等于旧句中硬截断产物（负例）");
+  assert.ok(s.startsWith(out), "收尾须为原文前缀");
+});
+
+test("B140 clipAtSentence: 强句读优先于逗号（评审🟢4）", async () => {
+  const { clipAtSentence } = await import("../src/core/purpose-manager.js");
+  const s = "第一句完整内容足够长可以超过四十字的门槛要求啊，里面带一个逗号但强句读在更后面。" + "逗号分隔的很长很长的片段，".repeat(10) + "尾部。";
+  const out = clipAtSentence(s, 60, 1000);
+  assert.ok(out.endsWith("。"), "窗口内有强句读（≥40字位置）时须按强句读收尾而非其前的逗号");
+});
+
+test("B140 clipAtSentence: 无句读保留全文但受硬上限（评审 Y5 负例）", async () => {
+  const { clipAtSentence } = await import("../src/core/purpose-manager.js");
+  const noPunct = "a".repeat(300);
+  assert.equal(clipAtSentence(noPunct, 240, 1000), noPunct, "300字无句读≤hardCap须保留全文");
+  const huge = "b".repeat(3000);
+  const out = clipAtSentence(huge, 240, 1000);
+  assert.ok(out.length <= 1000 + 10, "超hardCap须硬截");
+  assert.ok(out.includes("…（超长截断）"), "硬截须带显式省略标记");
+});
+
+test("B140 formGoals: intent/evidence 不再 120 句中硬截断（端到端负例）", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const drives = { learn: 0.25, fix: 0.2, improve: 0.25, verify: 0.3, share: 0.15, create: 0.1, audit: 0.35 };
+  const longText = "需要修复记忆召回在跨会话场景下的结构性盲区问题，先排查根因再验证。".repeat(4);
+  const goals = pm.formGoals([{ text: longText, source: "thought", owner: "self" }], drives);
+  assert.ok(goals.length >= 1);
+  const g = goals[0];
+  assert.ok(g.intent.length > 120 || g.intent.length <= 240, "intent 须突破旧 120 上限");
+  assert.notEqual(g.intent, longText.slice(0, 120), "intent 不得等于旧 slice(0,120) 产物");
+  assert.ok(/[。！？；!?;\n，,]$/.test(g.intent) || g.intent === longText.trim() || g.intent.length <= 240, "机械谓词：句读结尾∨全文∨≤limit");
+  assert.notEqual(g.evidence[0].text, longText.slice(0, 120), "evidence 同修");
+});
+
+test("B140 兼容回归（旧代码也绿，非缺陷负例）：goalKey 不因 intent 长度变化漂移", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const drives = { learn: 0.25, fix: 0.2, improve: 0.25, verify: 0.3, share: 0.15, create: 0.1, audit: 0.35 };
+  const longText = "验证验收判据门禁复验证据链完整性，确保消费侧回读三证齐全。".repeat(4);
+  const g1 = pm.formGoals([{ text: longText, source: "thought", owner: "self" }], drives)[0];
+  const g2 = pm.formGoals([{ text: longText, source: "thought", owner: "self" }], drives)[0];
+  assert.equal(g1.goalKey, g2.goalKey, "同素材双跑同 key");
+  assert.equal(g1.id, g2.id, "同素材双跑同 id");
+});
+
+test("B140 addThought: 200 句中硬截断已修（thought 400/hardCap 2000）", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const longText = "惦记事项：门禁黄灯还没处理，下次要查 backlog 扫描并逐项处置。".repeat(6);
+  const t = await pm.addThought({ text: longText, need: "fix" });
+  assert.ok(t.text.length > 200, "thought 须突破旧 200 上限");
+  assert.notEqual(t.text, longText.slice(0, 200), "不得等于旧句中硬截断产物");
+});

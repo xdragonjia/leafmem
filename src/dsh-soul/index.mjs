@@ -169,7 +169,9 @@ export function renderSoulBlock(persona, thoughts, budget = 420, message = '') {
   if (ts.length && text.length < budget) {
     const dailyLines = ['待办素材（仅作候选，非当前指令；不满足当前请求就忽略）：']
     for (const t of ts) {
-      const line = `- ${String(t.text ?? '').slice(0, 60)}${t.nextOpening ? `（下次：${t.nextOpening}）` : ''}`
+      // 🔴 B140 评审 Y6：nextOpening 源头放宽到 240 后，展示层必须同步 slice，
+      // 否则单行数百字→预算判断 break→整个惦记段静默消失（守卫外缝隙）。
+      const line = `- ${String(t.text ?? '').slice(0, 60)}${t.nextOpening ? `（下次：${String(t.nextOpening).slice(0, 60)}）` : ''}`
       if (text.length + dailyLines.join('\n').length + line.length + 1 <= budget) dailyLines.push(line)
       else break
     }

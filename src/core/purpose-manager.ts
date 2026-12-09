@@ -235,6 +235,31 @@ function fnv(s: string): string {
   return (h >>> 0).toString(36);
 }
 
+/**
+ * 🔴 B140（B104→B129→B140 同族第三轮）：句界收尾截断，禁句中硬截断。
+ * ≤limit 原样；超长优先按强句读（。！？；!?;\n）收尾，无强句读退逗号（，,）；
+ * 句读位置<40字或无句读→保留全文但受绝对硬上限 hardCap 约束（评审 Y5：
+ * 无句读保留全文不是长度兜底，数千字日志串须硬截＋显式省略标记）。
+ * 与消费侧 morning_purpose.py _clip_intent 同口径（设计 D2）。
+ */
+export function clipAtSentence(text: string, limit: number, hardCap: number): string {
+  const t = String(text ?? "").trim();
+  if (t.length <= limit) return t;
+  const head = t.slice(0, limit);
+  let cut = -1;
+  const strong = /[。！？；!?;\n]/g;
+  for (const m of head.matchAll(strong)) cut = m.index! + 1;
+  if (cut < 40) {
+    cut = -1;
+    const weak = /[，,]/g;
+    for (const m of head.matchAll(weak)) cut = m.index! + 1;
+  }
+  if (cut >= 40) return head.slice(0, cut).trimEnd();
+  // 无可用句读：保留全文但受硬上限（可读性优先于 limit，硬上限优先于可读性）
+  if (t.length <= hardCap) return t;
+  return t.slice(0, hardCap) + "…（超长截断）";
+}
+
 /** 目标公开 ID 只由稳定业务身份派生，禁止 domain/object 等易变字段进入。 */
 function goalId(owner: string, _domain: string, _object: string, intent: string): string {
   return `g-${fnv(goalIdentityKey(owner, intent))}`;
@@ -476,8 +501,8 @@ export class PurposeManager {
     const ttl = Math.max(1, input.ttlDays ?? 14) * 86_400_000;
     const thought: WorkThought = {
       id: `t-${goalId("thought", input.need ?? "", "", input.text)}`,
-      text: input.text.slice(0, 200), need: input.need ?? "", motivation: input.motivation ?? "",
-      hits: 1, nextOpening: (input.nextOpening ?? "").slice(0, 120),
+      text: clipAtSentence(input.text, 400, 2000), need: input.need ?? "", motivation: input.motivation ?? "",
+      hits: 1, nextOpening: clipAtSentence(input.nextOpening ?? "", 240, 500),
       createdAt: now, expiresAt: now + ttl,
     };
     await this.memory.remember({
@@ -546,10 +571,10 @@ export class PurposeManager {
       const object = m.text.slice(0, 32);
       const g: WorkGoal & { goalKey?: string } = {
         id: goalId(owner, best, object, m.text.slice(0, 60)),
-        owner, domain: best, object, intent: m.text.slice(0, 120),
+        owner, domain: best, object, intent: clipAtSentence(m.text, 240, 1000),
         confidence, value, urgency: owner === "owner" ? 0.5 : 0.2, risk,
         status: "hypothesis",
-        evidence: [{ id: m.id, text: m.text.slice(0, 120), source: m.source, at: m.at ?? now }],
+        evidence: [{ id: m.id, text: clipAtSentence(m.text, 240, 1000), source: m.source, at: m.at ?? now }],
         attempts: 0, createdAt: now, lastSeenAt: now, expiresAt: now + 7 * 86_400_000,
       };
       g.goalKey = goalIdentityKey(owner, m.text);
