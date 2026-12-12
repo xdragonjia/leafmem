@@ -1,0 +1,9 @@
+{
+  "name": "@local/dsh-outbox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "index.mjs",
+  "exports": { ".": "./index.mjs" },
+  "description": "B236 协同加固：副脑完成工作后无条件主动告知主脑（系统级钩子，不靠 prompt 约定）。监听 agent/status running→idle，把本轮会话产物摘要写入共享 outbox（append-only JSONL，文件通道不依赖 UI 注入），并尽力 wb_wake 通知（失败不阻塞，文件是权威通道）。小龙 2026-12-12：『副脑应该在完成工作后无条件的主动告知主脑；通讯机制仅依靠对话框写入太脆弱』。"
+}

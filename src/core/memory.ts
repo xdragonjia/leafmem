@@ -1352,6 +1352,11 @@ export class LeafMem {
     }
   }
 
+  /** B236 R4：哪些id有链接（供 retrieval 覆盖率闸）。 */
+  async idsWithLinks(ids: string[]): Promise<Set<string>> {
+    return this.store.idsWithLinks ? this.store.idsWithLinks(ids) : new Set();
+  }
+
   async recall(options: MemoryRecallOptions): Promise<MemoryRecallResult> {
     options.signal?.throwIfAborted();
     const query = buildRecallQuery(options.query, options.recentMessages);
@@ -1375,7 +1380,11 @@ export class LeafMem {
     // 🔴 链接块走 layers.linked 独立通道（不并入 dynamicContext）：runtime 在
     // remote-embeddings 模式下 palaceLayer 取 retrieval 后端结果，memory.recall 的
     // dynamicContext 会被丢弃；layers 是跨后端保留的通道（2026-10-21 实测教训）。
-    const dynamicContext = [formatRecallContext(hits, options.maxChars ?? 4_000), graphContext]
+    // 🔴 B236 R4：覆盖率闸真实供给——查命中记录哪些有链接（低档降渲染仅对有链接生效）
+    const linkedIds = this.store.idsWithLinks
+      ? await this.store.idsWithLinks(hits.map((h) => h.record.id))
+      : new Set<string>();
+    const dynamicContext = [formatRecallContext(hits, options.maxChars ?? 4_000, linkedIds), graphContext]
       .filter(Boolean)
       .join("\n\n");
     return {
@@ -2466,7 +2475,7 @@ function buildRecallQuery(query: string, recentMessages?: string[]): string {
   return parts.join("\n\n").slice(0, 1200);
 }
 
-export function formatRecallContext(hits: MemorySearchHit[], maxChars: number): string {
+export function formatRecallContext(hits: MemorySearchHit[], maxChars: number, linkedIds?: Set<string>): string {
   if (hits.length === 0) {
     return "";
   }
@@ -2491,9 +2500,22 @@ export function formatRecallContext(hits: MemorySearchHit[], maxChars: number): 
       markers.push(`metadata: ${JSON.stringify(hit.record.metadata)}`);
     }
     const graph = isGraph(hit);
+    // 🔴 B236 R4（2026-12-12）：五档清晰度→消费侧可见性渲染（既有阶梯增量，禁第二套分档）。
+    // vivid/clear(0,1)＝全文；fuzzy(2)＝只标题＋get指针（选读）；trace/forgotten(3,4)＝仅索引行。
+    // 覆盖率闸（评审Y5）：低档降渲染**仅对已有链接记录**生效（无链接降档＝真丢高危，保持全文）。
+    // pinned 豁免；FTS 手动查询不受影响（本函数只渲染自动召回注入面）。
+    const band = clarityBandOf(hit.record.importance);
+    const pinned = hit.record.tags.includes("pinned");
+    // Y1修复：双路径统一 linkedIds 供给单源（删 metadata.hasLinks/evidence 宽松子串——可假阳降无链接记录）
+    const hasLinks = linkedIds?.has(hit.record.id) ?? false;
+    const degrade = band >= 2 && !pinned && (band < 3 || hasLinks);
     const body = graph
       ? `[图关联] ${(hit.record.summary?.trim() || hit.record.content.trim()).replace(/\s+/g, " ").slice(0, 220)}`
-      : hit.record.content.trim();
+      : degrade
+        ? (band === 2
+          ? `[选读·fuzzy] ${(hit.record.summary?.trim() || hit.record.content.trim()).replace(/\s+/g, " ").slice(0, 80)}…（全文用 memory_recall action=get id=${hit.record.id}）`
+          : `[索引·${band === 3 ? "trace" : "forgotten"}] ${(hit.record.summary?.trim() || "").replace(/\s+/g, " ").slice(0, 50)}（id=${hit.record.id}，手动可查）`)
+        : hit.record.content.trim();
     const block = [
       `- [${hit.record.kind}] ${hit.record.scope.type}:${hit.record.scope.id} (score ${hit.score.toFixed(2)})`,
       `  markers: ${markers.join("; ")}`,

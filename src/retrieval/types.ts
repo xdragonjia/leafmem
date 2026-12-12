@@ -40,6 +40,8 @@ export type RetrievalManagerOptions = {
       signal?: AbortSignal;
     }): Promise<MemorySearchHit[]>;
     list(options?: { scopes?: MemoryScope[]; limit?: number }): Promise<MemoryRecord[]>;
+    /** B236 R4：哪些id有链接（覆盖率闸）。 */
+    idsWithLinks?(ids: string[]): Promise<Set<string>>;
   };
   backend?: MemoryRetrievalBackend;
   embeddings?: MemoryEmbeddingProviderConfig;

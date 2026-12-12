@@ -171,6 +171,8 @@ export interface MemoryStore {
   delete?(id: string): Promise<void>;
   /** 🔴 2026-10-21 A-MEM：取给定记忆的链接邻居 id（双向，限 limit 条）。可选实现。 */
   linkedNeighborIds?(ids: string[], limit: number): Promise<string[]>;
+  /** B236 R4：哪些id有链接（覆盖率闸供给）。 */
+  idsWithLinks?(ids: string[]): Promise<Set<string>>;
   /** 🔴 2026-10-21 A-MEM：写一条记忆间链接。可选实现。 */
   addLink?(sourceId: string, targetId: string, relation: string, confidence: number): Promise<void>;
 }

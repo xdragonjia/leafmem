@@ -1,3 +1,4 @@
+import { clarityBandOf } from "../core/memory.js";
 import { cosineSimilarity } from "../core/hash-embedding.js";
 import { isSearchable } from "../core/temporal.js";
 import type { MemoryRecord, MemoryScope } from "../core/types.js";
@@ -43,6 +44,12 @@ export class RetrievalManager {
   private readonly reranker: CrossEncoderReranker | null;
   private readonly rerankTopK: number;
   private readonly rerankDocChars: number;
+
+  /** B236 R4：命中记录的链接集合（覆盖率闸供给；缺能力则空集＝不降渲染，fail-safe）。 */
+  private async linkedIdsFor(hits: RetrievalHit[]): Promise<Set<string>> {
+    const ids = hits.filter((h) => h.record).map((h) => h.record!.id);
+    return this.options.memory.idsWithLinks ? this.options.memory.idsWithLinks(ids) : new Set();
+  }
 
   constructor(private readonly options: RetrievalManagerOptions) {
     this.backend = options.backend ?? "builtin";
@@ -241,7 +248,7 @@ export class RetrievalManager {
     return {
       query: query.trim(),
       hits,
-      injectedContext: formatRetrievalContext(hits, options.maxChars ?? 4_000),
+      injectedContext: formatRetrievalContext(hits, options.maxChars ?? 4_000, await this.linkedIdsFor(hits)),
     };
   }
 
@@ -497,7 +504,7 @@ export class RetrievalManager {
   }
 }
 
-export function formatRetrievalContext(hits: RetrievalHit[], maxChars: number): string {
+export function formatRetrievalContext(hits: RetrievalHit[], maxChars: number, linkedIds?: Set<string>): string {
   if (hits.length === 0) {
     return "";
   }
@@ -519,7 +526,18 @@ export function formatRetrievalContext(hits: RetrievalHit[], maxChars: number): 
         markers.push(`tags ${hit.record.tags.join(", ")}`);
       }
       const raw = (hit.record.summary?.trim() || hit.record.content.trim()).replace(/\s+/g, " ");
-      const body = raw.slice(0, isGraph ? GRAPH_SNIPPET : MAIN_SNIPPET);
+      // 🔴 B236 R4（2026-12-12）：五档→可见性渲染（生产 retrieval 路径——remote-emb 模式
+      // palaceLayer 取本管线，core.formatRecallContext 被丢，10-21 教训）。
+      // fuzzy(2)＝只标题选读；trace/forgotten(3,4)＝仅索引行且**仅对有链接记录**（覆盖率闸）；pinned豁免。
+      const band = clarityBandOf(hit.record.importance);
+      const pinned = hit.record.tags.includes("pinned");
+      const hasLinks = linkedIds?.has(hit.record.id) ?? false;
+      const degrade = !isGraph && band >= 2 && !pinned && (band < 3 || hasLinks);
+      const body = degrade
+        ? (band === 2
+          ? `[选读·fuzzy] ${raw.slice(0, 80)}…（全文 memory_recall action=get id=${hit.record.id}）`
+          : `[索引·${band === 3 ? "trace" : "forgotten"}] ${raw.slice(0, 50)}（id=${hit.record.id}，手动可查）`)
+        : raw.slice(0, isGraph ? GRAPH_SNIPPET : MAIN_SNIPPET);
       const via = isGraph ? `; ${graphViaLabel(hit)}` : "";
       block =
         `- [${hit.record.kind}]${isGraph ? "[图扩展]" : ""} ${body} ` +

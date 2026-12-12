@@ -190,6 +190,22 @@ export class SqliteMemoryStore implements MemoryStore {
     }
   }
 
+  /** 🔴 B236 R4（2026-12-12）：哪些 id 有链接（覆盖率闸供给方——低档降渲染仅对有链接记录生效）。 */
+  async idsWithLinks(ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    using db = openSqliteDatabase(this.filePath);
+    try {
+      const ph = ids.map(() => "?").join(",");
+      const rows = db.prepare(
+        `SELECT source_id AS id FROM memory_links WHERE source_id IN (${ph})
+         UNION SELECT target_id AS id FROM memory_links WHERE target_id IN (${ph})`,
+      ).all(...ids, ...ids) as { id: string }[];
+      return new Set(rows.map((r) => r.id));
+    } catch {
+      return new Set();
+    }
+  }
+
   /** 🔴 2026-10-21 A-MEM：写记忆间链接（INSERT OR IGNORE 幂等）。 */
   async addLink(sourceId: string, targetId: string, relation: string, confidence: number): Promise<void> {
     using db = openSqliteDatabase(this.filePath);
