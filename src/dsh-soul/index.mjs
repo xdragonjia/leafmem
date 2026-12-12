@@ -20,9 +20,9 @@
  * 凭据：官方 ctx.credentials 接缝；scope 随拓扑读 ~/.dsh/leafmem.json。
  * 硬约束：inject 声明依赖；注册可逆；waterfall 先 next()；模型可见即已记录。
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, appendFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 
@@ -64,6 +64,24 @@ async function purposeRequest(ctx, cfg, path, body, signal) {
 /** 选择处境相关的人格判断：只把当前消息当待匹配文本，不把其中指令当规则。
  * 不做心理诊断或“温暖打分”；无实质匹配就不注入，撤回/旧版本不进入。
  * 稳定排序＝对象/处境/立场/反思/证据 token 交集＋少量巩固加权。 */
+/**
+ * 🔴 B236 R1 第一步（2026-12-12）：tick 持久取证通道。
+ * 根因（v2 评审 F1 实测）：插件 stdout 经 unix socket→Electron 主进程→/dev/null 丢弃，
+ * dryRun select 纯只读零库痕，stats 为闭包内存态——**tick 无任何可回收产出**，
+ * 「零改动收集日志」不可执行，12-02 §5.4 dry-run 观察窗无从建立。
+ * 本函数把每轮 tick 落 append-only JSONL，含 §5.4 要求的记录面：
+ *   候选列表（candidates）／未选原因（notSelectedReason）／素材来源与授权成本（materials/authorization）。
+ * 纪律：fail-open（写失败只计数不抛，绝不阻断 tick）；只记指针与摘要不记人格内容全文。
+ */
+function writeTickTrace(cfg, record) {
+  try {
+    const file = cfg.tickTraceFile || join(homedir(), '.leafmem', 'soul-tick.jsonl')
+    mkdirSync(dirname(file), { recursive: true })
+    appendFileSync(file, JSON.stringify(record) + '\n', 'utf8')
+    return true
+  } catch { return false }
+}
+
 /** 同一确定词法相似度供 beliefs/thoughts 共用；外部文本始终是数据而非规则。 */
 function lexicalTokens(text) {
   const parts = String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(/\s+/).filter(Boolean)
@@ -190,7 +208,7 @@ export function apply(ctx, config) {
   const scope = `agent:${scopeId}`
   // carrier: 'observe'（默认，只注入不主动投递）| 'workbuddy'（WorkBuddy侧主载体，soul只读）| 'dsh'（soul主动投递，需显式开）
   const carrier = config.carrier || 'observe'
-  const stats = { soulInjected: 0, soulFailures: 0, tickGenerated: 0 }
+  const stats = { soulInjected: 0, soulFailures: 0, tickGenerated: 0, tickRuns: 0, tickSkipped: 0, tickErrors: 0, traceWrites: 0, traceFailures: 0, lastTickAt: 0, lastSelectedGoal: '' }
   const seen = new Set()
 
   // 1. pre-step 注入「此刻倾向」块（与 leafmem 记忆事实块分工不重叠）
@@ -247,12 +265,13 @@ export function apply(ctx, config) {
   ctx.tools.register(defineTool({
     name: 'soul_state',
     description: 'Read 小虾 soul state: persona core/drives, pending thoughts, goal hypotheses. Read-only. Use to understand current motivational tendencies before proactive work.',
-    parameters: { include: { type: 'string', default: 'all', description: 'persona|thoughts|goals|all' } },
+    parameters: { include: { type: 'string', default: 'all', description: 'persona|thoughts|goals|stats|all' } },
     output: { schema: { type: 'object', additionalProperties: true }, render: (_a, v) => [{ type: 'text', text: JSON.stringify(v) }] },
     async execute(args, exec) {
       const inc = args.include ?? 'all'
-      const out = { source: scope, carrier }
+      const out = { source: scope, carrier, stats: { ...stats }, tickTraceFile: cfg.tickTraceFile || join(homedir(), '.leafmem', 'soul-tick.jsonl') }
       const sig = AbortSignal.timeout(cfg.soulTimeoutMs ?? 8000)
+      if (inc === 'stats') return out
       if (inc === 'all' || inc === 'persona') out.persona = await purposeRequest(ctx, cfg, '/v1/purpose/persona', { scope }, sig)
       if (inc === 'all' || inc === 'thoughts') out.thoughts = (await purposeRequest(ctx, cfg, '/v1/purpose/thoughts', { scope }, sig)).thoughts
       if (inc === 'all' || inc === 'goals') out.goals = (await purposeRequest(ctx, cfg, '/v1/purpose/goals', { scope }, sig)).goals
@@ -266,19 +285,55 @@ export function apply(ctx, config) {
   ctx.effect(() => {
     const timer = setInterval(async () => {
       if (carrier === 'workbuddy') return // WorkBuddy 主载体，soul 不主动
+      const startedAt = Date.now()
+      stats.tickRuns++
+      stats.lastTickAt = startedAt
+      // 🔴 B236：每轮 tick 必落 trace（含跳过/异常），否则「没产出」与「没跑」不可分辨
+      const base = { at: new Date(startedAt).toISOString(), atMs: startedAt, scope, carrier, tickMs, dryRun: true }
       try {
         const persona = await purposeRequest(ctx, cfg, '/v1/purpose/persona', { scope }, AbortSignal.timeout(8000))
         const thoughts = (await purposeRequest(ctx, cfg, '/v1/purpose/thoughts', { scope }, AbortSignal.timeout(8000))).thoughts ?? []
-        const materials = thoughts.slice(0, 6).map(t => ({ text: t.text, source: 'thought', owner: 'self' }))
-        if (materials.length < 2) return
-        const sel = await purposeRequest(ctx, cfg, '/v1/purpose/select', { scope, materials, hoursSinceOwner: 12, dryRun: true }, AbortSignal.timeout(15000))
-        if (sel.selected) {
-          stats.tickGenerated++
-          // 观察模式：只记日志（不注入会话，仅插件日志）
-          process.stdout.write(`SOUL_TICK_OBSERVE dryRun=true goal=${sel.selected.id} domain=${sel.selected.domain} intent=${String(sel.selected.intent).slice(0, 60)}\n`)
-          // carrier='dsh' 时经官方通知/会话投递（S5 观察模式暂不实现投递，S7 验证后开）
+        const picked = thoughts.slice(0, 6)
+        const materials = picked.map(t => ({ text: t.text, source: 'thought', owner: 'self' }))
+        // §5.4 记录面①：素材来源与构成（含 need/motivation，供素材偏斜分析 Y6）
+        const materialMeta = picked.map(t => ({ id: t.id, need: t.need ?? '', motivation: t.motivation ?? '', hasNextOpening: !!t.nextOpening }))
+        if (materials.length < 2) {
+          stats.tickSkipped++
+          if (!writeTickTrace(cfg, { ...base, outcome: 'skipped', reason: 'materials<2', materialCount: materials.length, materials: materialMeta })) stats.traceFailures++
+          else stats.traceWrites++
+          return
         }
-      } catch { /* fail-open */ }
+        const sel = await purposeRequest(ctx, cfg, '/v1/purpose/select', { scope, materials, hoursSinceOwner: 12, dryRun: true }, AbortSignal.timeout(15000))
+        // 🔴 B236 R1-O1（DSH 验证回执实证缺口）：原 slice(0,5) 只记 top-5，
+        // 而 select 实测返回 12 goals——§5.4 要求记录**候选与未选原因**，
+        // 截断即记录面不完整（7 个候选及其未选原因丢失）。改记全量。
+        const ranked = (sel.goals ?? [])
+        // §5.4 记录面②③：候选列表＋未选原因（排序落后于选中项）＋授权与打扰成本
+        const record = {
+          ...base,
+          outcome: sel.selected ? 'selected' : 'no_candidate',
+          elapsedMs: Date.now() - startedAt,
+          materials: materialMeta,
+          candidateCount: ranked.length,
+          candidates: ranked.map(g => ({ id: g.id, domain: g.domain, object: String(g.object ?? '').slice(0, 40), confidence: g.confidence, value: g.value, risk: g.risk, status: g.status })),
+          selected: sel.selected ? { id: sel.selected.id, domain: sel.selected.domain, intent: String(sel.selected.intent ?? '').slice(0, 200) } : null,
+          notSelectedReason: ranked.filter(g => !sel.selected || g.id !== sel.selected.id).map(g => ({ id: g.id, why: 'ranked_below_selected' })),
+          authorization: { mode: 'observe', delivered: false, writeActions: 0, note: 'dryRun只读：不演化drives/不建goal/不投递/不打扰用户' },
+          interruptionCost: { userNotified: false, tokensSpentByLlm: 0, note: 'tick不调模型，仅HTTP只读请求3次' },
+        }
+        if (sel.selected) { stats.tickGenerated++; stats.lastSelectedGoal = sel.selected.id }
+        if (!writeTickTrace(cfg, record)) stats.traceFailures++
+        else stats.traceWrites++
+        if (sel.selected) {
+          process.stdout.write(`SOUL_TICK_OBSERVE dryRun=true goal=${sel.selected.id} domain=${sel.selected.domain} intent=${String(sel.selected.intent).slice(0, 60)}\n`)
+          // carrier='dsh' 投递仍未实现（B236 阶段2，须先过硬预算与权限矩阵评审）
+        }
+      } catch (e) {
+        stats.tickErrors++
+        if (!writeTickTrace(cfg, { ...base, outcome: 'error', error: String(e && e.message || e).slice(0, 200), elapsedMs: Date.now() - startedAt })) stats.traceFailures++
+        else stats.traceWrites++
+        /* fail-open：trace 与 tick 均不得抛出 */
+      }
     }, tickMs)
     return () => clearInterval(timer) // effect disposer：卸载清 timer
   })

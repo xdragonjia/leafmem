@@ -499,16 +499,27 @@ export class PurposeManager {
       }
     }
     const ttl = Math.max(1, input.ttlDays ?? 14) * 86_400_000;
+    // 🔴 B236 R5（2026-12-12）：nextOpening 缺口治理——**汇聚点在此，不在 morning_purpose**
+    // （评审 Y9：morning_purpose._is_complete_thought 是消费侧过滤，只改它则 hook/API/手工
+    //  三写入通道照旧绕过）。兜底语义按评审要求显式定义，**不一刀切拒绝**（会误拒合法惦记）：
+    //   ①调用方给了 nextOpening → 原样用
+    //   ②未给 → 落**结构化缺口标记**（不编造内容），使「无开口线索」可机械检出与后续回填，
+    //      而非静默空串（与 B236 绑定 missing 标记同族纪律：禁静默空值）。
+    const rawOpening = String(input.nextOpening ?? "").trim();
+    const openingMissing = rawOpening.length === 0;
+    const opening = openingMissing
+      ? "[待补开口线索] 本条惦记写入时未给下次开口线索；捡起时先回答它本身提出的问题或确认其是否仍成立。"
+      : rawOpening;
     const thought: WorkThought = {
       id: `t-${goalId("thought", input.need ?? "", "", input.text)}`,
       text: clipAtSentence(input.text, 400, 2000), need: input.need ?? "", motivation: input.motivation ?? "",
-      hits: 1, nextOpening: clipAtSentence(input.nextOpening ?? "", 240, 500),
+      hits: 1, nextOpening: clipAtSentence(opening, 240, 500),
       createdAt: now, expiresAt: now + ttl,
     };
     await this.memory.remember({
       scope: this.scope, kind: "thought", content: thought.text,
       summary: `惦记｜${thought.text.slice(0, 40)}`, importance: 0.65,
-      tags: ["thought"], metadata: { thoughtId: thought.id, thoughtNeed: thought.need, thoughtMotivation: thought.motivation, thoughtHits: 1, nextOpening: thought.nextOpening, expiresAt: thought.expiresAt },
+      tags: ["thought"], metadata: { thoughtId: thought.id, thoughtNeed: thought.need, thoughtMotivation: thought.motivation, thoughtHits: 1, nextOpening: thought.nextOpening, nextOpeningMissing: openingMissing, expiresAt: thought.expiresAt },
       dedupe: false,
     });
     return thought;
