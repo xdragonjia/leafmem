@@ -82,6 +82,43 @@ function writeTickTrace(cfg, record) {
   } catch { return false }
 }
 
+// 🔴 R1 投递（B236①，2026-12-13 小龙令提前实施；v2:147 最窄验证优先＝文件投递）：
+// tick selected 落 soul-delivery.jsonl，主脑晨间回合第七源读取（source=soul）→
+// 同池评选→过晨间质检闸（lint+子agent）→发卡。不直发用户（无新打扰面/权限面）。
+// 幂等＝goalId+日期去重（同 goal 同日只投一次）；observe trace 照落（delivery 是增量非替代）。
+function writeDelivery(cfg, sel, startedAt) {
+  try {
+    const file = cfg.deliveryFile || join(homedir(), '.leafmem', 'soul-delivery.jsonl')
+    // G2：key 用本地日期（UTC 会让北京 08:00 前 tick 归前一日，与「每日新 episode」语义偏移 8h）
+    const d = new Date(startedAt)
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const key = `${day}:${sel.id}`
+    // 去重：逐行 JSON 解析比对 key（G2：子串匹配理论可被 intent 文本撞中）
+    try {
+      for (const line of readFileSync(file, 'utf8').split('\n')) {
+        if (!line.trim()) continue
+        try { if (JSON.parse(line).key === key) return false } catch { /* 坏行跳过 */ }
+      }
+    } catch { /* 文件不存在＝首投 */ }
+    mkdirSync(dirname(file), { recursive: true })
+    // Y4：句界截断（B140 禁句中硬截；与 mp._clip_intent 同口径——强句读收尾，无句读保留至硬上限）
+    let intent = String(sel.intent ?? '')
+    if (intent.length > 400) {
+      const head = intent.slice(0, 400)
+      let cut = -1
+      for (const m of head.matchAll(/[。！？；!?;\n]/g)) cut = m.index + 1
+      if (cut < 40) { cut = -1; for (const m of head.matchAll(/[，,]/g)) cut = m.index + 1 }
+      intent = cut >= 40 ? head.slice(0, cut) : head + '…（超长截断）'
+    }
+    appendFileSync(file, JSON.stringify({
+      key, at: new Date(startedAt).toISOString(), atMs: startedAt,
+      goalId: sel.id, domain: sel.domain, intent,
+      source: 'soul', consumed: false,
+    }) + '\n', 'utf8')
+    return true
+  } catch { return false }
+}
+
 /** 同一确定词法相似度供 beliefs/thoughts 共用；外部文本始终是数据而非规则。 */
 function lexicalTokens(text) {
   const parts = String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(/\s+/).filter(Boolean)
@@ -322,11 +359,23 @@ export function apply(ctx, config) {
           interruptionCost: { userNotified: false, tokensSpentByLlm: 0, note: 'tick不调模型，仅HTTP只读请求3次' },
         }
         if (sel.selected) { stats.tickGenerated++; stats.lastSelectedGoal = sel.selected.id }
+        // 🔴 R1 文件投递（2026-12-13）：selected 落 delivery 文件供晨间第七源消费。
+        // 默认开（deliveryEnabled!==false 即投）；carrier='dsh' 的会话/通知投递仍未实现
+        //（B236 阶段2 官方投递面，须硬预算+权限矩阵评审后另做——文件投递不涉权限面）。
+        // Y5 修：投递先于 trace 写——authorization 反映真实投递结果（原写后改＝死代码）；
+        // 单行 trace 含 delivered 标志（不再补第二行，观察窗分母不双计）。
+        // dryRun 语义＝select API 只读（不演化 drives/不建 goal）；文件投递是本地 append，
+        // 不直发用户（userNotified 仍 false）。
+        if (sel.selected && cfg.deliveryEnabled !== false) {
+          if (writeDelivery(cfg, sel.selected, startedAt)) {
+            stats.deliveries = (stats.deliveries || 0) + 1
+            record.authorization = { mode: 'file-delivery', delivered: true, writeActions: 1, note: '落soul-delivery.jsonl供晨间消费；不直发用户；dryRun指select只读' }
+          }
+        }
         if (!writeTickTrace(cfg, record)) stats.traceFailures++
         else stats.traceWrites++
         if (sel.selected) {
           process.stdout.write(`SOUL_TICK_OBSERVE dryRun=true goal=${sel.selected.id} domain=${sel.selected.domain} intent=${String(sel.selected.intent).slice(0, 60)}\n`)
-          // carrier='dsh' 投递仍未实现（B236 阶段2，须先过硬预算与权限矩阵评审）
         }
       } catch (e) {
         stats.tickErrors++
