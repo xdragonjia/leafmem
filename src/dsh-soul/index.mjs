@@ -384,10 +384,16 @@ export function apply(ctx, config) {
         // Y1 碎片闸与晨间 _is_complete_thought 同构（长度≥16＋结构/元话语判据）；
         // Y5 path 越界校验（includes('..') 拒）。
         const knowledgeMaterials = []
+        // 🔴 A3 修（追问实证）：补截断头/助词头/未闭合引号/多行类——与晨间
+        // _is_complete_thought 及 ts thoughtIntegrityCheck 判据类对齐（原轻量子集漏放）。
         const knIntegrity = (t) => {
           const s = String(t ?? '').trim()
           if (s.length < 16) return false
           if (/^\d|^[-*|>#\s]/.test(s)) return false // 数字残片头/markdown/表格行
+          if (/^[」』”’）】\]…，、]/.test(s)) return false // A3 截断头（闭合符起句＝残片）
+          if (/^(的|和|与|或|了|着|过|并|而|但|却|就|才|又|也|都|还|更|及|等|之)/.test(s)) return false // 助词头（把/被合法起句排除，与ts 12-07修订一致）
+          if ((s.match(/\*\*/g) || []).length % 2 === 1) return false // 未闭合markdown粗体
+          if ((s.match(/\n/g) || []).length >= 2 || s.includes('\n|') || s.includes('```') || (s.match(/\|/g) || []).length >= 2) return false // 多行/表格/代码块
           if (/^已(登记|记录|同步|完成|闭环|推送|归档)/.test(s) && /owner=|due=|下一步并入|销项/.test(s)) return false
           if (/这条是我主动单列的|不做脚注处理|按纪律登记/.test(s)) return false
           if (!/[？?。：:，,]/.test(s) && s.length < 24) return false // 无句读短语
