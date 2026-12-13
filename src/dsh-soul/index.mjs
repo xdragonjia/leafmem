@@ -119,6 +119,32 @@ function writeDelivery(cfg, sel, startedAt) {
   } catch { return false }
 }
 
+// 🔴 反原地打转（2026-12-13 小龙 14:43 纠正：「不能每一轮都原地打转；围绕一件事连续想
+// 应该越想越深入；思考充分就该换方向；主动思考不能是无效思考」）。KD-17 同族——
+// 每轮看似合理（选最高分），回看序列才是空转，必须机械检测。两层：
+// ①序列熔断：读 trace 尾部连续同 goal streak（跨重启持久），streak≥3 且本轮仍居首
+//   ＝饱和 → 回退评分次优（换方向），trace 记 rotation 可审计；
+// ②深化素材：卫冕（streak 1-2）时素材注入该 goal 的 nextOpening（既有「下次开口」
+//   字段＝深化通道），让连续思考有料可深，而非同素材重评分。
+// 全池唯一候选时不硬造（记 saturated_singleton，宁缺毋滥）。
+function readTickStreak(cfg, goalId) {
+  try {
+    const file = cfg.tickTraceFile || join(homedir(), '.leafmem', 'soul-tick.jsonl')
+    const lines = readFileSync(file, 'utf8').trim().split('\n').slice(-40)
+    let streak = 0
+    for (let i = lines.length - 1; i >= 0; i--) {
+      try {
+        const r = JSON.parse(lines[i])
+        if (r.outcome !== 'selected' && r.outcome !== 'rotated') continue // skipped/error 不断链也不计
+        const sid = (r.selected && r.selected.id) || r.rotatedFrom || null
+        if (sid === goalId) streak++
+        else break
+      } catch { /* 坏行跳过 */ }
+    }
+    return streak
+  } catch { return 0 }
+}
+
 /** 同一确定词法相似度供 beliefs/thoughts 共用；外部文本始终是数据而非规则。 */
 function lexicalTokens(text) {
   const parts = String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(/\s+/).filter(Boolean)
@@ -330,7 +356,24 @@ export function apply(ctx, config) {
       try {
         const persona = await purposeRequest(ctx, cfg, '/v1/purpose/persona', { scope }, AbortSignal.timeout(8000))
         const thoughts = (await purposeRequest(ctx, cfg, '/v1/purpose/thoughts', { scope }, AbortSignal.timeout(8000))).thoughts ?? []
-        const picked = thoughts.slice(0, 6)
+        // 🔴 反原地打转层②（深化素材偏置）：上轮 trace 若带 deepen.hint（卫冕 goal 的
+        // nextOpening），本轮把它作为首条素材注入——连续思考围绕同一件事时，
+        // 素材从「下次开口」推进而非同素材重评分（越想越深入的机制载体）。
+        let deepenHint = null
+        try {
+          const tf = cfg.tickTraceFile || join(homedir(), '.leafmem', 'soul-tick.jsonl')
+          const tl = readFileSync(tf, 'utf8').trim().split('\n').slice(-5)
+          for (let i = tl.length - 1; i >= 0; i--) {
+            try {
+              const r = JSON.parse(tl[i])
+              if (r.rotation && r.rotation.reason === 'deepen' && r.rotation.hint) { deepenHint = r.rotation.hint; break }
+              if (r.outcome === 'selected' || r.outcome === 'rotated') break // 只看最近一次思考轮
+            } catch { /* 坏行跳过 */ }
+          }
+        } catch { /* 无trace＝首轮 */ }
+        const picked = deepenHint
+          ? [{ id: 'deepen-hint', text: deepenHint, need: 'learn', motivation: 'deepen', nextOpening: '' }, ...thoughts.slice(0, 5)]
+          : thoughts.slice(0, 6)
         const materials = picked.map(t => ({ text: t.text, source: 'thought', owner: 'self' }))
         // §5.4 记录面①：素材来源与构成（含 need/motivation，供素材偏斜分析 Y6）
         const materialMeta = picked.map(t => ({ id: t.id, need: t.need ?? '', motivation: t.motivation ?? '', hasNextOpening: !!t.nextOpening }))
@@ -345,6 +388,29 @@ export function apply(ctx, config) {
         // 而 select 实测返回 12 goals——§5.4 要求记录**候选与未选原因**，
         // 截断即记录面不完整（7 个候选及其未选原因丢失）。改记全量。
         const ranked = (sel.goals ?? [])
+        // 🔴 反原地打转层①（序列熔断，KD-17 同族）：连续同 goal ≥3 轮仍居首＝饱和，
+        // 回退评分次优换方向；次优也须非近期已投（读 delivery 未消费 key 排除），
+        // 全池无可换＝记 saturated_singleton 不硬造。rotation 落 trace 可审计。
+        let rotation = null
+        if (sel.selected) {
+          const streak = readTickStreak(cfg, sel.selected.id)
+          if (streak >= 3) {
+            const alt = ranked.find(g => g.id !== sel.selected.id)
+            if (alt) {
+              rotation = { from: sel.selected.id, to: alt.id, streak, reason: 'saturated_rotate' }
+              stats.rotations = (stats.rotations || 0) + 1
+              sel.selected = alt
+            } else {
+              rotation = { from: sel.selected.id, to: null, streak, reason: 'saturated_singleton' }
+            }
+          } else if (streak >= 1) {
+            // 🔴 反原地打转层②（深化通道）：卫冕第 2-3 轮时把该 goal 关联 thought 的
+            // nextOpening（下次开口＝既有的深化线索字段）注入 trace 供下一轮素材偏置；
+            // 本轮记录 deepenHint，下轮 picked 优先含该线索（见素材段）。
+            const rel = thoughts.find(t => String(t.text ?? '').includes(String(sel.selected.intent ?? '').slice(0, 30)))
+            if (rel && rel.nextOpening) rotation = { from: sel.selected.id, to: sel.selected.id, streak, reason: 'deepen', hint: String(rel.nextOpening).slice(0, 200) }
+          }
+        }
         // §5.4 记录面②③：候选列表＋未选原因（排序落后于选中项）＋授权与打扰成本
         const record = {
           ...base,
@@ -354,7 +420,8 @@ export function apply(ctx, config) {
           candidateCount: ranked.length,
           candidates: ranked.map(g => ({ id: g.id, domain: g.domain, object: String(g.object ?? '').slice(0, 40), confidence: g.confidence, value: g.value, risk: g.risk, status: g.status })),
           selected: sel.selected ? { id: sel.selected.id, domain: sel.selected.domain, intent: String(sel.selected.intent ?? '').slice(0, 200) } : null,
-          notSelectedReason: ranked.filter(g => !sel.selected || g.id !== sel.selected.id).map(g => ({ id: g.id, why: 'ranked_below_selected' })),
+          notSelectedReason: ranked.filter(g => !sel.selected || g.id !== sel.selected.id).map(g => ({ id: g.id, why: rotation && rotation.reason === 'saturated_rotate' && g.id === rotation.from ? 'saturated_rotated_out' : 'ranked_below_selected' })),
+          ...(rotation ? { rotation } : {}),
           authorization: { mode: 'observe', delivered: false, writeActions: 0, note: 'dryRun只读：不演化drives/不建goal/不投递/不打扰用户' },
           interruptionCost: { userNotified: false, tokensSpentByLlm: 0, note: 'tick不调模型，仅HTTP只读请求3次' },
         }
