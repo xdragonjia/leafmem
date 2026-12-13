@@ -49,6 +49,10 @@ export async function handleMemoryRoutes(
         continue;
       }
       const memory = item as Record<string, unknown>;
+      // 🔴 2026-12-13 空内容守卫（批量同构，单条汇聚点同纪律）：逐条拒空，跳过不影响合法条。
+      if (!String(memory.content ?? "").trim() && !String(memory.summary ?? "").trim()) {
+        continue;
+      }
       const context = writeContext(ctx.projectId, url, memory.context, memory.scope ?? body.scope);
       records.push(await ctx.platform.writeMemory({
         context: context as any,
@@ -124,6 +128,16 @@ export async function handleMemoryRoutes(
   // POST /v1/memories — create
   if (path === "/v1/memories" && req.method === "POST") {
     const body = (await readBody(req)) as Record<string, unknown>;
+    // 🔴 2026-12-13 空内容守卫（小龙截图抓 a4ce8d1b 空 note 落 project scope）：
+    // 空 content 且空 summary 的记录无记忆价值，且无 scope 时 writeContext 默认落
+    // project:proj_local_*（违反 agent scope 铁律、agent 召回不可见）。汇聚点拒收，
+    // 防任何通道（直接 POST/脚本/测试）再产空记录。正规通道 CLI/hook/MCP 均带内容不受影响。
+    const contentStr = String(body.content ?? "").trim();
+    const summaryStr = String(body.summary ?? "").trim();
+    if (!contentStr && !summaryStr) {
+      json(res, 400, { error: "empty_memory_rejected", message: "content 与 summary 均为空，拒收（空记录无记忆价值；须给内容或摘要）" });
+      return;
+    }
     const context = writeContext(ctx.projectId, url, body.context, body.scope);
     const record = await ctx.platform.writeMemory({
       context: context as any,
