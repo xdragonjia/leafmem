@@ -108,11 +108,20 @@ const OP_DURABLE_CONTEXT = /以后|每次|默认|通常|一直|都[用按]|别�
 const OP_CALL_SHAPE = /tools\.\w+|mcp__|\brun_code\s*\(/iu;
 const OP_TOOL_MENTION =
   /leafbrain_\w+|\brun_code\b|\b[a-z][a-z0-9]*_[a-z][a-z0-9_]*\s*(?:工具|\()/iu;
-const OP_SCHEDULE_IMPERATIVE = /(?:^请用|请调用|直接调用|帮我调)\s*schedule[-_]\w+/iu;
+// v9 (2026-12-14): the imperative used to be anchored at line start (`^请用`),
+// so a mid-message "…预计完成09:57。请用schedule_edit把…" never matched — that
+// anchoring let 5 schedule-edit run-progress utterances through on 12-08/12-09.
+// Allow a sentence boundary OR start; keep this in the WEAK group so genuine
+// durable preferences containing 以后/默认 still pass.
+const OP_SCHEDULE_IMPERATIVE =
+  /(?:^|[。；;，,：:\n])\s*(?:请用|请调用|直接调用|帮我调)\s*schedule[-_]\w+/iu;
 const OP_TEST_SCAFFOLD =
   /测试你的|实测任务|隔离验收|只读验收|只做一件事|注入面验证|验收第[一二三四五]条/u;
+// v9 (2026-12-14): DTSTART/TZID is an iCalendar scheduling parameter — no genuine
+// durable preference ever carries it. Adding it as a STRONG signal also covers the
+// long (>200 chars) run-progress messages where weak signals are skipped by length.
 const OP_TASK_PARAMS =
-  /rrule=|RRULE:FREQ=|target=this_session|schedule-[0-9a-f]{8}|参数\s*[:：]?\s*\{/iu;
+  /rrule=|RRULE:FREQ=|DTSTART\s*[;:]|target=this_session|schedule-[0-9a-f]{8}|参数\s*[:：]?\s*\{/iu;
 const OP_FORMAT_OBJECT =
   "(?:Markdown|中文|英文|表格|简体中文|繁体中文|列表|JSON|yaml|纯文本)";
 const OP_IMPERATIVE_ASCII = new RegExp(

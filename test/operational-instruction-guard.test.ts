@@ -31,6 +31,15 @@ const POLLUTION = [
   "请用飞书工具把这份文件上传到知识库，仅此一次",
   // hyphenated schedule variant under imperative
   "请用 schedule-view 查一下任务列表",
+  // v9 fixtures (2026-12-14): real turn_inference rows created 12-08/12-09 that
+  // slipped through the v8 guard — the imperative was anchored at line start and
+  // DTSTART;TZID was not a strong signal. Live ids 11446d0a/8ba80fa3/3e82adbe/fd169ebf.
+  "动态调速：第五批中途实测136/300、14s/件，预计完成05:55。请用schedule_edit把第五批完成检查任务（title含「第五批OCR完成检查」）触发时间从05:45改到06:00（DTSTART;TZID=Asia/Shanghai:20261209T060000），prompt不变。改后回读确认。",
+  "微调：第二批中途检查实测155/300、17s/件，预计完成01:47。请用schedule_edit把第二批完成检查任务（title含「第二批OCR完成检查」）触发时间从01:40改到01:50（DTSTART;TZID=Asia/Shanghai:20261209T015000），prompt不变。改后回读确认scheduledAt。",
+  "第六批已提前完成（08:0x DONE，300件）。请用schedule_edit把第六批完成检查任务（title含「第六批OCR完成检查」）触发时间从10:00提前到08:10（DTSTART;TZID=Asia/Shanghai:20261209T081000），prompt不变。改后回读确认。注：小龙驻公司至10日晚电脑常开，无通勤窗约束，唤醒可按实际完成时间随时排。",
+  // >200 chars: weak signals are skipped by length, so this one must be caught by
+  // a STRONG signal (DTSTART) — the length gate was the third miss factor.
+  "动态调速：第六批中途实测60/300（OK22+K2路由38）、47s/件（件均4.4页+K2责任书多页，单页耗时量级正常非退化），预计完成09:57。请用schedule_edit把第六批完成检查任务（title含「第六批OCR完成检查」）触发时间从07:10改到10:00（DTSTART;TZID=Asia/Shanghai:20261209T100000），prompt不变。改后回读确认。另注：09:00后小龙到工位电脑开机，窗口无碍。",
 ];
 
 // --- Negative fixtures: genuine preferences (must pass) ----------------------
@@ -43,6 +52,9 @@ const GENUINE = [
   "不要用夸张的词",
   "以后用 feishu-cli 发消息",
   "以后用 schedule-view 看任务，别手工查库",
+  // v9 negative control: durable preference about scheduling must still pass even
+  // though the imperative anchor was relaxed (relaxation must not over-block).
+  "以后调整自动化任务时间统一用 schedule_edit 改，别新建任务",
   "改用飞书多维表格存问题清单",
   // independent-review Y4: format-object imperative is a real preference
   "请用 Markdown 格式输出，我更喜欢结构清晰的回答",
