@@ -32,12 +32,10 @@ function writeContext(
   return bindAuthorizedContext(projectId, bodyContext);
 }
 
-/** 🔴 2026-12-13 空内容守卫共用判据（评审🟡-1：String.trim 不去 U+200B 零宽，
- *  注入零宽串可绕过守卫落 project scope）。剥零宽/控制字符后 trim 判空。 */
-function isEmptyMemoryText(content: unknown, summary: unknown): boolean {
-  const strip = (v: unknown) => String(v ?? "").replace(/[\u200b-\u200f\u2060\ufeff\u00ad]/g, "").trim();
-  return !strip(content) && !strip(summary);
-}
+// 🔴 2026-12-13 追问 A1/A3 补丁：本地黑名单 helper 已删——判据下沉 core 单一真相源
+// （剥 \p{Cf}\p{Cc} 全量＋Hangul filler＋U+2800 特判→白名单可见字符；B75 黑名单
+// 二次失败换维度）。core.remember/update 同判据，HTTP/MCP/SDK 全通道一致。
+import { isEmptyMemoryText } from "../core/memory.js";
 
 export async function handleMemoryRoutes(
   req: IncomingMessage,
@@ -52,33 +50,51 @@ export async function handleMemoryRoutes(
     const memories = Array.isArray(body.memories) ? body.memories : [];
     const records = [];
     let skipped = 0;
+    let invalid = 0;
+    let failed = 0;
     for (const item of memories) {
+      // 🔴 2026-12-13 追问 A2 修：非法元素（null/数字/字符串/数组）不再静默丢弃——
+      // 计 invalid 并入 warning，调用方可对账全部提交项（count+skipped+invalid+failed=提交数）。
       if (!item || typeof item !== "object" || Array.isArray(item)) {
+        invalid++;
         continue;
       }
       const memory = item as Record<string, unknown>;
-      // 🔴 2026-12-13 空内容守卫（批量同构）：逐条拒空跳过不影响合法条；
+      // 🔴 2026-12-13 空内容守卫（批量同构，core 单一真相源判据）：逐条拒空跳过不影响合法条；
       // 🟡-3 修：计 skipped，全空批返回 warning 防静默成功语义。
       if (isEmptyMemoryText(memory.content, memory.summary)) {
         skipped++;
         continue;
       }
       const context = writeContext(ctx.projectId, url, memory.context, memory.scope ?? body.scope);
-      records.push(await ctx.platform.writeMemory({
-        context: context as any,
-        kind: (memory.kind as string) ?? "note",
-        content: (memory.content as string) ?? "",
-        summary: memory.summary as string | undefined,
-        confidence: memory.confidence as number | undefined,
-        importance: memory.importance as number | undefined,
-        source: memory.source as string | undefined,
-        tags: memory.tags as string[] | undefined,
-        metadata: memory.metadata as Record<string, unknown> | undefined,
-        // 2026-10-22：透传 dedupe=false，供分块摄入跳过模糊合并
-        dedupe: memory.dedupe === false ? false : undefined,
-      }));
+      // 🔴 2026-12-13 追问 P2 🟡-2 修：逐条兜底 core throw（长度闸/未来闸）——
+      // 原一条 throw 即全批 500 中断丢合法条，与「逐条不中断」语义矛盾。
+      // failed 独立计数并入 warning，保 A2 对账语义。
+      try {
+        records.push(await ctx.platform.writeMemory({
+          context: context as any,
+          kind: (memory.kind as string) ?? "note",
+          content: (memory.content as string) ?? "",
+          summary: memory.summary as string | undefined,
+          confidence: memory.confidence as number | undefined,
+          importance: memory.importance as number | undefined,
+          source: memory.source as string | undefined,
+          tags: memory.tags as string[] | undefined,
+          metadata: memory.metadata as Record<string, unknown> | undefined,
+          // 2026-10-22：透传 dedupe=false，供分块摄入跳过模糊合并
+          dedupe: memory.dedupe === false ? false : undefined,
+        }));
+      } catch {
+        failed++;
+      }
     }
-    json(res, 201, { memories: records, count: records.length, skipped, ...(skipped > 0 ? { warning: `${skipped} 条空内容（含零宽）被拒收跳过` } : {}) });
+    const rejected = skipped + invalid + failed;
+    const warnParts = [
+      skipped > 0 ? `${skipped} 条空内容（含不可见字符）被拒收跳过` : "",
+      invalid > 0 ? `${invalid} 条非法元素（非对象）被丢弃` : "",
+      failed > 0 ? `${failed} 条写入失败（core 闸拒收）` : "",
+    ].filter(Boolean);
+    json(res, 201, { memories: records, count: records.length, skipped, invalid, failed, ...(rejected > 0 ? { warning: warnParts.join("；") } : {}) });
     return;
   }
 
@@ -143,25 +159,36 @@ export async function handleMemoryRoutes(
     // project:proj_local_*（违反 agent scope 铁律、agent 召回不可见）。汇聚点拒收，
     // 防任何通道（直接 POST/脚本/测试）再产空记录。正规通道 CLI/hook/MCP 均带内容不受影响。
     if (isEmptyMemoryText(body.content, body.summary)) {
-      json(res, 400, { error: "empty_memory_rejected", message: "content 与 summary 均为空（含零宽字符），拒收（空记录无记忆价值；须给内容或摘要）" });
+      json(res, 400, { error: "empty_memory_rejected", message: "content 与 summary 均为空（含不可见字符），拒收（空记录无记忆价值；须给内容或摘要）" });
       return;
     }
     const context = writeContext(ctx.projectId, url, body.context, body.scope);
-    const record = await ctx.platform.writeMemory({
-      context: context as any,
-      // 🔴 2026-10-22：此前单条创建**没有透传 dedupe**，导致 dedupe:false 在单条路径被静默忽略
-      // （实测：恢复脚本写回一条与既有块同文的记录，被 0.85 合并进原块并返回其 id，
-      //  随后按该 id 删除，误删了真实块）。批量路径早已透传，单条漏了。
-      dedupe: body.dedupe === false ? false : undefined,
-      kind: (body.kind as string) ?? "note",
-      content: (body.content as string) ?? "",
-      summary: body.summary as string | undefined,
-      confidence: body.confidence as number | undefined,
-      importance: body.importance as number | undefined,
-      source: body.source as string | undefined,
-      tags: body.tags as string[] | undefined,
-      metadata: body.metadata as Record<string, unknown> | undefined,
-    });
+    let record;
+    try {
+      record = await ctx.platform.writeMemory({
+        context: context as any,
+        // 🔴 2026-10-22：此前单条创建**没有透传 dedupe**，导致 dedupe:false 在单条路径被静默忽略
+        // （实测：恢复脚本写回一条与既有块同文的记录，被 0.85 合并进原块并返回其 id，
+        //  随后按该 id 删除，误删了真实块）。批量路径早已透传，单条漏了。
+        dedupe: body.dedupe === false ? false : undefined,
+        kind: (body.kind as string) ?? "note",
+        content: (body.content as string) ?? "",
+        summary: body.summary as string | undefined,
+        confidence: body.confidence as number | undefined,
+        importance: body.importance as number | undefined,
+        source: body.source as string | undefined,
+        tags: body.tags as string[] | undefined,
+        metadata: body.metadata as Record<string, unknown> | undefined,
+      });
+    } catch (e) {
+      // 🔴 2026-12-13 追问 A1/A3：core 汇聚点 throw 兜底转 400（防 server 500 误导排障）。
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg.includes("empty_memory_rejected")) {
+        json(res, 400, { error: "empty_memory_rejected", message: msg });
+        return;
+      }
+      throw e;
+    }
     json(res, 201, record);
     return;
   }
@@ -225,32 +252,53 @@ export async function handleMemoryRoutes(
     const patch = (await readBody(req)) as Record<string, unknown>;
     // 🔴 2026-12-13 🟡-2 修（评审：PATCH 双空→200 清空旁路，守卫只封 POST）：
     // 若 patch 显式传 content/summary，合并原记录后判空→400（防把既有记录清成空）。
+    // 🔴 追问 G1 修：existing=null 先走 404（原合并判空把「scope 不匹配找不到记录」
+    // 误报 400 内容问题，误导排障；fail-safe 不变，记录未被触碰）。
+    // 🔴 追问 A3 修：本层判的是更新前合并态——core.update 已下沉 effective 态判空
+    // （contentChanged 时 summary 重派生后双空 throw），本层保留作快速 400 出口，
+    // core 兜底封死 content-only 空串形态（旧 summary 非空放行→重派生双空）。
     if (patch.content !== undefined || patch.summary !== undefined) {
       const existing = await ctx.platform.getMemory(destructiveRef);
+      if (!existing) {
+        json(res, 404, { error: "Memory not found" });
+        return;
+      }
       const mergedContent = patch.content !== undefined ? patch.content : (existing as any)?.content;
       const mergedSummary = patch.summary !== undefined ? patch.summary : (existing as any)?.summary;
       if (isEmptyMemoryText(mergedContent, mergedSummary)) {
-        json(res, 400, { error: "empty_memory_rejected", message: "PATCH 后 content 与 summary 均为空（含零宽），拒收（禁把记录清成空）" });
+        json(res, 400, { error: "empty_memory_rejected", message: "PATCH 后 content 与 summary 均为空（含不可见字符），拒收（禁把记录清成空）" });
         return;
       }
     }
-    const updated = await ctx.platform.updateMemory({
-      ref: destructiveRef,
-      patch: {
-        content: patch.content as string | undefined,
-        summary: patch.summary as string | undefined,
-        kind: patch.kind as string | undefined,
-        confidence: patch.confidence as number | undefined,
-        importance: patch.importance as number | undefined,
-        source: patch.source as string | undefined,
-        tags: patch.tags as string[] | undefined,
-        metadata: patch.metadata as Record<string, unknown> | undefined,
-        // 2026-11-20：metadata 默认合并；显式整包替换须传 metadataMode:"replace"
-        metadataMode: patch.metadataMode === "replace" ? "replace" : undefined,
-        // 2026-10-22（B3）：回填/标记类更新传 true，保持 updatedAt 不变
-        preserveUpdatedAt: patch.preserveUpdatedAt === true,
-      },
-    });
+    let updated;
+    try {
+      updated = await ctx.platform.updateMemory({
+        ref: destructiveRef,
+        patch: {
+          content: patch.content as string | undefined,
+          summary: patch.summary as string | undefined,
+          kind: patch.kind as string | undefined,
+          confidence: patch.confidence as number | undefined,
+          importance: patch.importance as number | undefined,
+          source: patch.source as string | undefined,
+          tags: patch.tags as string[] | undefined,
+          metadata: patch.metadata as Record<string, unknown> | undefined,
+          // 2026-11-20：metadata 默认合并；显式整包替换须传 metadataMode:"replace"
+          metadataMode: patch.metadataMode === "replace" ? "replace" : undefined,
+          // 2026-10-22（B3）：回填/标记类更新传 true，保持 updatedAt 不变
+          preserveUpdatedAt: patch.preserveUpdatedAt === true,
+        },
+      });
+    } catch (e) {
+      // 🔴 追问 A3：core effective 态判空 throw 兜底转 400（content-only 空串/零宽
+      // 过本层合并判空后，core 重派生 summary 判双空拒收——真汇聚点封死）。
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg.includes("empty_memory_rejected")) {
+        json(res, 400, { error: "empty_memory_rejected", message: msg });
+        return;
+      }
+      throw e;
+    }
     if (!updated) {
       json(res, 404, { error: "Memory not found" });
       return;

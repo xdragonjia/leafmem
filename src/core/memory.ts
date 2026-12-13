@@ -171,6 +171,28 @@ const TIME_PRIOR_BOOST = 0.06;
 
 export const MAX_MEMORY_CONTENT_CHARS = 6000;
 
+/** 🔴 2026-12-13 空内容守卫·真汇聚点判据（追问 A1/A3 补丁，B75 黑名单二次失败换维度）。
+ *  历史：routes 层黑名单剥离表（200B-200F/2060/FEFF/00AD）两次被绕过（零宽→扩表→bidi），
+ *  且只覆盖 HTTP——MCP/SDK 直连 core 不经过。本 helper 下沉 core 供 remember/update/routes
+ *  共用（单一真相源）。判据＝组合维度：
+ *  ①剥 \p{Cf}（格式字符全族：零宽/bidi/BOM/软 hyphen/tags 等）＋\p{Cc}（控制字符全族）；
+ *  ②特判视觉空白但属字母/符号类的码位：Hangul filler U+115F/1160/3164/FFA0（Lo）＋
+ *    U+2800 盲文无点空格（So，P2 评审沙箱确证唯一漏网，2026-12-13）；
+ *  ③白名单：剩余文本须含至少一个可见字符 [\p{L}\p{N}\p{S}\p{P}]（Mn 组合符单独成串不算可见）。
+ *  \t\n\r 被 \p{Cc} 剥除后交 trim，正常多行内容不受影响（含可见字符即放行）。 */
+const INVISIBLE_CHARS = /[\p{Cf}\p{Cc}\u115f\u1160\u3164\uffa0\u2800]/gu;
+
+export function stripInvisibleChars(value: unknown): string {
+  return String(value ?? "").replace(INVISIBLE_CHARS, "").trim();
+}
+
+/** content 与 summary 双空（剥不可见符后均无可见字符）才判空——单空保留合法
+ *  （「清 content 保 summary」是合法用法；summary-only 记录合法）。 */
+export function isEmptyMemoryText(content: unknown, summary: unknown): boolean {
+  const hasVisible = (v: unknown) => /[\p{L}\p{N}\p{S}\p{P}]/u.test(stripInvisibleChars(v));
+  return !hasVisible(content) && !hasVisible(summary);
+}
+
 export class LeafMem {
   private readonly store: MemoryStore;
   private readonly idFactory: () => string;
@@ -395,6 +417,15 @@ export class LeafMem {
       throw new Error(
         `memory content too long: ${input.content.length} chars (max ${MAX_CONTENT_CHARS}). ` +
           "Split the memory into smaller atomic records instead of storing an oversized blob.",
+      );
+    }
+    // 🔴 2026-12-13 空内容守卫下沉 core（追问 A1/A3）：remember 入口同构归一，
+    // HTTP/MCP/SDK 全通道封死（原 routes 层守卫不覆盖 MCP/SDK 直连）。
+    // effective 态判据：summary 缺省时按 summarizeContent(content) 派生后判——
+    // 纯不可见符 content 派生 summary 同样不可见→双空拒收。
+    if (isEmptyMemoryText(input.content, input.summary ?? summarizeContent(input.content ?? ""))) {
+      throw new Error(
+        "empty_memory_rejected: content 与 summary 均为空（含不可见字符），拒收（空记录无记忆价值；须给内容或摘要）",
       );
     }
     const record = await this.enqueue(async () => {
@@ -648,6 +679,20 @@ export class LeafMem {
       }
       // B3：元数据维护不得冒充实内容更新（否则 recency 被整体抬高）
       if (patch.preserveUpdatedAt !== true) record.updatedAt = nowIso;
+
+      // 🔴 2026-12-13 追问 A3 修（空判下沉真汇聚点）：判**更新后 effective 态**——
+      // 原 routes 守卫判更新前合并态（旧 summary 非空放行），但 :651-653 contentChanged
+      // 时 summary 按新 content 重派生→content-only 空串 PATCH 落成双空（副脑追问实证）。
+      // 此处合并＋重派生之后、persistRecord 之前判空 throw：record 是 load() 隔离副本
+      // （SQLite 每次新读／InMemory 双重克隆，P2 评审 store.load() 双实现取证），
+      // throw 不持久化、不污染共享态、enqueue 队尾吞拒绝不毒化后续任务。
+      // 门控内容触及（P2 🟢-2）：metadata-only update 不判（存量双空记录维护不 throw；
+      // decay/recallCounts 走 persistRecord 直连不经此路）。HTTP/MCP/SDK 全通道一次封死。
+      if ((contentChanged || patch.summary !== undefined) && isEmptyMemoryText(record.content, record.summary)) {
+        throw new Error(
+          "empty_memory_rejected: 更新后 content 与 summary 均为空（含不可见字符），拒收（禁把记录清成空）",
+        );
+      }
 
       await this.persistRecord(records, record);
       await this.syncDerivedState(record);

@@ -998,3 +998,110 @@ test("runtime hits are same-source as delivered palace layer (2026-12-04 B115)",
   // 同源判据：首条 hit 的 id 必须出现在 palace 注入层（不同源时两次独立召回会错位）
   assert.ok(pal.includes(result.hits[0].record.id), "hits 首条须与 palace 层同源");
 });
+
+// ── 2026-12-13 空内容守卫追问 A1/A3 补丁·core 汇聚点负例矩阵 ──────────────
+// P2 评审 READY 0 fatal＋🟡×3 并入（U+2800 特判/批量兜底在 routes 层/J5 增负例）。
+// 判据＝剥 \p{Cf}\p{Cc}＋Hangul filler＋U+2800→白名单可见字符，双空才拒。
+
+test("empty guard: remember rejects plain empty / whitespace / invisible-only content (A1 core)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const badContents = [
+    "", "   ", "\t\n\r ",
+    "\u200b\u2060", "\ufeff\u00ad",                      // 零宽全家桶
+    "\u202e\u2066",                                        // bidi（A1 原绕过）
+    "\u061c\u180e\u2061\u2062\u2063\u2064",               // Cf 全族
+    "\u2067\u2068\u2069\ufff9\ufffa\ufffb",               // bidi isolate + interlinear
+    "\u115f\u1160\u3164\uffa0",                           // Hangul filler（Lo 特判）
+    "\u2800", "\u2800\u2800\u2800",                       // 盲文空格（So 特判，P2 🟡-1）
+    "\u0301", "\ufe0f",                                    // Mn 单独成串
+    "\u2028\u2029",                                        // Zl/Zp
+    "\u0000\u001f\u007f",                                  // Cc
+  ];
+  for (const c of badContents) {
+    await assert.rejects(
+      () => memory.remember({ scope, kind: "note", content: c }),
+      /empty_memory_rejected/,
+      `remember 须拒收不可见内容: ${JSON.stringify(c)}`,
+    );
+  }
+});
+
+test("empty guard: remember accepts visible content mixed with invisible chars (J6 no false positive)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const goodContents = [
+    "正常内容", "\u200b正常\u200b", "\u202e中文\u202e", "第一行\n第二行",
+    "a\u0301", "emoji 🦐", "。。。！！", "\u2800混正常字",
+  ];
+  for (const c of goodContents) {
+    const rec = await memory.remember({ scope, kind: "note", content: c, dedupe: false });
+    assert.ok(rec.id, `可见内容须放行: ${JSON.stringify(c)}`);
+  }
+  // summary-only 合法（content 空＋summary 非空）
+  const rec = await memory.remember({ scope, kind: "note", content: "", summary: "有摘要即合法" });
+  assert.ok(rec.id);
+});
+
+test("empty guard: update rejects content-only empty PATCH after summary re-derivation (A3 core)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const rec = await memory.remember({ scope, kind: "note", content: "A3 测试记录原始内容非空。" });
+  // content-only 空串：旧 summary 非空但 core 按新 content 重派生→effective 双空→拒
+  await assert.rejects(
+    () => memory.update(rec.id, { content: "" }),
+    /empty_memory_rejected/,
+    "content-only 空串 PATCH 须拒（A3 真汇聚点）",
+  );
+  // 零宽变体
+  await assert.rejects(
+    () => memory.update(rec.id, { content: "\u200b\u2060" }),
+    /empty_memory_rejected/,
+    "content-only 零宽 PATCH 须拒",
+  );
+  // bidi 变体（A1 同族）
+  await assert.rejects(
+    () => memory.update(rec.id, { content: "\u202e\u2066" }),
+    /empty_memory_rejected/,
+    "content-only bidi PATCH 须拒",
+  );
+  // U+2800 变体（P2 🟡-1）
+  await assert.rejects(
+    () => memory.update(rec.id, { content: "\u2800" }),
+    /empty_memory_rejected/,
+    "content-only 盲文空格 PATCH 须拒",
+  );
+  // 记录未被污染（throw 在 persistRecord 前，load 隔离副本）
+  const after = await memory.get(rec.id);
+  assert.equal(after?.content, "A3 测试记录原始内容非空。", "throw 后记录内容须不变（无共享引用污染）");
+});
+
+test("empty guard: update allows clearing content when summary kept, and metadata-only updates (J6)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const rec = await memory.remember({ scope, kind: "note", content: "清 content 保 summary 合法用法测试。" });
+  // 清 content 保 summary：显式非空 summary→不双空→放行
+  const updated = await memory.update(rec.id, { content: "", summary: "保留的摘要" });
+  assert.equal(updated?.content, "");
+  assert.equal(updated?.summary, "保留的摘要");
+  // metadata-only update 不判空（门控内容触及，P2 🟢-2）
+  const meta = await memory.update(rec.id, { metadata: { tag: "x" } });
+  assert.equal(meta?.summary, "保留的摘要");
+  // 双空 PATCH 仍拒
+  await assert.rejects(
+    () => memory.update(rec.id, { content: "", summary: "" }),
+    /empty_memory_rejected/,
+  );
+});
+
+test("empty guard: throw does not poison mutation queue (enqueue throw-safe)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const rec = await memory.remember({ scope, kind: "note", content: "队列毒化测试记录。" });
+  await assert.rejects(() => memory.update(rec.id, { content: "" }), /empty_memory_rejected/);
+  // throw 后后续操作正常（队尾吞拒绝，P2 §1 enqueue 取证）
+  const rec2 = await memory.remember({ scope, kind: "note", content: "throw 后新建记录须成功。", dedupe: false });
+  assert.ok(rec2.id);
+  const upd = await memory.update(rec.id, { content: "throw 后正常更新须成功。" });
+  assert.equal(upd?.content, "throw 后正常更新须成功。");
+});
