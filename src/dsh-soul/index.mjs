@@ -20,7 +20,7 @@
  * 凭据：官方 ctx.credentials 接缝；scope 随拓扑读 ~/.dsh/leafmem.json。
  * 硬约束：inject 声明依赖；注册可逆；waterfall 先 next()；模型可见即已记录。
  */
-import { readFileSync, appendFileSync, mkdirSync } from 'node:fs'
+import { readFileSync, appendFileSync, mkdirSync, openSync, fstatSync, readSync, closeSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -95,6 +95,7 @@ function writeDelivery(cfg, sel, startedAt) {
     const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
     const key = `${day}:${sel.id}`
     // 去重：逐行 JSON 解析比对 key（G2：子串匹配理论可被 intent 文本撞中）
+    // 保留全量读（追问低危登记）：delivery 增速 ~4 行/日可忽略，去重须覆盖当日全部 key
     try {
       for (const line of readFileSync(file, 'utf8').split('\n')) {
         if (!line.trim()) continue
@@ -128,10 +129,26 @@ function writeDelivery(cfg, sel, startedAt) {
 // ②深化素材：卫冕（streak 1-2）时素材注入该 goal 的 nextOpening（既有「下次开口」
 //   字段＝深化通道），让连续思考有料可深，而非同素材重评分。
 // 全池唯一候选时不硬造（记 saturated_singleton，宁缺毋滥）。
+/** C修（追问同族泛化）：tick 文件尾部偏移读末 256KB——年增 ~87MB 禁全量 readFileSync。
+ *  消费侧（routes-console readJsonl）已修，生产侧 readTickStreak/deepen-hint 同族统一。
+ *  截断首行 JSON.parse 失败自然跳过（坏行容错）。delivery 去重（writeDelivery）保留全量读：
+ *  增速 ~4 行/日可忽略，且去重语义须覆盖当日全部 key（尾读理论可漏跨窗旧 key）。 */
+function readTailLines(file, maxBytes = 256 * 1024) {
+  if (!existsSync(file)) return []
+  const fd = openSync(file, 'r')
+  try {
+    const size = fstatSync(fd).size
+    const win = Math.min(size, maxBytes)
+    const buf = Buffer.alloc(win)
+    readSync(fd, buf, 0, win, size - win)
+    return buf.toString('utf8').split('\n').filter(Boolean)
+  } finally { closeSync(fd) }
+}
+
 function readTickStreak(cfg, goalId) {
   try {
     const file = cfg.tickTraceFile || join(homedir(), '.leafmem', 'soul-tick.jsonl')
-    const lines = readFileSync(file, 'utf8').trim().split('\n').slice(-40)
+    const lines = readTailLines(file).slice(-40)
     let streak = 0
     for (let i = lines.length - 1; i >= 0; i--) {
       try {
@@ -363,7 +380,7 @@ export function apply(ctx, config) {
         let deepenHint = null
         try {
           const tf = cfg.tickTraceFile || join(homedir(), '.leafmem', 'soul-tick.jsonl')
-          const tl = readFileSync(tf, 'utf8').trim().split('\n').slice(-5)
+          const tl = readTailLines(tf).slice(-5)
           for (let i = tl.length - 1; i >= 0; i--) {
             try {
               const r = JSON.parse(tl[i])

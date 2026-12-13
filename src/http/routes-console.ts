@@ -47,8 +47,10 @@ export async function handleConsoleRoutes(
     // 隐患3修（评审）：尾部偏移读末 256KB，禁全量 readFileSync（tick 年增 ~87MB，
     // 工作台每次 system_view 也打此口）。256KB ≈ 50 行 tick，足够 tail 200 内的日聚合；
     // 首行可能截断→JSON.parse 失败自然跳过（坏行容错）。
-    const readJsonl = (p: string, tail: number): any[] => {
-      if (!existsSync(p)) return [];
+    // B修（追问实证：360KB 负例静默少计 18 轮）：返回 rows＋truncated/windowBytes，
+    // size>win 时如实下发截断标志，前端标注统计窗口口径（禁静默少计）。
+    const readJsonl = (p: string, tail: number): { rows: any[]; truncated: boolean; windowBytes: number } => {
+      if (!existsSync(p)) return { rows: [], truncated: false, windowBytes: 0 };
       try {
         const fd = openSync(p, "r");
         try {
@@ -59,12 +61,13 @@ export async function handleConsoleRoutes(
           const lines = buf.toString("utf8").split("\n").filter(Boolean);
           const out: any[] = [];
           for (const l of lines.slice(-tail)) { try { out.push(JSON.parse(l)); } catch { /* 坏行/截断首行跳过 */ } }
-          return out;
+          return { rows: out, truncated: size > win || lines.length > tail, windowBytes: win };
         } finally { closeSync(fd); }
-      } catch { return []; }
+      } catch { return { rows: [], truncated: false, windowBytes: 0 }; }
     };
-    const ticks = readJsonl(tickFile, 200);
-    const delivery = readJsonl(deliveryFile, 200);
+    const tickRes = readJsonl(tickFile, 200);
+    const ticks = tickRes.rows;
+    const delivery = readJsonl(deliveryFile, 200).rows;
     const now = Date.now();
     const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
     const todayTicks = ticks.filter((t) => (t.atMs ?? 0) >= dayStart.getTime());
@@ -93,6 +96,9 @@ export async function handleConsoleRoutes(
     json(res, 200, {
       running: !!last && (now - (last.atMs ?? 0)) < 40 * 60 * 1000,
       lastTickAt: last?.at ?? null,
+      serverNow: now,
+      traceTruncated: tickRes.truncated,
+      traceWindowBytes: tickRes.windowBytes,
       metrics: {
         todayRounds: todayTicks.length,
         selectedCount: selectedIds.size,
