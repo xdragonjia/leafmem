@@ -20,7 +20,7 @@
  * 凭据：官方 ctx.credentials 接缝；scope 随拓扑读 ~/.dsh/leafmem.json。
  * 硬约束：inject 声明依赖；注册可逆；waterfall 先 next()；模型可见即已记录。
  */
-import { readFileSync, appendFileSync, mkdirSync, openSync, fstatSync, readSync, closeSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, openSync, fstatSync, readSync, closeSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -86,7 +86,7 @@ function writeTickTrace(cfg, record) {
 // tick selected 落 soul-delivery.jsonl，主脑晨间回合第七源读取（source=soul）→
 // 同池评选→过晨间质检闸（lint+子agent）→发卡。不直发用户（无新打扰面/权限面）。
 // 幂等＝goalId+日期去重（同 goal 同日只投一次）；observe trace 照落（delivery 是增量非替代）。
-function writeDelivery(cfg, sel, startedAt) {
+function writeDelivery(cfg, sel, startedAt, materials) {
   // 隐患5修（评审）：返回 {ok, reason} 区分 delivered/dup/error，禁 delivered=false 一律渲染「今天已送过」（磁盘失败时造假）
   try {
     const file = cfg.deliveryFile || join(homedir(), '.leafmem', 'soul-delivery.jsonl')
@@ -112,10 +112,18 @@ function writeDelivery(cfg, sel, startedAt) {
       if (cut < 40) { cut = -1; for (const m of head.matchAll(/[，,]/g)) cut = m.index + 1 }
       intent = cut >= 40 ? head.slice(0, cut) : head + '…（超长截断）'
     }
+    // 批1-B（v3.2 F5 供料接通）：delivery 扩 materials——tick 取材随投递送达晨间
+    //（原只传 intent，晨间自己重新取材＝48轮/日检索 vs 2条消费失衡）。≤8 条，
+    // 晨间按 score 降序 top2 消费（与投递 cap=2 同口径），同分 recency tiebreak。
+    const mats = Array.isArray(materials) ? materials.slice(0, 8).map(m => ({
+      id: String(m.id ?? ''), text: String(m.text ?? '').slice(0, 200),
+      motivation: String(m.motivation ?? ''), need: String(m.need ?? ''),
+    })) : []
     appendFileSync(file, JSON.stringify({
       key, at: new Date(startedAt).toISOString(), atMs: startedAt,
       goalId: sel.id, domain: sel.domain, intent,
       source: 'soul', consumed: false,
+      ...(mats.length ? { materials: mats } : {}),
     }) + '\n', 'utf8')
     return { ok: true, reason: 'delivered' }
   } catch { return { ok: false, reason: 'error' } }
@@ -401,6 +409,72 @@ export function apply(ctx, config) {
         // Y4 计数固定「N」模板（goalKey 不随 unmatched_count 漂移）；
         // Y1 碎片闸与晨间 _is_complete_thought 同构（长度≥16＋结构/元话语判据）；
         // Y5 path 越界校验（includes('..') 拒）。
+        // 🔴 批1 取材扩面（2026-12-13 小龙 17:00 裁定现在实施＋18:41 纠正排期漂移；
+        // v3.2 F1 修法③）：记忆高密度层 lesson/principle 进 tick 取材——原只读惦记池
+        // （全记忆 1.3%），教训 2100+/原则 195 零参与。GET /v1/memories?kinds= 既有列表
+        // 路由（limit 硬上限 200，routes-memory.ts:155）＋插件端词法打分（overlapScore）。
+        // 日缓存：每日首次 tick 拉清单落盘（~12 页），当日后续轮读缓存（禁每轮全量分页）。
+        // 诚实为空：拉取失败/无清单＝0 席不硬凑（knSlice 保底逻辑不受影响）。
+        const memoryMaterials = []
+        try {
+          const apiKey = await resolveRef(ctx, cfg.leafmemApiKeyEnv)
+          const cacheFile = cfg.memoryListCacheFile || join(homedir(), '.leafmem', 'soul-memory-list.json')
+          const dayKey = new Date(startedAt).toLocaleDateString('sv-SE') // 本地日期 YYYY-MM-DD
+          let list = null
+          try {
+            const c = JSON.parse(readFileSync(cacheFile, 'utf8'))
+            if (c.day === dayKey && Array.isArray(c.items)) list = c.items
+          } catch { /* 无缓存＝今日首拉 */ }
+          if (!list && apiKey) {
+            list = []
+            let cursor = null
+            const seenFirst = new Set() // cursor 失配守卫（v3.2：失配静默返首页会死循环）
+            for (let page = 0; page < 16; page++) {
+              const qs = `scope=${encodeURIComponent(scope)}&kinds=lesson,principle&limit=200${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`
+              const res = await fetch(cfg.endpoint + '/v1/memories?' + qs, {
+                headers: { authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10000),
+              })
+              if (!res.ok) break
+              const j = await res.json()
+              const recs = j.memories ?? []
+              if (!recs.length) break
+              const firstId = recs[0].id
+              if (seenFirst.has(firstId)) break // 首页重复＝cursor 失配，停
+              seenFirst.add(firstId)
+              for (const r of recs) list.push({ id: r.id, kind: r.kind, content: String(r.content ?? '').slice(0, 300), createdAt: r.createdAt })
+              cursor = j.nextCursor ?? j.cursor ?? null
+              if (!cursor) break
+            }
+            try {
+              mkdirSync(dirname(cacheFile), { recursive: true })
+              writeFileSync(cacheFile, JSON.stringify({ day: dayKey, items: list }), 'utf8')
+            } catch { /* 缓存写失败不阻断本轮 */ }
+          }
+          if (list && list.length) {
+            // query 锚＝上轮 selected intent（熔断换向后天然跟随）＋drives 最高域词
+            const prevTrace = readTailLines(cfg.tickTraceFile || join(homedir(), '.leafmem', 'soul-tick.jsonl')).slice(-3)
+            let prevIntent = ''
+            for (let i = prevTrace.length - 1; i >= 0; i--) {
+              try { const r = JSON.parse(prevTrace[i]); if (r.selected?.intent) { prevIntent = String(r.selected.intent); break } } catch { /* 坏行 */ }
+            }
+            const drives = persona?.drives ?? {}
+            const topDrive = Object.entries(drives).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'learn'
+            const query = lexicalTokens(prevIntent + ' ' + topDrive)
+            const scored = list.map(r => {
+              const terms = lexicalTokens(r.content)
+              const { score } = overlapScore(query, terms)
+              return { ...r, score, ts: Date.parse(r.createdAt ?? '') || 0 }
+            }).filter(r => r.score > 0)
+            // 同分 recency tiebreak（v3.2 三审：近义 lesson 完全同分退化）
+            scored.sort((a, b) => b.score - a.score || b.ts - a.ts)
+            for (const r of scored.slice(0, 2)) {
+              // F3 转换层：陈述→思考开口（真词表亲和词：为什么/验证/判据——v3.2 复审实证）
+              const stmt = r.content.replace(/\s+/g, ' ').slice(0, 80)
+              const wrapped = `学习 这条${r.kind === 'principle' ? '原则' : '教训'}说『${stmt}』——为什么会有这条经验？它的适用边界与验证判据是什么？`
+              if (knIntegrity(wrapped)) memoryMaterials.push({ id: `mem:${r.id}`, text: wrapped.slice(0, 200), need: 'learn', motivation: 'memory-layer', nextOpening: '' })
+            }
+          }
+        } catch { /* 记忆清单不可用＝诚实为空 */ }
         const knowledgeMaterials = []
         // 🔴 A3 修（追问实证）：补截断头/助词头/未闭合引号/多行类——与晨间
         // _is_complete_thought 及 ts thoughtIntegrityCheck 判据类对齐（原轻量子集漏放）。
@@ -455,15 +529,18 @@ export function apply(ctx, config) {
           ...knowledgeMaterials.filter(m => m.id.startsWith('learn:')).slice(0, 1),
           ...knowledgeMaterials.filter(m => m.id.startsWith('gap:')).slice(0, 1),
         ]
-        const thoughtQuota = 6 - knSlice.length - (deepenHint ? 1 : 0)
+        // 批1：记忆层 2 席（lesson/principle 打分 top2）；总预算 8＝deepen1+mem2+kn2+thought3
+        const memSlice = memoryMaterials.slice(0, 2)
+        const thoughtQuota = 8 - knSlice.length - memSlice.length - (deepenHint ? 1 : 0)
         const picked = [
           ...(deepenHint ? [{ id: 'deepen-hint', text: deepenHint, need: 'learn', motivation: 'deepen', nextOpening: '' }] : []),
+          ...memSlice,
           ...knSlice,
           ...thoughts.slice(0, Math.max(2, thoughtQuota)),
         ]
-        const materials = picked.map(t => ({ text: t.text, source: t.motivation === 'knowledge' || t.motivation === 'knowledge-gap' ? 'learning' : 'thought', owner: 'self' }))
+        const materials = picked.map(t => ({ text: t.text, source: t.motivation === 'knowledge' || t.motivation === 'knowledge-gap' || t.motivation === 'memory-layer' ? 'learning' : 'thought', owner: 'self' }))
         // §5.4 记录面①：素材来源与构成（含 need/motivation，供素材偏斜分析 Y6）
-        const materialMeta = picked.map(t => ({ id: t.id, need: t.need ?? '', motivation: t.motivation ?? '', hasNextOpening: !!t.nextOpening }))
+        const materialMeta = picked.map(t => ({ id: t.id, need: t.need ?? '', motivation: t.motivation ?? '', hasNextOpening: !!t.nextOpening, text: String(t.text ?? '').slice(0, 200) }))
         if (materials.length < 2) {
           stats.tickSkipped++
           if (!writeTickTrace(cfg, { ...base, outcome: 'skipped', reason: 'materials<2', materialCount: materials.length, materials: materialMeta })) stats.traceFailures++
@@ -524,7 +601,7 @@ export function apply(ctx, config) {
           if (cfg.deliveryEnabled === false) {
             record.deliveryReason = 'disabled'
           } else {
-            const dr = writeDelivery(cfg, sel.selected, startedAt)
+            const dr = writeDelivery(cfg, sel.selected, startedAt, materialMeta)
             record.deliveryReason = dr.reason
             if (dr.ok) {
               stats.deliveries = (stats.deliveries || 0) + 1
