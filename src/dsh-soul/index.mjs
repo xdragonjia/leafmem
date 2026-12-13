@@ -87,6 +87,7 @@ function writeTickTrace(cfg, record) {
 // 同池评选→过晨间质检闸（lint+子agent）→发卡。不直发用户（无新打扰面/权限面）。
 // 幂等＝goalId+日期去重（同 goal 同日只投一次）；observe trace 照落（delivery 是增量非替代）。
 function writeDelivery(cfg, sel, startedAt) {
+  // 隐患5修（评审）：返回 {ok, reason} 区分 delivered/dup/error，禁 delivered=false 一律渲染「今天已送过」（磁盘失败时造假）
   try {
     const file = cfg.deliveryFile || join(homedir(), '.leafmem', 'soul-delivery.jsonl')
     // G2：key 用本地日期（UTC 会让北京 08:00 前 tick 归前一日，与「每日新 episode」语义偏移 8h）
@@ -97,7 +98,7 @@ function writeDelivery(cfg, sel, startedAt) {
     try {
       for (const line of readFileSync(file, 'utf8').split('\n')) {
         if (!line.trim()) continue
-        try { if (JSON.parse(line).key === key) return false } catch { /* 坏行跳过 */ }
+        try { if (JSON.parse(line).key === key) return { ok: false, reason: 'dup' } } catch { /* 坏行跳过 */ }
       }
     } catch { /* 文件不存在＝首投 */ }
     mkdirSync(dirname(file), { recursive: true })
@@ -115,8 +116,8 @@ function writeDelivery(cfg, sel, startedAt) {
       goalId: sel.id, domain: sel.domain, intent,
       source: 'soul', consumed: false,
     }) + '\n', 'utf8')
-    return true
-  } catch { return false }
+    return { ok: true, reason: 'delivered' }
+  } catch { return { ok: false, reason: 'error' } }
 }
 
 // 🔴 反原地打转（2026-12-13 小龙 14:43 纠正：「不能每一轮都原地打转；围绕一件事连续想
@@ -502,10 +503,16 @@ export function apply(ctx, config) {
         // 单行 trace 含 delivered 标志（不再补第二行，观察窗分母不双计）。
         // dryRun 语义＝select API 只读（不演化 drives/不建 goal）；文件投递是本地 append，
         // 不直发用户（userNotified 仍 false）。
-        if (sel.selected && cfg.deliveryEnabled !== false) {
-          if (writeDelivery(cfg, sel.selected, startedAt)) {
-            stats.deliveries = (stats.deliveries || 0) + 1
-            record.authorization = { mode: 'file-delivery', delivered: true, writeActions: 1, note: '落soul-delivery.jsonl供晨间消费；不直发用户；dryRun指select只读' }
+        if (sel.selected) {
+          if (cfg.deliveryEnabled === false) {
+            record.deliveryReason = 'disabled'
+          } else {
+            const dr = writeDelivery(cfg, sel.selected, startedAt)
+            record.deliveryReason = dr.reason
+            if (dr.ok) {
+              stats.deliveries = (stats.deliveries || 0) + 1
+              record.authorization = { mode: 'file-delivery', delivered: true, writeActions: 1, note: '落soul-delivery.jsonl供晨间消费；不直发用户；dryRun指select只读' }
+            }
           }
         }
         if (!writeTickTrace(cfg, record)) stats.traceFailures++
