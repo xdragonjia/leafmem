@@ -286,7 +286,12 @@
   .th-kpi-l{font-size:12px;color:var(--ink2)}
   .th-kpi-n{font-size:26px;font-weight:700;color:var(--ink);margin-top:2px;line-height:1.2}
   .th-kpi-s{font-size:11.5px;color:var(--ink2);margin-top:3px}
-  .th-mid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px;margin-bottom:14px;align-items:start}
+  /* 2026-12-13 小龙纠正：中行 1fr/1fr 对齐 KPI 四列网格（思考流右缘=KPI2右缘，节奏左缘=KPI3左缘）；
+     stretch 等高（CRAP 对齐＋工作台判据⑤同构等高），禁 start 自然高度致底部不齐。 */
+  .th-mid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-bottom:14px;align-items:stretch}
+  .th-flow-card,.th-rhythm-card{display:flex;flex-direction:column}
+  .th-rhythm-card .th-rhythm{flex:1;min-height:96px}
+  .th-rhythm-card .th-legend{margin-top:auto;padding-top:8px}
   .th-h-sub{font-weight:400;color:var(--ink2);font-size:12px}
   .th-flow{display:flex;flex-direction:column}
   .th-step{display:flex;gap:11px;align-items:flex-start}
@@ -2192,9 +2197,9 @@ async function renderThinking(el) {
   const kpi = (label, num, sub) => `<div class="th-kpi"><div class="th-kpi-l">${label}</div><div class="th-kpi-n">${num}</div><div class="th-kpi-s">${sub}</div></div>`;
   const kpis = `<div class="th-kpis">
     ${kpi('今日思考轮次', m.todayRounds ?? 0, `异常 ${m.errors ?? 0} · 跳过 ${m.skipped ?? 0}`)}
-    ${kpi('选中想法', m.selectedCount ?? 0, `去重后 · 候选 ${m.candidateCount ?? 0}/轮`)}
-    ${kpi('换向 / 深化', `${m.rotations ?? 0} / ${m.deepens ?? 0}`, '反原地打转生效')}
-    ${kpi('投递待消费', m.pendingDelivery ?? 0, '晨间 09:10 取用')}
+    ${kpi('选中想法', m.selectedCount ?? 0, `从每轮 ${m.candidateCount ?? 0} 个候选里选出`)}
+    ${kpi('换方向 / 往深想', `${m.rotations ?? 0} / ${m.deepens ?? 0}`, '不原地打转 · 越想越深')}
+    ${kpi('排队待用', m.pendingDelivery ?? 0, '明早 09:10 回合取用')}
   </div>`;
   // 本轮思考流时间线
   const f = d.lastFlow;
@@ -2207,13 +2212,13 @@ async function renderThinking(el) {
     const knM = mats.filter(x => String(x.id||'').startsWith('learn:') || String(x.id||'').startsWith('gap:'));
     const deepM = mats.filter(x => x.id === 'deepen-hint');
     const steps = [];
-    steps.push({ c:'var(--brand)', t:`取材 ${mats.length} 席`, s:`记忆 ${memM.length}（惦记/教训/原则）＋知识 ${knM.length}（学习/缺口）${deepM.length?'＋深化 1':''}` });
-    if (f.selected) steps.push({ c:'var(--brand)', t:`评选 ${f.candidateCount} 候选 → 选中 ${esc(f.selected.id)}`, s:`${NEED[f.selected.domain]||f.selected.domain} 域 · ${esc(String(f.selected.intent||'').slice(0,60))}` });
-    if (f.rotation?.reason === 'saturated_rotate') steps.push({ c:'var(--warn)', t:`换向 <span class="th-tag warn">saturated_rotate</span>`, s:`连续 ${f.rotation.streak} 轮同想法 → 换 ${esc(f.rotation.to)}（反原地打转）` });
-    if (f.rotation?.reason === 'deepen') steps.push({ c:'var(--ok)', t:`深化 <span class="th-tag ok">deepen</span>`, s:`下次开口：${esc(String(f.rotation.hint||'').slice(0,70))}` });
+    steps.push({ c:'var(--brand)', t:`找料 ${mats.length} 条`, s:`记忆 ${memM.length} 条（惦记/教训/原则）＋知识 ${knM.length} 条（学习笔记/知识缺口）${deepM.length?'＋上次思路 1 条':''}` });
+    if (f.selected) steps.push({ c:'var(--brand)', t:`从 ${f.candidateCount} 个候选里选中 1 个`, s:`${NEED[f.selected.domain]||f.selected.domain}类 · ${esc(String(f.selected.intent||'').slice(0,60))}` });
+    if (f.rotation?.reason === 'saturated_rotate') steps.push({ c:'var(--warn)', t:`换方向 <span class="th-tag warn">防原地打转</span>`, s:`同一个想法连续想了 ${f.rotation.streak} 轮没新意，这轮换了一个方向（${esc(f.rotation.to)}）` });
+    if (f.rotation?.reason === 'deepen') steps.push({ c:'var(--ok)', t:`往深里想 <span class="th-tag ok">深化</span>`, s:`接着上次的思路往下钻：${esc(String(f.rotation.hint||'').replace(/手账\s*learn-[a-f0-9]+/,'学习笔记').replace(/推断(\d)/,'第$1条推断').replace(/开放问题(\d)/,'第$1个待解问题').slice(0,70))}` });
     const auth = f.authorization || {};
-    if (auth.delivered) steps.push({ c:'var(--brand)', t:`投递 <span class="th-tag info">file-delivery</span>`, s:'落 soul-delivery.jsonl 供晨间消费' });
-    else if (f.selected) steps.push({ c:'var(--ink2)', t:`投递 <span class="th-tag muted">幂等跳过</span>`, s:'已有当日 key · 不重复投' });
+    if (auth.delivered) steps.push({ c:'var(--brand)', t:`送出 <span class="th-tag info">已投递</span>`, s:'想法已排队，等明早回合取用（过质检后才到你面前）' });
+    else if (f.selected) steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">今天已送过</span>`, s:'这个想法今天已经排过队，不重复送（避免同一想法反复打扰）' });
     flowHtml = `<div class="th-flow">` + steps.map((st,i) => `
       <div class="th-step"><div class="th-step-rail"><span class="th-step-dot" style="background:${st.c}"></span>${i<steps.length-1?'<span class="th-step-line"></span>':''}</div>
       <div class="th-step-body"><div class="th-step-t">${st.t}</div><div class="th-step-s">${st.s}</div></div></div>`).join('') + `</div>`;
@@ -2231,8 +2236,8 @@ async function renderThinking(el) {
   const dl = d.delivery || [];
   const rows = dl.length ? dl.map(x => {
     const stTag = x.consumed
-      ? (x.status === 'killed' ? '<span class="th-tag muted">已拒</span>' : '<span class="th-tag ok">已消费</span>')
-      : '<span class="th-tag info">待消费</span>';
+      ? (x.status === 'killed' ? '<span class="th-tag muted">已否决</span>' : '<span class="th-tag ok">已取用</span>')
+      : '<span class="th-tag info">排队中</span>';
     return `<div class="th-row" title="${esc(x.intent)}">
       <span class="th-cell-id mono-sm">${esc(x.goalId)}</span>
       <span class="th-cell-intent">${esc(x.intent)}</span>
@@ -2255,11 +2260,11 @@ async function renderThinking(el) {
         <div class="th-legend"><span><i style="background:var(--warn)"></i>换向</span><span><i style="background:var(--ok)"></i>深化</span></div>
       </div>
     </div>
-    <div class="card p-card th-table-card"><h3>投递队列 <span class="th-h-sub">待晨间消费 · 悬停看全文</span></h3>
-      <div class="th-row th-row-h"><span class="th-cell-id">想法</span><span class="th-cell-intent">内容</span><span class="th-cell-dom">域</span><span class="th-cell-time">时间</span><span class="th-cell-st">状态</span></div>
+    <div class="card p-card th-table-card"><h3>想法排队 <span class="th-h-sub">等明早回合取用 · 悬停看全文</span></h3>
+      <div class="th-row th-row-h"><span class="th-cell-id">编号</span><span class="th-cell-intent">想法内容</span><span class="th-cell-dom">类型</span><span class="th-cell-time">送出时间</span><span class="th-cell-st">状态</span></div>
       ${rows}
     </div>
-    <div class="th-note">数字全部活源（soul-tick / soul-delivery 文件实时读）。反哺记录（人格判断 / 知识缺口 / 晶体候选）实施后在此页填充，无则诚实空态。思考产物经晨间回合质检后发卡或自主执行——「想」不等于「打扰」。</div>
+    <div class="th-note">数字实时读取副脑思考记录，不写死。想法反哺（沉淀为人格判断 / 补知识缺口 / 推荐晶体）实施后在此页展示，没有就如实留空。思考产物经明早回合质检后才发卡或自主执行——「想」不等于「打扰」。</div>
   `;
 }
 
