@@ -157,8 +157,12 @@ export async function handlePurposeRoutes(
     // 🔴 B130（评审 H3/H1）：响应 goals 按评分降序——morning_purpose 回退取次优
     // 而非池序（原池序＝更新降序，回退可能跳过次优）。recent 曝光窗口仍用池序头部，
     // rankGoals 只排序不改形（高风险变形仅在 selectGoal 最终选中时做）。
-    const ranked = pm.rankGoals(candidates, candidates.slice(0, 5), drives);
-    json(res, 200, { drives, goals: ranked, selected, dryRun }); return;
+    // 🔴 批2 F1（选取算法 v2.1）：响应扩 goalScores [{id,w}]——tick selectionScore
+    // 静态分消费既有 w（评分本体零改动）；新增字段向后兼容（旧消费侧忽略即可）。
+    const scored = pm.rankGoalsScored(candidates, candidates.slice(0, 5), drives);
+    const ranked = scored.map((s) => s.g);
+    const goalScores = scored.map((s) => ({ id: s.g.id, w: Number(s.w.toFixed(6)) }));
+    json(res, 200, { drives, goals: ranked, goalScores, selected, dryRun }); return;
   }
   // 回执学习
   if (path === "/v1/purpose/outcome") {

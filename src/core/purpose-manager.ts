@@ -651,6 +651,14 @@ export class PurposeManager {
   /** 🔴 B130（评审 H1）：评分排序只读不改形——高风险变形仅在 selectGoal 最终选中时做。
    *  供 select 路由响应 goals 字段排序（回退取评分次优）；recent 曝光窗口仍用池序头部。 */
   rankGoals(goals: WorkGoal[], recent: WorkGoal[], drives: Record<WorkNeed, number>): WorkGoal[] {
+    return this.rankGoalsScored(goals, recent, drives).map((s) => s.g);
+  }
+
+  /** 🔴 批2 F1（选取算法 v2.1）：暴露既有评分 w——rankGoals 算 w 后丢弃只返回 goal
+   *  数组，tick 消费侧复算不可行（alignsTo/evidence 不在响应）。新增 Scored 变体返回
+   *  {g,w}，原 rankGoals 签名保留（R3：test B130-V3 直接调 rankGoals 断言不挂）。
+   *  评分本体零改动——只是把已算出的 w 透出，供 tick selectionScore 静态分消费。 */
+  rankGoalsScored(goals: WorkGoal[], recent: WorkGoal[], drives: Record<WorkNeed, number>): { g: WorkGoal; w: number }[] {
     const active = goals.filter((g) => !["rejected", "done", "expired", "confirmed"].includes(g.status));
     const recentNeeds = recent.slice(-3).map((g) => g.domain);
     const scored = active.map((g) => {
@@ -664,7 +672,7 @@ export class PurposeManager {
       return { g, w };
     });
     scored.sort((a, b) => b.w - a.w);
-    return scored.map((s) => s.g);
+    return scored;
   }
 
   /** 幂等回执：相同 receiptKey 重试不增加 attempts；同键异结论返回冲突。
