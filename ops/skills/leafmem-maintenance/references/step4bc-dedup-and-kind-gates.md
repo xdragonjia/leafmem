@@ -253,6 +253,16 @@ PATCH /v1/memories/<id>?scope=agent:workbuddy  {"metadata":{...},"preserveUpdate
 | 1d 段出现 strong_hit=True | 逐条全文核→指令形态删/降 note（先备份） |
 | 1d 段待复核项 | 人工裁定真偏好保留（当前 4 条已裁定：5d1965ab/981ef338/3034884c/6a1bd385） |
 | 守卫改判据后 | 必跑 test/operational-instruction-guard.test.ts（正负例 fixture 内联固化）＋负例注入（短路守卫→4 测试变红） |
+| 守卫「已修」但 1d 又冒出指令流水 | 按 §4e-v9 三个漏点逐个实测（`^请用` 锚点／DTSTART 未列强信号／>200 字短路弱信号），禁只看 strong_hit=False 就判「非指令形态」 |
+
+### §4e-v9 守卫二次缺陷（2026-12-14，同族第 3 次）
+
+- **实证**：12-08/12-09 4 条 `schedule_edit` 运行流水（"…预计完成09:57。请用schedule_edit把…（DTSTART;TZID=…），prompt不变"）以 kind=preference、source=turn_inference 入库，v8 守卫 4/4 漏放（`isOperationalInstruction` 实测 false）。
+- **三个漏点（缺一都会漏，修一处不够）**：①`OP_SCHEDULE_IMPERATIVE` 写成 `^请用…` **锚定行首**——正文中间的「请用 schedule_edit」永不命中；②`OP_TASK_PARAMS` 未含 `DTSTART\s*[;:]`（iCalendar 调度参数，真偏好不会带）；③弱信号在 `text.length > 200` 时**整体短路**，长跑批流水天然超 200 字。
+- **修法**：命令式允许句界前缀 `(?:^|[。；;，,：:\n])`（仍属弱信号，`以后/默认` 语境照样放行）；DTSTART 升级为强信号（任意长度拦，覆盖长流水）。
+- **生效链（缺一＝没修）**：改 `src/system/sanitize.ts` → `npm run build`（tsc 产 `dist/`）→ `launchctl kickstart -k gui/$(id -u)/com.leafmem.agent` 重启写入端 → 用 **dist** 复测同一批样本（本轮 dist 复测 4/4 拦、2/2 真偏好放行）。只改 src 不重建不重启，跑批仍按旧 dist 放行。
+- **回归基线**：`test/operational-instruction-guard.test.ts` 12/12（新增 4 条真实污染 fixture ＋ 1 条 durable 负例）；改前同 fixture 4 条全 false＝fixture 有分辨力非 no-op。
+- **存量处置**：删 5 条（4 条 schedule 流水 ＋ 1 条 93 字截断垃圾 fcb686fd），走 govern(delete) 且删前存档；复扫 1d 仅余 4 条已裁定真偏好。
 
 ### 验收基线（2026-12-07）
 
