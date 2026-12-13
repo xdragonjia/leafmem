@@ -18,7 +18,7 @@
 
 ## 📖 目录
 
-1. [系统介绍](#-一系统介绍) —— 整体架构（七层）/ 四大 MCP 工具 / 分层记忆与 scope / 召回引擎（8 通道）/ 周期性维护 / 纪律文件与 Hook / 自动化 CLI 通道 / **动机层（人格·驱动·惦记·目标）**
+1. [系统介绍](#-一系统介绍) —— 整体架构（七层）/ 四大 MCP 工具 / 分层记忆与 scope / 召回引擎（8 通道）/ 周期性维护 / 纪律文件与 Hook / 自动化 CLI 通道 / **动机层（人格·驱动·惦记·目标）** / **主动思考（副脑 tick 思考流）**
 2. [安装与升级](#-二安装与升级) —— Agent 引导安装升级 / 命令行 / 控制台与服务 / API Key / 环境变量总表
 3. [使用说明](#-三使用说明) —— 用户怎么用 / Agent 怎么用 / 纪律约定 / 实体词表与 annotate / 记忆链接与取代 / **关系语义边与离线批处理** / **事件层** / 日志回流 / 状态页
 4. [基准测试](#-四基准测试) —— LongMemEval / LoCoMo 三档配置实测
@@ -41,7 +41,7 @@
 }}}%%
 flowchart TB
     accTitle: LeafMem 整体架构
-    accDescr: 三宿主经 Hook 与 MCP 四工具读写六层记忆，召回引擎八通道拼装注入，治理闭环与动机层反哺行为。
+    accDescr: 三宿主经 Hook 与 MCP 四工具读写六层记忆，召回引擎八通道拼装注入，治理闭环与动机层反哺行为；主动思考（DSH 副脑）从记忆分层与知识领域取材，反哺人格判断与知识领域认识。
 
     HOSTS["🖥️ 三宿主<br/>WorkBuddy · 昆仑小智 · DeepSeek Harness"]:::host
     HOOKS["⚡ 生命周期 Hook<br/>UserPromptSubmit 召回注入 · Stop 捕获"]:::hook
@@ -65,7 +65,9 @@ flowchart TB
 
     RET["🔎 召回引擎（八注入通道）<br/>词法+向量+图谱加权 · BGE-M3 · 重排<br/>graph / linked / event 卡只送索引<br/>产出 → 注入宿主上下文"]:::ret
     OPS["🤖 治理闭环<br/>decay 衰减 · reflect 蒸馏 · profile 画像<br/>每夜维护：锚缝合→建链→摘要→事件关系"]:::ops
-    UI["🖱️ 记忆控制台（十页）<br/>仪表盘·浏览·洞察·图谱·事件日志<br/>召回检查·任务·动机层·宿主接入·帮助"]:::ui
+    THINK["💡 主动思考（DSH 副脑 tick）<br/>每 30min 一轮：取材→评选→换向/深化→投递<br/>反原地打转 · 越想越深 · 想≠打扰"]:::think
+    KB["📚 知识系统（LeafBrain）<br/>学习手账→领域当前认识/待研究问题<br/>知识地图 · 晶体 · 需求总线"]:::kb
+    UI["🖱️ 记忆控制台（十一页）<br/>仪表盘·浏览·洞察·图谱·事件日志<br/>召回检查·任务·动机层·主动思考·宿主接入·帮助"]:::ui
 
     HOSTS --> HOOKS --> MCP
     HOSTS --> MCP
@@ -79,6 +81,12 @@ flowchart TB
     LT -.->|经历反哺| PUR
     STORE --> UI
     PUR -->|目标建议| UI
+    PUR -.->|驱动/惦记| THINK
+    STORE -.->|分层取材| THINK
+    KB -.->|领域认识/问题| THINK
+    THINK -.->|高层认识| PUR
+    THINK -.->|思考手账沉淀| KB
+    THINK -->|思考流可见| UI
 
     classDef host fill:#eff6ff,stroke:#3b82f6,color:#1e3a8a
     classDef hook fill:#fefce8,stroke:#ca8a04,color:#713f12
@@ -86,6 +94,8 @@ flowchart TB
     classDef fact fill:#ffffff,stroke:#64748b,color:#1e293b
     classDef index fill:#faf5ff,stroke:#9333ea,color:#581c87
     classDef purpose fill:#fff7ed,stroke:#ea580c,color:#7c2d12
+    classDef think fill:#eef2ff,stroke:#6366f1,color:#3730a3
+    classDef kb fill:#ecfdf5,stroke:#059669,color:#064e3b
     classDef ret fill:#ecfeff,stroke:#0891b2,color:#164e63
     classDef ops fill:#f8fafc,stroke:#64748b,color:#334155
     classDef ui fill:#f1f5f9,stroke:#475569,color:#0f172a
@@ -292,6 +302,30 @@ POST /v1/purpose/persona/core | /growth | /belief | /verify   # 人格写入与�
 
 🔴 **与记忆去重隔离**：`goal`/`thought` 是状态池（按 goalId/thoughtId 主键，dedupe:false），
 同文不同 ID **不是重复**（thought→goal 晋升保留同文属设计）；周维护禁归并禁删，白名单十种 kind。
+
+**与「主动思考」页的分工**：动机层页展示**静态状态**（人格/判断/驱动/目标池/惦记——「它是什么样」）；主动思考页展示**动态过程**（副脑每 30 分钟一轮的取材→评选→换向/深化→投递——「它在想什么」）。两者数据源不同（动机层＝purpose API；主动思考＝soul-tick/delivery 文件），更新频率不同（按需 vs 30min/轮）。
+
+### 1.9 主动思考（thinking）
+
+记忆与知识解决「知道什么」，动机层解决「此刻该做什么」，**主动思考解决「没人问时也在想」**。副脑（DSH `dsh-soul` 插件）每 30 分钟自主跑一轮思考：从记忆分层（教训/原则/惦记）与知识系统（学习开放问题/知识缺口/检索）取材 → 评选候选 → 反原地打转（连续同想法 ≥3 轮换向）/深化（卫冕轮注入「下次开口」）→ 投递供晨间回合消费。
+
+**控制台「主动思考」页看什么**（工作台三行）：
+| 区块 | 内容 | 数据源 |
+|---|---|---|
+| 指标行 | 今日思考轮次 / 选中想法数 / 换向·深化次数 / 投递待消费 | soul-tick.jsonl 活读 |
+| 本轮思考流 | 取材席数 → 评选候选 → 换向/深化 → 投递（时间线） | 末轮 trace |
+| 思考节奏 | 近 24h 按 2h 聚合柱图（换向 amber/深化 teal/空柱淡灰） | trace 时间戳 |
+| 投递队列 | 想法 ID/内容/域/时间/消费状态（待晨间取用） | soul-delivery.jsonl |
+
+**关键纪律**：
+- **想 ≠ 打扰**：思考产出只落投递文件攒着，到用户面前须过晨间回合质检（白话检查＋子 agent 扮用户审）＋每日 ≤2 张＋夜间安静。
+- **反原地打转**：连续同想法 ≥3 轮仍居首＝饱和，强制换评分次优方向（KD-17 同族：每步看似合理，回看序列才见打转，须机械检测）；卫冕 1-2 轮注入「下次开口」深化素材（越想越深入）。
+- **诚实空态**：副脑离线（末轮 >40min）显示「副脑离线」而非假数据；数字全部活源禁写死。
+- **反哺**（实施中）：思考产出的高层认识经人格判断链（belief，两次独立真实任务验证才固化）、知识缺口进需求总线、晶体候选交复盘消费——思考反哺记忆与知识系统。
+
+**API**：`GET /v1/thinking/flow`（读 soul-tick/delivery 文件装配指标/思考流/节奏/投递队列，只读活源）。
+
+**消费方**：console「💡 主动思考」页 · WorkBuddy 晨间主动回合（第七源消费投递）· DSH `dsh-soul` 插件（tick 产 trace）。
 
 ---
 

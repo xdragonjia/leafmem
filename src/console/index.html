@@ -306,11 +306,17 @@
   .th-tag.ok{color:#047857;background:#ecfdf5}
   .th-tag.info{color:#4f46e5;background:#eef2ff}
   .th-tag.muted{color:#64748b;background:#f1f5f9}
-  .th-rhythm{display:flex;align-items:flex-end;gap:4px;height:96px}
-  .th-bar{flex:1;background:var(--brand);border-radius:3px 3px 0 0;opacity:.7;min-width:6px}
+  .th-rhythm-body{display:flex;gap:6px;flex:1;min-height:96px}
+  .th-yaxis{display:flex;flex-direction:column;justify-content:space-between;font-size:10.5px;color:var(--ink2);text-align:right;padding:2px 0;min-width:18px}
+  .th-rhythm{display:flex;align-items:flex-end;gap:4px;flex:1;height:auto}
+  .th-bar-wrap{flex:1;position:relative;display:flex;align-items:flex-end;height:100%;min-width:6px}
+  .th-bar{width:100%;background:var(--brand);border-radius:3px 3px 0 0;opacity:.7}
   .th-bar.rot{background:var(--warn);opacity:.95}
   .th-bar.deep{background:var(--ok);opacity:.95}
   .th-bar.zero{background:var(--line);opacity:.6}
+  .th-tip{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;font-size:11px;line-height:1.5;padding:5px 9px;border-radius:7px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .15s;z-index:20;box-shadow:0 2px 8px rgba(30,41,59,.2)}
+  .th-bar-wrap:hover .th-tip{opacity:1}
+  .th-bar-wrap:hover .th-bar{opacity:1}
   .th-rhythm-x{display:flex;justify-content:space-between;font-size:11px;color:var(--ink2);margin-top:6px}
   .th-legend{display:flex;gap:14px;font-size:11.5px;color:var(--ink2);margin-top:8px}
   .th-legend span{display:flex;align-items:center;gap:5px}
@@ -473,7 +479,7 @@ const state = {
   agentIds: [], scopeList: [],
   explorerCache: null, explorerCacheScope: null,
   explorerPage: 0, explorerQuery: '', explorerKind: '', explorerSource: '', explorerTag: '', tasksPage: 0,
-  goalsPage: 0, thoughtsPage: 0,
+  goalsPage: 0, thoughtsPage: 0, thinkingPage: 0,
   recallQuery: '', eventType: '', expandedPrincipleId: null, principlesPage: 0, eventsPage: 0,
   sharedMemory: true,
 };
@@ -582,6 +588,7 @@ function goPage(p) {
     state.principlesPage = 0;
     state.goalsPage = 0;
     state.thoughtsPage = 0;
+    state.thinkingPage = 0;
   }
   state.page = p;
   chrome();
@@ -2197,7 +2204,7 @@ async function renderThinking(el) {
   const kpi = (label, num, sub) => `<div class="th-kpi"><div class="th-kpi-l">${label}</div><div class="th-kpi-n">${num}</div><div class="th-kpi-s">${sub}</div></div>`;
   const kpis = `<div class="th-kpis">
     ${kpi('今日思考轮次', m.todayRounds ?? 0, `异常 ${m.errors ?? 0} · 跳过 ${m.skipped ?? 0}`)}
-    ${kpi('选中想法', m.selectedCount ?? 0, `从每轮 ${m.candidateCount ?? 0} 个候选里选出`)}
+    ${kpi('选中想法', m.selectedCount ?? 0, `每轮 ${m.candidateCount ?? 0} 选 1 · 排队送晨间回合`)}
     ${kpi('换方向 / 往深想', `${m.rotations ?? 0} / ${m.deepens ?? 0}`, '不原地打转 · 越想越深')}
     ${kpi('排队待用', m.pendingDelivery ?? 0, '明早 09:10 回合取用')}
   </div>`;
@@ -2213,39 +2220,72 @@ async function renderThinking(el) {
     const deepM = mats.filter(x => x.id === 'deepen-hint');
     const steps = [];
     steps.push({ c:'var(--brand)', t:`找料 ${mats.length} 条`, s:`记忆 ${memM.length} 条（惦记/教训/原则）＋知识 ${knM.length} 条（学习笔记/知识缺口）${deepM.length?'＋上次思路 1 条':''}` });
-    if (f.selected) steps.push({ c:'var(--brand)', t:`从 ${f.candidateCount} 个候选里选中 1 个`, s:`${NEED[f.selected.domain]||f.selected.domain}类 · ${esc(String(f.selected.intent||'').slice(0,60))}` });
+    if (f.selected) steps.push({ c:'var(--brand)', t:`从 ${f.candidateCount} 个候选里选中 1 个`, s:`${NEED[f.selected.domain]||esc(f.selected.domain)}类 · ${esc(String(f.selected.intent||'').slice(0,60))}` });
     if (f.rotation?.reason === 'saturated_rotate') steps.push({ c:'var(--warn)', t:`换方向 <span class="th-tag warn">防原地打转</span>`, s:`同一个想法连续想了 ${f.rotation.streak} 轮没新意，这轮换了一个方向（${esc(f.rotation.to)}）` });
-    if (f.rotation?.reason === 'deepen') steps.push({ c:'var(--ok)', t:`往深里想 <span class="th-tag ok">深化</span>`, s:`接着上次的思路往下钻：${esc(String(f.rotation.hint||'').replace(/手账\s*learn-[a-f0-9]+/,'学习笔记').replace(/推断(\d)/,'第$1条推断').replace(/开放问题(\d)/,'第$1个待解问题').slice(0,70))}` });
+    if (f.rotation?.reason === 'deepen') steps.push({ c:'var(--ok)', t:`往深里想 <span class="th-tag ok">深化</span>`, s:`接着上次的思路往下钻：${esc(String(f.rotation.hint||'').replace(/手账\s*learn-[a-f0-9]+/g,'学习笔记').replace(/learn-[a-f0-9]+/g,'学习笔记').replace(/推断(\d+)/g,'第$1条推断').replace(/开放问题(\d+)/g,'第$1个待解问题').slice(0,70))}` });
     const auth = f.authorization || {};
-    if (auth.delivered) steps.push({ c:'var(--brand)', t:`送出 <span class="th-tag info">已投递</span>`, s:'想法已排队，等明早回合取用（过质检后才到你面前）' });
-    else if (f.selected) steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">今天已送过</span>`, s:'这个想法今天已经排过队，不重复送（避免同一想法反复打扰）' });
+    const dr = f.deliveryReason;
+    if (auth.delivered || dr === 'delivered') steps.push({ c:'var(--brand)', t:`送出 <span class="th-tag info">已投递</span>`, s:'想法已排队，等明早回合取用（过质检后才到你面前）' });
+    else if (dr === 'dup') steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">今天已送过</span>`, s:'这个想法今天已经排过队，不重复送（避免同一想法反复打扰）' });
+    else if (dr === 'error') steps.push({ c:'var(--err)', t:`送出 <span class="th-tag warn">送出失败</span>`, s:'写投递文件出错，这轮想法没排上队（下轮会重试）' });
+    else if (dr === 'disabled') steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">投递已关</span>`, s:'副脑投递开关关闭，只思考不送出' });
+    else if (f.selected) steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">观察中</span>`, s:'这轮只记录思考，未投递（旧版 trace 无投递标记）' });
     flowHtml = `<div class="th-flow">` + steps.map((st,i) => `
       <div class="th-step"><div class="th-step-rail"><span class="th-step-dot" style="background:${st.c}"></span>${i<steps.length-1?'<span class="th-step-line"></span>':''}</div>
       <div class="th-step-body"><div class="th-step-t">${st.t}</div><div class="th-step-s">${st.s}</div></div></div>`).join('') + `</div>`;
   }
   // 节奏图（近24h 12柱，换向amber/深化teal标记）
   const rhythm = d.rhythm || [];
-  const maxR = Math.max(1, ...rhythm.map(b => b.total));
-  const bars = rhythm.map(b => {
+  const maxR = d.rhythmMax || Math.max(1, ...rhythm.map(b => b.total));
+  // Y轴刻度（0/半/满）＋每柱悬停显轮次（自定义tooltip，title在部分浏览器不显）
+  const bars = rhythm.map((b, i) => {
     const h = Math.round(b.total / maxR * 100);
     const cls = b.rotate ? 'rot' : (b.deepen ? 'deep' : (b.total === 0 ? 'zero' : ''));
-    const tip = b.total === 0 ? '无思考（副脑未运转/夜间）' : `${b.total} 轮${b.rotate?` · 换向${b.rotate}`:''}${b.deepen?` · 深化${b.deepen}`:''}`;
-    return `<div class="th-bar ${cls}" style="height:${b.total===0?4:Math.max(6,h)}%" title="${tip}"></div>`;
+    const label = b.total === 0 ? '这个时段没思考（副脑休息/夜间）' : `思考 ${b.total} 轮${b.rotate?`，换方向 ${b.rotate} 次`:''}${b.deepen?`，往深想 ${b.deepen} 次`:''}`;
+    const hr = (24 - (11 - i) * 2);
+    const span = `${((hr+24)%24)}:00–${((hr+2+24)%24)}:00`;
+    return `<div class="th-bar-wrap"><div class="th-bar ${cls}" style="height:${b.total===0?4:Math.max(6,h)}%"></div><div class="th-tip">${span}<br>${label}</div></div>`;
   }).join('');
+  const yTicks = `<div class="th-yaxis"><span>${maxR}</span><span>${Math.round(maxR/2)}</span><span>0</span></div>`;
   // 投递队列表（降噪：相对时间+长文本提炼+状态色）
   const dl = d.delivery || [];
-  const rows = dl.length ? dl.map(x => {
+  const T_LIMIT = 8;
+  const tPages = Math.max(1, Math.ceil(dl.length / T_LIMIT));
+  state.thinkingPage = Math.min(Math.max(0, state.thinkingPage || 0), tPages - 1);
+  const tPage = state.thinkingPage;
+  const dlSlice = dl.slice(tPage * T_LIMIT, (tPage + 1) * T_LIMIT);
+  const tPager = tPages <= 1 ? '' : `<div class="pager" style="margin-top:10px;justify-content:flex-end">
+    <span class="info">${tPage*T_LIMIT+1}–${Math.min(dl.length,(tPage+1)*T_LIMIT)} / ${dl.length} 条</span>
+    <button class="btn sm" ${tPage===0?'disabled':''} onclick="thinkingGo(0)">«</button>
+    <button class="btn sm" ${tPage===0?'disabled':''} onclick="thinkingGo(${tPage-1})">‹</button>
+    <button class="btn sm" ${tPage>=tPages-1?'disabled':''} onclick="thinkingGo(${tPage+1})">›</button>
+    <button class="btn sm" ${tPage>=tPages-1?'disabled':''} onclick="thinkingGo(${tPages-1})">»</button>
+  </div>`;
+  const rowHtml = (arr) => arr.length ? arr.map(x => {
     const stTag = x.consumed
       ? (x.status === 'killed' ? '<span class="th-tag muted">已否决</span>' : '<span class="th-tag ok">已取用</span>')
       : '<span class="th-tag info">排队中</span>';
     return `<div class="th-row" title="${esc(x.intent)}">
       <span class="th-cell-id mono-sm">${esc(x.goalId)}</span>
       <span class="th-cell-intent">${esc(x.intent)}</span>
-      <span class="th-cell-dom">${NEED[x.domain]||x.domain||'—'}</span>
+      <span class="th-cell-dom">${NEED[x.domain]||esc(x.domain)||'—'}</span>
       <span class="th-cell-time">${esc(timeAgo(x.at))}</span>
       <span class="th-cell-st">${stTag}</span>
     </div>`;
-  }).join('') : `<div class="th-empty">投递队列为空<br><small>副脑选中的想法会在此排队，待晨间回合消费</small></div>`;
+  }).join('') : `<div class="th-empty">想法队列为空<br><small>副脑选中的想法会在此排队，待明早回合取用</small></div>`;
+  const rows = rowHtml(dlSlice);
+  const tPagerHtml = (page, total) => {
+    const pages = Math.max(1, Math.ceil(total / T_LIMIT));
+    if (pages <= 1) return '';
+    return `<div class="pager" style="margin-top:10px;justify-content:flex-end">
+      <span class="info">${page*T_LIMIT+1}–${Math.min(total,(page+1)*T_LIMIT)} / ${total} 条</span>
+      <button class="btn sm" ${page===0?'disabled':''} onclick="thinkingGo(0)">«</button>
+      <button class="btn sm" ${page===0?'disabled':''} onclick="thinkingGo(${page-1})">‹</button>
+      <button class="btn sm" ${page>=pages-1?'disabled':''} onclick="thinkingGo(${page+1})">›</button>
+      <button class="btn sm" ${page>=pages-1?'disabled':''} onclick="thinkingGo(${pages-1})">»</button>
+    </div>`;
+  };
+  state.__thinkingQueue = { dl, limit: T_LIMIT, rowHtml, pagerHtml: tPagerHtml };
   el.innerHTML = `
     <div class="th-head">
       <div class="th-head-l">${runBadge}</div>
@@ -2254,18 +2294,32 @@ async function renderThinking(el) {
     ${kpis}
     <div class="th-mid">
       <div class="card p-card th-flow-card"><h3>本轮思考流 <span class="th-h-sub">${esc(fmtTime(d.lastTickAt))} 轮</span></h3>${flowHtml}</div>
-      <div class="card p-card th-rhythm-card"><h3>思考节奏 <span class="th-h-sub">近 24h</span></h3>
-        <div class="th-rhythm">${bars}</div>
-        <div class="th-rhythm-x"><span>24h 前</span><span>每柱 = 2h 聚合</span><span>现在</span></div>
-        <div class="th-legend"><span><i style="background:var(--warn)"></i>换向</span><span><i style="background:var(--ok)"></i>深化</span></div>
+      <div class="card p-card th-rhythm-card"><h3>思考节奏 <span class="th-h-sub">近 24h · 每柱 = 2h 内思考轮数</span></h3>
+        <div class="th-rhythm-body">${yTicks}<div class="th-rhythm">${bars}</div></div>
+        <div class="th-rhythm-x"><span>24h 前</span><span>柱子越高 = 那段时间想得越多</span><span>现在</span></div>
+        <div class="th-legend"><span><i style="background:var(--brand)"></i>正常思考</span><span><i style="background:var(--warn)"></i>换方向</span><span><i style="background:var(--ok)"></i>往深想</span><span><i style="background:var(--line)"></i>没思考</span></div>
       </div>
     </div>
     <div class="card p-card th-table-card"><h3>想法排队 <span class="th-h-sub">等明早回合取用 · 悬停看全文</span></h3>
       <div class="th-row th-row-h"><span class="th-cell-id">编号</span><span class="th-cell-intent">想法内容</span><span class="th-cell-dom">类型</span><span class="th-cell-time">送出时间</span><span class="th-cell-st">状态</span></div>
-      ${rows}
+      <div id="thQueueBody">${rows}</div>
+      <div id="thQueuePager">${tPager}</div>
     </div>
     <div class="th-note">数字实时读取副脑思考记录，不写死。想法反哺（沉淀为人格判断 / 补知识缺口 / 推荐晶体）实施后在此页展示，没有就如实留空。思考产物经明早回合质检后才发卡或自主执行——「想」不等于「打扰」。</div>
   `;
+}
+
+// 想法排队翻页（2026-12-13 小龙：提前做翻页控件，动机层同款）
+function thinkingGo(page) {
+  const ctx = state.__thinkingQueue;
+  if (!ctx) { renderPage(); return; }
+  const pages = Math.max(1, Math.ceil(ctx.dl.length / ctx.limit));
+  state.thinkingPage = Math.min(Math.max(0, page), pages - 1);
+  const body = document.getElementById('thQueueBody');
+  const pager = document.getElementById('thQueuePager');
+  if (!body || !pager) { renderPage(); return; }
+  body.innerHTML = ctx.rowHtml(ctx.dl.slice(state.thinkingPage * ctx.limit, (state.thinkingPage + 1) * ctx.limit));
+  pager.innerHTML = ctx.pagerHtml(state.thinkingPage, ctx.dl.length);
 }
 
 // ================================================================ 帮助文档（零依赖 Markdown 渲染 + TOC + 搜索）

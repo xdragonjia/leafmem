@@ -3,7 +3,7 @@ import type { RequestContext } from "./server.js";
 import { json, readBody } from "./server.js";
 import { memoryContextFromQuery, mergeBodyContext } from "./scope-context.js";
 import { openSqliteDatabase } from "../system/sqlite.js";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
@@ -44,13 +44,23 @@ export async function handleConsoleRoutes(
     const home = homedir();
     const tickFile = join(home, ".leafmem", "soul-tick.jsonl");
     const deliveryFile = join(home, ".leafmem", "soul-delivery.jsonl");
+    // 隐患3修（评审）：尾部偏移读末 256KB，禁全量 readFileSync（tick 年增 ~87MB，
+    // 工作台每次 system_view 也打此口）。256KB ≈ 50 行 tick，足够 tail 200 内的日聚合；
+    // 首行可能截断→JSON.parse 失败自然跳过（坏行容错）。
     const readJsonl = (p: string, tail: number): any[] => {
       if (!existsSync(p)) return [];
       try {
-        const lines = readFileSync(p, "utf8").trim().split("\n").filter(Boolean);
-        const out: any[] = [];
-        for (const l of lines.slice(-tail)) { try { out.push(JSON.parse(l)); } catch { /* 坏行跳过 */ } }
-        return out;
+        const fd = openSync(p, "r");
+        try {
+          const size = fstatSync(fd).size;
+          const win = Math.min(size, 256 * 1024);
+          const buf = Buffer.alloc(win);
+          readSync(fd, buf, 0, win, size - win);
+          const lines = buf.toString("utf8").split("\n").filter(Boolean);
+          const out: any[] = [];
+          for (const l of lines.slice(-tail)) { try { out.push(JSON.parse(l)); } catch { /* 坏行/截断首行跳过 */ } }
+          return out;
+        } finally { closeSync(fd); }
       } catch { return []; }
     };
     const ticks = readJsonl(tickFile, 200);
@@ -97,10 +107,13 @@ export async function handleConsoleRoutes(
         selected: last.selected ?? null,
         rotation: last.rotation ?? null,
         authorization: last.authorization ?? null,
+        deliveryReason: last.deliveryReason ?? null,
         outcome: last.outcome,
       } : null,
       rhythm: buckets,
-      delivery: delivery.slice(-30).reverse().map((d) => ({
+      rhythmMax: Math.max(1, ...buckets.map((b) => b.total)),
+      deliveryTotal: delivery.length,
+      delivery: delivery.slice(-60).reverse().map((d) => ({
         key: d.key, goalId: d.goalId, domain: d.domain,
         intent: String(d.intent ?? "").slice(0, 160),
         consumed: !!d.consumed, status: d.status ?? (d.consumed ? "consumed" : "pending"),
