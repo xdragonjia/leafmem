@@ -32,6 +32,13 @@ function writeContext(
   return bindAuthorizedContext(projectId, bodyContext);
 }
 
+/** 🔴 2026-12-13 空内容守卫共用判据（评审🟡-1：String.trim 不去 U+200B 零宽，
+ *  注入零宽串可绕过守卫落 project scope）。剥零宽/控制字符后 trim 判空。 */
+function isEmptyMemoryText(content: unknown, summary: unknown): boolean {
+  const strip = (v: unknown) => String(v ?? "").replace(/[\u200b-\u200f\u2060\ufeff\u00ad]/g, "").trim();
+  return !strip(content) && !strip(summary);
+}
+
 export async function handleMemoryRoutes(
   req: IncomingMessage,
   res: ServerResponse,
@@ -44,13 +51,16 @@ export async function handleMemoryRoutes(
     const body = (await readBody(req)) as Record<string, unknown>;
     const memories = Array.isArray(body.memories) ? body.memories : [];
     const records = [];
+    let skipped = 0;
     for (const item of memories) {
       if (!item || typeof item !== "object" || Array.isArray(item)) {
         continue;
       }
       const memory = item as Record<string, unknown>;
-      // 🔴 2026-12-13 空内容守卫（批量同构，单条汇聚点同纪律）：逐条拒空，跳过不影响合法条。
-      if (!String(memory.content ?? "").trim() && !String(memory.summary ?? "").trim()) {
+      // 🔴 2026-12-13 空内容守卫（批量同构）：逐条拒空跳过不影响合法条；
+      // 🟡-3 修：计 skipped，全空批返回 warning 防静默成功语义。
+      if (isEmptyMemoryText(memory.content, memory.summary)) {
+        skipped++;
         continue;
       }
       const context = writeContext(ctx.projectId, url, memory.context, memory.scope ?? body.scope);
@@ -68,7 +78,7 @@ export async function handleMemoryRoutes(
         dedupe: memory.dedupe === false ? false : undefined,
       }));
     }
-    json(res, 201, { memories: records, count: records.length });
+    json(res, 201, { memories: records, count: records.length, skipped, ...(skipped > 0 ? { warning: `${skipped} 条空内容（含零宽）被拒收跳过` } : {}) });
     return;
   }
 
@@ -132,10 +142,8 @@ export async function handleMemoryRoutes(
     // 空 content 且空 summary 的记录无记忆价值，且无 scope 时 writeContext 默认落
     // project:proj_local_*（违反 agent scope 铁律、agent 召回不可见）。汇聚点拒收，
     // 防任何通道（直接 POST/脚本/测试）再产空记录。正规通道 CLI/hook/MCP 均带内容不受影响。
-    const contentStr = String(body.content ?? "").trim();
-    const summaryStr = String(body.summary ?? "").trim();
-    if (!contentStr && !summaryStr) {
-      json(res, 400, { error: "empty_memory_rejected", message: "content 与 summary 均为空，拒收（空记录无记忆价值；须给内容或摘要）" });
+    if (isEmptyMemoryText(body.content, body.summary)) {
+      json(res, 400, { error: "empty_memory_rejected", message: "content 与 summary 均为空（含零宽字符），拒收（空记录无记忆价值；须给内容或摘要）" });
       return;
     }
     const context = writeContext(ctx.projectId, url, body.context, body.scope);
@@ -215,6 +223,17 @@ export async function handleMemoryRoutes(
   // PATCH /v1/memories/:id
   if (req.method === "PATCH") {
     const patch = (await readBody(req)) as Record<string, unknown>;
+    // 🔴 2026-12-13 🟡-2 修（评审：PATCH 双空→200 清空旁路，守卫只封 POST）：
+    // 若 patch 显式传 content/summary，合并原记录后判空→400（防把既有记录清成空）。
+    if (patch.content !== undefined || patch.summary !== undefined) {
+      const existing = await ctx.platform.getMemory(destructiveRef);
+      const mergedContent = patch.content !== undefined ? patch.content : (existing as any)?.content;
+      const mergedSummary = patch.summary !== undefined ? patch.summary : (existing as any)?.summary;
+      if (isEmptyMemoryText(mergedContent, mergedSummary)) {
+        json(res, 400, { error: "empty_memory_rejected", message: "PATCH 后 content 与 summary 均为空（含零宽），拒收（禁把记录清成空）" });
+        return;
+      }
+    }
     const updated = await ctx.platform.updateMemory({
       ref: destructiveRef,
       patch: {
