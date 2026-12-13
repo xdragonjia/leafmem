@@ -440,7 +440,7 @@ export function apply(ctx, config) {
           let list = null
           try {
             const c = JSON.parse(readFileSync(cacheFile, 'utf8'))
-            if (c.day === dayKey && Array.isArray(c.items)) list = c.items
+            if (c.day === dayKey && Array.isArray(c.items) && !c.partial) list = c.items // A2b：partial缓存拒用（当轮重拉）
           } catch { /* 无缓存＝今日首拉 */ }
           if (!list && apiKey) {
             list = []
@@ -451,7 +451,7 @@ export function apply(ctx, config) {
               const res = await fetch(cfg.endpoint + '/v1/memories?' + qs, {
                 headers: { authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10000),
               })
-              if (!res.ok) break
+              if (!res.ok) { memChannel = { status: 'error', error: `HTTP ${res.status} page${page}`, listSize: list.length, scored: 0, picked: 0 }; break } // A2a修：非2xx落error非静默ok
               const j = await res.json()
               const recs = j.memories ?? []
               if (!recs.length) break
@@ -466,10 +466,13 @@ export function apply(ctx, config) {
             }
             // 隐患②修（评审）：空 list/首页即失败不写缓存（防残缺清单锁定全天）；
             // 部分页失败（list 非空但 <200 且末页 break 异常）记 partial 标志，次日重拉
+            // A2b修（追问实证半修）：部分页失败（memChannel.status=error 或末页异常）
+            // 带 partial:true——读侧拒用 partial 缓存（当轮重拉），防残缺锁定全天。
             try {
               if (list.length > 0) {
                 mkdirSync(dirname(cacheFile), { recursive: true })
-                writeFileSync(cacheFile, JSON.stringify({ day: dayKey, items: list, pages: seenFirst.size }), 'utf8')
+                const partial = memChannel.status === 'error'
+                writeFileSync(cacheFile, JSON.stringify({ day: dayKey, items: list, pages: seenFirst.size, ...(partial ? { partial: true } : {}) }), 'utf8')
               }
             } catch { /* 缓存写失败不阻断本轮 */ }
           }
@@ -498,7 +501,7 @@ export function apply(ctx, config) {
               if (knIntegrity(wrapped)) memoryMaterials.push({ id: `mem:${r.id}`, text: wrapped.slice(0, 200), need: 'learn', motivation: 'memory-layer', nextOpening: '', score: r.score, ts: r.ts })
             }
           }
-          memChannel.listSize = list ? list.length : 0
+          if (memChannel.status !== 'error') memChannel.listSize = list ? list.length : 0 // error态保留（A2a）
         } catch (e) { memChannel = { status: 'error', error: String(e && e.message || e).slice(0, 120), listSize: 0, scored: 0, picked: 0 } }
         const knowledgeMaterials = []
         try {
