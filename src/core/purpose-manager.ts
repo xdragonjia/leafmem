@@ -559,11 +559,18 @@ export class PurposeManager {
     for (const m of materials.slice(0, 24)) {
       // B104：thought 来源素材须过完整性守卫（碎片不得生成 goal）；
       // BACKLOG/GOALS 来源是结构化台账文本，不受自然语言完整性判据约束。
-      if (m.source === "thought" && !thoughtIntegrityCheck(m.text).ok) continue;
+      // 🔴 Y2 同修：B104 完整性闸的 ^ 锚判据（截断头/元话语）同样被来源前缀击穿——
+      // 剥前缀后送检（原文本仍用于建 goal，仅判据用剥后文本）。
+      const integrityText = m.text.trim().replace(/^(学习|知识缺口|待办|目标|审计|巡检)\s*[^：:]{0,30}[：:]\s*/, "");
+      if (m.source === "thought" && !thoughtIntegrityCheck(integrityText).ok) continue;
       // 🔴 2026-11-30 Q2：元话语闸对**所有来源**生效（原只查 thought，backlog/goals 豁免
       //    给了助手回执后门——实证 goal fb478683「已登记 owner=… due=…」进池）。
       //    结构碎片仍豁免结构化来源（backlog 表格合法），但「回执当目标」任何来源都不合法。
-      if (/^已(登记|记录|同步|完成|闭环|推送|归档)/.test(m.text.trim())
+      // 🔴 2026-12-13 P2 评审 Y2：剥来源前缀后再锚定 ^——「学习 域：已登记 owner=…」
+      //    前缀使 ^已 永失配（learning/thought 双路沙箱实证漏成 goal）。与 goalIdentityKey
+      //    前缀剥离同构。
+      const metaText = m.text.trim().replace(/^(学习|知识缺口|待办|目标|审计|巡检)\s*[^：:]{0,30}[：:]\s*/, "");
+      if (/^已(登记|记录|同步|完成|闭环|推送|归档)/.test(metaText)
           && /owner=|due=|下一步并入|销项/.test(m.text)) continue;
       if (/这条是我主动单列的|不做脚注处理|按纪律登记/.test(m.text)) continue;
       const aff = workNeedAffinity(m.text);

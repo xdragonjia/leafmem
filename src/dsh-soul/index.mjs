@@ -377,23 +377,40 @@ export function apply(ctx, config) {
         // ①learning 开放问题（leafbrain learning-index→domain→journal open_questions，
         //   与晨间 _learning_materials 同源同口径）②知识缺口 ranked_gaps（每日 02:30
         //   缺口收集产物）。目标锚＝素材文本带「学习/缺口」前缀，formGoals 判 learn 域。
+        // 🔴 P2 评审 R1/R2/Y1/Y4/Y5 修（2026-12-13）：
+        // R1 learn/gap 各保底 1 席（原 slice(0,2) 恒切掉后追加的 gap＝缺口席位永不生效）；
+        // R2 gap 文本带「学习」前缀＋亲和词（原模板 workNeedAffinity 全零 formGoals 丢弃）；
+        // Y4 计数固定「N」模板（goalKey 不随 unmatched_count 漂移）；
+        // Y1 碎片闸与晨间 _is_complete_thought 同构（长度≥16＋结构/元话语判据）；
+        // Y5 path 越界校验（includes('..') 拒）。
         const knowledgeMaterials = []
+        const knIntegrity = (t) => {
+          const s = String(t ?? '').trim()
+          if (s.length < 16) return false
+          if (/^\d|^[-*|>#\s]/.test(s)) return false // 数字残片头/markdown/表格行
+          if (/^已(登记|记录|同步|完成|闭环|推送|归档)/.test(s) && /owner=|due=|下一步并入|销项/.test(s)) return false
+          if (/这条是我主动单列的|不做脚注处理|按纪律登记/.test(s)) return false
+          if (!/[？?。：:，,]/.test(s) && s.length < 24) return false // 无句读短语
+          return true
+        }
         try {
           const lbRoot = cfg.leafbrainRoot || join(homedir(), '.leafbrain')
           const liPath = join(lbRoot, 'wiki', 'learning-index.json')
           const li = JSON.parse(readFileSync(liPath, 'utf8'))
           outer: for (const entry of (li.domains ?? [])) {
             try {
+              if (String(entry.path ?? '').includes('..')) continue // Y5 越界拒
               const dp = join(lbRoot, 'wiki', 'learning-domains', entry.path)
               const domain = JSON.parse(readFileSync(dp, 'utf8'))
               for (const jid of [...(domain.journal_ids ?? [])].reverse()) {
                 try {
+                  if (String(jid).includes('..')) continue
                   const jr = JSON.parse(readFileSync(join(lbRoot, 'learning', 'journals', jid, 'current.json'), 'utf8'))
                   for (const q of ((jr.data ?? {}).open_questions ?? [])) {
                     const qt = String(q ?? '').trim()
-                    if (qt.length >= 12) {
+                    if (knIntegrity(qt)) {
                       knowledgeMaterials.push({ id: `learn:${jr.id}`, text: `学习 ${domain.domain}：${qt}`.slice(0, 200), need: 'learn', motivation: 'knowledge', nextOpening: '' })
-                      if (knowledgeMaterials.length >= 2) break outer
+                      if (knowledgeMaterials.filter(m => m.id.startsWith('learn:')).length >= 1) break outer // R1 learn 保底1席即止
                     }
                   }
                 } catch { /* journal缺跳过 */ }
@@ -405,10 +422,15 @@ export function apply(ctx, config) {
           const gapPath = join(cfg.leafbrainRoot || join(homedir(), '.leafbrain'), 'kus', 'state', 'gap_detection_latest.json')
           const gd = JSON.parse(readFileSync(gapPath, 'utf8'))
           for (const g of (gd.ranked_gaps ?? []).slice(0, 1)) {
-            if (g && g.domain) knowledgeMaterials.push({ id: `gap:${g.domain}`, text: `知识缺口 ${g.domain}：该域有 ${g.unmatched_count ?? 'N'} 个未匹配问题待补晶体，思考补什么知识能让回答更有据`.slice(0, 200), need: 'learn', motivation: 'knowledge-gap', nextOpening: '' })
+            // R2/Y4：「学习」前缀＋亲和词（原理/机制）＋计数固定N（身份稳定）
+            if (g && g.domain) knowledgeMaterials.push({ id: `gap:${g.domain}`, text: `学习 知识缺口${g.domain}：该域有 N 个未匹配问题待补晶体，该补什么知识、原理与机制是什么，能让回答更有据`.slice(0, 200), need: 'learn', motivation: 'knowledge-gap', nextOpening: '' })
           }
         } catch { /* 缺口文件不存在＝诚实为空 */ }
-        const knSlice = knowledgeMaterials.slice(0, 2)
+        // R1：各源保底 1 席（learn 1＋gap 1），非先到先得 slice
+        const knSlice = [
+          ...knowledgeMaterials.filter(m => m.id.startsWith('learn:')).slice(0, 1),
+          ...knowledgeMaterials.filter(m => m.id.startsWith('gap:')).slice(0, 1),
+        ]
         const thoughtQuota = 6 - knSlice.length - (deepenHint ? 1 : 0)
         const picked = [
           ...(deepenHint ? [{ id: 'deepen-hint', text: deepenHint, need: 'learn', motivation: 'deepen', nextOpening: '' }] : []),
