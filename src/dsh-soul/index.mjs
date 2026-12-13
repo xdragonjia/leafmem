@@ -371,10 +371,51 @@ export function apply(ctx, config) {
             } catch { /* 坏行跳过 */ }
           }
         } catch { /* 无trace＝首轮 */ }
-        const picked = deepenHint
-          ? [{ id: 'deepen-hint', text: deepenHint, need: 'learn', motivation: 'deepen', nextOpening: '' }, ...thoughts.slice(0, 5)]
-          : thoughts.slice(0, 6)
-        const materials = picked.map(t => ({ text: t.text, source: 'thought', owner: 'self' }))
+        // 🔴 思考来源接线（2026-12-13 小龙 15:21：来源须记忆+知识两系统，思考须有
+        // 清晰目标指向能力提升）。取证：原 tick 只读惦记池（107条64%fix＝偏修 bug），
+        // learning 开放问题与知识缺口两源晨间有/tick 无。接线＝knowledge 素材 2 席：
+        // ①learning 开放问题（leafbrain learning-index→domain→journal open_questions，
+        //   与晨间 _learning_materials 同源同口径）②知识缺口 ranked_gaps（每日 02:30
+        //   缺口收集产物）。目标锚＝素材文本带「学习/缺口」前缀，formGoals 判 learn 域。
+        const knowledgeMaterials = []
+        try {
+          const lbRoot = cfg.leafbrainRoot || join(homedir(), '.leafbrain')
+          const liPath = join(lbRoot, 'wiki', 'learning-index.json')
+          const li = JSON.parse(readFileSync(liPath, 'utf8'))
+          outer: for (const entry of (li.domains ?? [])) {
+            try {
+              const dp = join(lbRoot, 'wiki', 'learning-domains', entry.path)
+              const domain = JSON.parse(readFileSync(dp, 'utf8'))
+              for (const jid of [...(domain.journal_ids ?? [])].reverse()) {
+                try {
+                  const jr = JSON.parse(readFileSync(join(lbRoot, 'learning', 'journals', jid, 'current.json'), 'utf8'))
+                  for (const q of ((jr.data ?? {}).open_questions ?? [])) {
+                    const qt = String(q ?? '').trim()
+                    if (qt.length >= 12) {
+                      knowledgeMaterials.push({ id: `learn:${jr.id}`, text: `学习 ${domain.domain}：${qt}`.slice(0, 200), need: 'learn', motivation: 'knowledge', nextOpening: '' })
+                      if (knowledgeMaterials.length >= 2) break outer
+                    }
+                  }
+                } catch { /* journal缺跳过 */ }
+              }
+            } catch { /* domain缺跳过 */ }
+          }
+        } catch { /* learning-index不存在＝诚实为空 */ }
+        try {
+          const gapPath = join(cfg.leafbrainRoot || join(homedir(), '.leafbrain'), 'kus', 'state', 'gap_detection_latest.json')
+          const gd = JSON.parse(readFileSync(gapPath, 'utf8'))
+          for (const g of (gd.ranked_gaps ?? []).slice(0, 1)) {
+            if (g && g.domain) knowledgeMaterials.push({ id: `gap:${g.domain}`, text: `知识缺口 ${g.domain}：该域有 ${g.unmatched_count ?? 'N'} 个未匹配问题待补晶体，思考补什么知识能让回答更有据`.slice(0, 200), need: 'learn', motivation: 'knowledge-gap', nextOpening: '' })
+          }
+        } catch { /* 缺口文件不存在＝诚实为空 */ }
+        const knSlice = knowledgeMaterials.slice(0, 2)
+        const thoughtQuota = 6 - knSlice.length - (deepenHint ? 1 : 0)
+        const picked = [
+          ...(deepenHint ? [{ id: 'deepen-hint', text: deepenHint, need: 'learn', motivation: 'deepen', nextOpening: '' }] : []),
+          ...knSlice,
+          ...thoughts.slice(0, Math.max(2, thoughtQuota)),
+        ]
+        const materials = picked.map(t => ({ text: t.text, source: t.motivation === 'knowledge' || t.motivation === 'knowledge-gap' ? 'learning' : 'thought', owner: 'self' }))
         // §5.4 记录面①：素材来源与构成（含 need/motivation，供素材偏斜分析 Y6）
         const materialMeta = picked.map(t => ({ id: t.id, need: t.need ?? '', motivation: t.motivation ?? '', hasNextOpening: !!t.nextOpening }))
         if (materials.length < 2) {
