@@ -274,6 +274,55 @@
     box-shadow:0 8px 24px rgba(16,24,40,.25);animation:tin .18s ease;max-width:380px}
   .toast.err{background:var(--err)}
   @keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  /* ===== 主动思考（2026-12-13：对齐既有 token，indigo 品牌/slate 灰阶/12px 圆角/线性图标族） ===== */
+  .th-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+  .th-head-l{flex:1;min-width:0}
+  .th-run{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 10px;border-radius:8px;white-space:nowrap}
+  .th-run.on{color:#047857;background:#ecfdf5;border:1px solid #a7f3d0}
+  .th-run.off{color:#b45309;background:#fffbeb;border:1px solid #fde68a}
+  .th-dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+  .th-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
+  .th-kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;box-shadow:var(--shadow)}
+  .th-kpi-l{font-size:12px;color:var(--ink2)}
+  .th-kpi-n{font-size:26px;font-weight:700;color:var(--ink);margin-top:2px;line-height:1.2}
+  .th-kpi-s{font-size:11.5px;color:var(--ink2);margin-top:3px}
+  .th-mid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px;margin-bottom:14px;align-items:start}
+  .th-h-sub{font-weight:400;color:var(--ink2);font-size:12px}
+  .th-flow{display:flex;flex-direction:column}
+  .th-step{display:flex;gap:11px;align-items:flex-start}
+  .th-step-rail{display:flex;flex-direction:column;align-items:center;flex-shrink:0}
+  .th-step-dot{width:9px;height:9px;border-radius:50%;margin-top:5px}
+  .th-step-line{width:1px;flex:1;background:var(--line);min-height:20px}
+  .th-step-body{padding-bottom:12px;min-width:0}
+  .th-step-t{font-size:13px;font-weight:600;color:var(--ink)}
+  .th-step-s{font-size:12px;color:var(--ink2);line-height:1.6;margin-top:2px;overflow-wrap:anywhere}
+  .th-tag{font-size:11px;font-weight:500;padding:1px 7px;border-radius:6px;margin-left:4px}
+  .th-tag.warn{color:#b45309;background:#fffbeb}
+  .th-tag.ok{color:#047857;background:#ecfdf5}
+  .th-tag.info{color:#4f46e5;background:#eef2ff}
+  .th-tag.muted{color:#64748b;background:#f1f5f9}
+  .th-rhythm{display:flex;align-items:flex-end;gap:4px;height:96px}
+  .th-bar{flex:1;background:var(--brand);border-radius:3px 3px 0 0;opacity:.7;min-width:6px}
+  .th-bar.rot{background:var(--warn);opacity:.95}
+  .th-bar.deep{background:var(--ok);opacity:.95}
+  .th-bar.zero{background:var(--line);opacity:.6}
+  .th-rhythm-x{display:flex;justify-content:space-between;font-size:11px;color:var(--ink2);margin-top:6px}
+  .th-legend{display:flex;gap:14px;font-size:11.5px;color:var(--ink2);margin-top:8px}
+  .th-legend span{display:flex;align-items:center;gap:5px}
+  .th-legend i{width:9px;height:9px;border-radius:2px;display:inline-block}
+  .th-table-card{margin-bottom:12px}
+  .th-row{display:grid;grid-template-columns:96px minmax(0,1fr) 70px 84px 80px;gap:10px;align-items:center;padding:9px 4px;border-bottom:1px solid var(--line);font-size:13px}
+  .th-row:last-child{border-bottom:none}
+  .th-row-h{font-size:11.5px;color:var(--ink2);font-weight:600;padding:0 4px 7px}
+  .th-cell-id{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .th-cell-intent{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--ink);line-height:1.5;overflow-wrap:anywhere}
+  .th-cell-dom,.th-cell-time{font-size:12px;color:var(--ink2);white-space:nowrap}
+  .th-cell-st{white-space:nowrap}
+  .th-empty{padding:26px 16px;text-align:center;color:var(--ink2);font-size:13px;line-height:1.7}
+  .th-empty small{font-size:11.5px;color:#94a3b8}
+  .th-note{font-size:11.5px;color:var(--ink2);line-height:1.7;padding:2px}
+  @media (max-width:900px){.th-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.th-mid{grid-template-columns:1fr}.th-row{grid-template-columns:80px minmax(0,1fr) 70px}.th-cell-time,.th-cell-st{display:none}}
+
   /* ===== 帮助文档 ===== */
   .doc-body{padding:8px 26px 26px;line-height:1.75;font-size:14px}
   .doc-body h1{font-size:24px;margin:18px 0 12px;padding-bottom:10px;border-bottom:2px solid var(--line)}
@@ -349,6 +398,10 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
       动机层
     </button>
+    <button data-page="thinking" onclick="goPage('thinking')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 0 1 7 7c0 2.4-1.2 4.5-3 5.7V17a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-2.3C6.2 13.5 5 11.4 5 9a7 7 0 0 1 7-7z"/><path d="M9 21h6"/></svg>
+      主动思考
+    </button>
     <div class="grp">治理</div>
     <button data-page="insights" onclick="goPage('insights')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"/><path d="m16.2 7.8 2.9-2.9"/><path d="M18 12h4"/><path d="m16.2 16.2 2.9 2.9"/><path d="M12 18v4"/><path d="m4.9 19.1 2.9-2.9"/><path d="M2 12h4"/><path d="m4.9 4.9 2.9 2.9"/></svg>
@@ -406,7 +459,7 @@ const _q = new URLSearchParams(window.location.search);
 const state = {
   // 2026-08-10: local console auto-connects via server-injected key, no manual input.
   apiKey: window.__LEAFMEM_API_KEY__ || _q.get('apiKey') || localStorage.getItem('leafmem_api_key') || '',
-  page: ['dashboard','explorer','recall','insights','events','graph','agents','docs','tasks','purpose'].includes(_q.get('page')) ? _q.get('page') : 'dashboard',
+  page: ['dashboard','explorer','recall','insights','events','graph','agents','docs','tasks','purpose','thinking'].includes(_q.get('page')) ? _q.get('page') : 'dashboard',
   connected: false,
   // 2026-08-12: normalize legacy bare host shorthands ("workbuddy") stored by
   // pre-08-10 consoles to agent:workbuddy — bare values silently fell through
@@ -501,7 +554,7 @@ function chrome() {
   }
   const T = { dashboard:['仪表盘','存储健康与活动概览'], explorer:['记忆浏览','检索、筛选与管理记忆'],
     recall:['召回检查','模拟智能体实际检索到的内容'], insights:['洞察','蒸馏原则与用户画像'],
-    events:['事件日志','记忆操作审计流水'], graph:['知识图谱','实体关联力导向图'], agents:['宿主接入','WorkBuddy / 昆仑小智 / DeepSeek Harness 的接入配置与修复'], docs:['帮助文档','LeafMem 完整使用手册'], tasks:['任务上下文','task_context 列表'], purpose:['动机层','人格特质 / 驱动倾向 / 目标池 / 惦记（主动性方向盘）'] };
+    events:['事件日志','记忆操作审计流水'], graph:['知识图谱','实体关联力导向图'], agents:['宿主接入','WorkBuddy / 昆仑小智 / DeepSeek Harness 的接入配置与修复'], docs:['帮助文档','LeafMem 完整使用手册'], tasks:['任务上下文','task_context 列表'], purpose:['动机层','人格特质 / 驱动倾向 / 目标池 / 惦记（主动性方向盘）'], thinking:['主动思考','副脑每 30 分钟一轮：取材 → 评选 → 换向/深化 → 投递 → 反哺（引擎运转）'] };
   document.getElementById('page-title').textContent = T[state.page][0];
   document.getElementById('page-sub').textContent = T[state.page][1];
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.page === state.page));
@@ -550,7 +603,7 @@ async function renderPage() {
   if (!state.connected) return renderConnect();
   el.classList.toggle('graph-mode', state.page === 'graph');
   await ({ dashboard: renderDashboard, explorer: renderExplorer, recall: renderRecall,
-     insights: renderInsights, events: renderEvents, graph: renderGraph, agents: renderAgents, docs: renderDocs, tasks: renderTasks, purpose: renderPurpose })[state.page](el);
+     insights: renderInsights, events: renderEvents, graph: renderGraph, agents: renderAgents, docs: renderDocs, tasks: renderTasks, purpose: renderPurpose, thinking: renderThinking })[state.page](el);
   // 2026-08-12: pagination must not snap the viewport to the top.
   if (state.__keepScroll != null) {
     el.scrollTop = state.__keepScroll;
@@ -2121,6 +2174,94 @@ async function runMutation(fn, agent) {
   }
 }
 
+
+// ================================================================ 主动思考（2026-12-13：副脑 tick 思考流可见性）
+// 数据通道 GET /v1/thinking/flow（读 soul-tick.jsonl + soul-delivery.jsonl，活源）。
+// 工作台三行骨架：指标4卡 / 本轮思考流时间线+节奏图 / 投递队列表。诚实空态：副脑离线不造假。
+async function renderThinking(el) {
+  el.innerHTML = '<div class="loading">正在加载主动思考流…</div>';
+  let d;
+  try { d = await api('/v1/thinking/flow'); }
+  catch (err) { el.innerHTML = `<div class="empty"><div class="glyph">⚠</div><div class="msg">${esc(err.message)}</div></div>`; return; }
+  const m = d.metrics || {};
+  const NEED = { learn:'弄明白', fix:'修复', improve:'改进', verify:'验证', share:'分享', create:'创造', audit:'审计存量' };
+  const runBadge = d.running
+    ? `<span class="th-run on"><span class="th-dot"></span>运转中 · 末轮 ${esc(fmtTime(d.lastTickAt))}</span>`
+    : `<span class="th-run off"><span class="th-dot"></span>副脑离线 · 末轮 ${esc(timeAgo(d.lastTickAt))}</span>`;
+  // 指标行（结构同构等高：label+大数字+sub）
+  const kpi = (label, num, sub) => `<div class="th-kpi"><div class="th-kpi-l">${label}</div><div class="th-kpi-n">${num}</div><div class="th-kpi-s">${sub}</div></div>`;
+  const kpis = `<div class="th-kpis">
+    ${kpi('今日思考轮次', m.todayRounds ?? 0, `异常 ${m.errors ?? 0} · 跳过 ${m.skipped ?? 0}`)}
+    ${kpi('选中想法', m.selectedCount ?? 0, `去重后 · 候选 ${m.candidateCount ?? 0}/轮`)}
+    ${kpi('换向 / 深化', `${m.rotations ?? 0} / ${m.deepens ?? 0}`, '反原地打转生效')}
+    ${kpi('投递待消费', m.pendingDelivery ?? 0, '晨间 09:10 取用')}
+  </div>`;
+  // 本轮思考流时间线
+  const f = d.lastFlow;
+  let flowHtml;
+  if (!f) {
+    flowHtml = `<div class="th-empty">暂无思考记录<br><small>副脑（DSH soul 插件）未运转或 trace 为空</small></div>`;
+  } else {
+    const mats = f.materials || [];
+    const memM = mats.filter(x => !String(x.id||'').startsWith('learn:') && !String(x.id||'').startsWith('gap:') && x.id !== 'deepen-hint');
+    const knM = mats.filter(x => String(x.id||'').startsWith('learn:') || String(x.id||'').startsWith('gap:'));
+    const deepM = mats.filter(x => x.id === 'deepen-hint');
+    const steps = [];
+    steps.push({ c:'var(--brand)', t:`取材 ${mats.length} 席`, s:`记忆 ${memM.length}（惦记/教训/原则）＋知识 ${knM.length}（学习/缺口）${deepM.length?'＋深化 1':''}` });
+    if (f.selected) steps.push({ c:'var(--brand)', t:`评选 ${f.candidateCount} 候选 → 选中 ${esc(f.selected.id)}`, s:`${NEED[f.selected.domain]||f.selected.domain} 域 · ${esc(String(f.selected.intent||'').slice(0,60))}` });
+    if (f.rotation?.reason === 'saturated_rotate') steps.push({ c:'var(--warn)', t:`换向 <span class="th-tag warn">saturated_rotate</span>`, s:`连续 ${f.rotation.streak} 轮同想法 → 换 ${esc(f.rotation.to)}（反原地打转）` });
+    if (f.rotation?.reason === 'deepen') steps.push({ c:'var(--ok)', t:`深化 <span class="th-tag ok">deepen</span>`, s:`下次开口：${esc(String(f.rotation.hint||'').slice(0,70))}` });
+    const auth = f.authorization || {};
+    if (auth.delivered) steps.push({ c:'var(--brand)', t:`投递 <span class="th-tag info">file-delivery</span>`, s:'落 soul-delivery.jsonl 供晨间消费' });
+    else if (f.selected) steps.push({ c:'var(--ink2)', t:`投递 <span class="th-tag muted">幂等跳过</span>`, s:'已有当日 key · 不重复投' });
+    flowHtml = `<div class="th-flow">` + steps.map((st,i) => `
+      <div class="th-step"><div class="th-step-rail"><span class="th-step-dot" style="background:${st.c}"></span>${i<steps.length-1?'<span class="th-step-line"></span>':''}</div>
+      <div class="th-step-body"><div class="th-step-t">${st.t}</div><div class="th-step-s">${st.s}</div></div></div>`).join('') + `</div>`;
+  }
+  // 节奏图（近24h 12柱，换向amber/深化teal标记）
+  const rhythm = d.rhythm || [];
+  const maxR = Math.max(1, ...rhythm.map(b => b.total));
+  const bars = rhythm.map(b => {
+    const h = Math.round(b.total / maxR * 100);
+    const cls = b.rotate ? 'rot' : (b.deepen ? 'deep' : (b.total === 0 ? 'zero' : ''));
+    const tip = b.total === 0 ? '无思考（副脑未运转/夜间）' : `${b.total} 轮${b.rotate?` · 换向${b.rotate}`:''}${b.deepen?` · 深化${b.deepen}`:''}`;
+    return `<div class="th-bar ${cls}" style="height:${b.total===0?4:Math.max(6,h)}%" title="${tip}"></div>`;
+  }).join('');
+  // 投递队列表（降噪：相对时间+长文本提炼+状态色）
+  const dl = d.delivery || [];
+  const rows = dl.length ? dl.map(x => {
+    const stTag = x.consumed
+      ? (x.status === 'killed' ? '<span class="th-tag muted">已拒</span>' : '<span class="th-tag ok">已消费</span>')
+      : '<span class="th-tag info">待消费</span>';
+    return `<div class="th-row" title="${esc(x.intent)}">
+      <span class="th-cell-id mono-sm">${esc(x.goalId)}</span>
+      <span class="th-cell-intent">${esc(x.intent)}</span>
+      <span class="th-cell-dom">${NEED[x.domain]||x.domain||'—'}</span>
+      <span class="th-cell-time">${esc(timeAgo(x.at))}</span>
+      <span class="th-cell-st">${stTag}</span>
+    </div>`;
+  }).join('') : `<div class="th-empty">投递队列为空<br><small>副脑选中的想法会在此排队，待晨间回合消费</small></div>`;
+  el.innerHTML = `
+    <div class="th-head">
+      <div class="th-head-l">${runBadge}</div>
+      <button class="btn sm" onclick="renderPage()" title="重新拉取思考流"><svg class="p-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg> 刷新</button>
+    </div>
+    ${kpis}
+    <div class="th-mid">
+      <div class="card p-card th-flow-card"><h3>本轮思考流 <span class="th-h-sub">${esc(fmtTime(d.lastTickAt))} 轮</span></h3>${flowHtml}</div>
+      <div class="card p-card th-rhythm-card"><h3>思考节奏 <span class="th-h-sub">近 24h</span></h3>
+        <div class="th-rhythm">${bars}</div>
+        <div class="th-rhythm-x"><span>24h 前</span><span>每柱 = 2h 聚合</span><span>现在</span></div>
+        <div class="th-legend"><span><i style="background:var(--warn)"></i>换向</span><span><i style="background:var(--ok)"></i>深化</span></div>
+      </div>
+    </div>
+    <div class="card p-card th-table-card"><h3>投递队列 <span class="th-h-sub">待晨间消费 · 悬停看全文</span></h3>
+      <div class="th-row th-row-h"><span class="th-cell-id">想法</span><span class="th-cell-intent">内容</span><span class="th-cell-dom">域</span><span class="th-cell-time">时间</span><span class="th-cell-st">状态</span></div>
+      ${rows}
+    </div>
+    <div class="th-note">数字全部活源（soul-tick / soul-delivery 文件实时读）。反哺记录（人格判断 / 知识缺口 / 晶体候选）实施后在此页填充，无则诚实空态。思考产物经晨间回合质检后发卡或自主执行——「想」不等于「打扰」。</div>
+  `;
+}
 
 // ================================================================ 帮助文档（零依赖 Markdown 渲染 + TOC + 搜索）
 async function renderDocs(el) {

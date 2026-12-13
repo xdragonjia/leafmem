@@ -3,9 +3,10 @@ import type { RequestContext } from "./server.js";
 import { json, readBody } from "./server.js";
 import { memoryContextFromQuery, mergeBodyContext } from "./scope-context.js";
 import { openSqliteDatabase } from "../system/sqlite.js";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { homedir } from "node:os";
 
 /**
  * Routes for the Console control plane:
@@ -32,6 +33,80 @@ export async function handleConsoleRoutes(
     } catch {
       json(res, 200, { markdown: "# LeafMem\n\n帮助文档暂不可用。" });
     }
+    return;
+  }
+
+  // GET /v1/thinking/flow (2026-12-13): 主动思考可见性页数据通道。
+  // 读 DSH soul 插件的 tick trace（~/.leafmem/soul-tick.jsonl）与投递队列
+  // （~/.leafmem/soul-delivery.jsonl），装配「本轮思考流 + 节奏 + 投递队列 + 指标」。
+  // 只读、活源、诚实空态：文件不存在＝副脑未运转，返回 running:false 而非假数据。
+  if (path === "/v1/thinking/flow" && req.method === "GET") {
+    const home = homedir();
+    const tickFile = join(home, ".leafmem", "soul-tick.jsonl");
+    const deliveryFile = join(home, ".leafmem", "soul-delivery.jsonl");
+    const readJsonl = (p: string, tail: number): any[] => {
+      if (!existsSync(p)) return [];
+      try {
+        const lines = readFileSync(p, "utf8").trim().split("\n").filter(Boolean);
+        const out: any[] = [];
+        for (const l of lines.slice(-tail)) { try { out.push(JSON.parse(l)); } catch { /* 坏行跳过 */ } }
+        return out;
+      } catch { return []; }
+    };
+    const ticks = readJsonl(tickFile, 200);
+    const delivery = readJsonl(deliveryFile, 200);
+    const now = Date.now();
+    const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+    const todayTicks = ticks.filter((t) => (t.atMs ?? 0) >= dayStart.getTime());
+    const selectedIds = new Set<string>();
+    let rotations = 0, deepens = 0, errors = 0, skipped = 0;
+    for (const t of todayTicks) {
+      if (t.outcome === "error") errors++;
+      if (t.outcome === "skipped") skipped++;
+      if (t.selected?.id) selectedIds.add(t.selected.id);
+      if (t.rotation?.reason === "saturated_rotate") rotations++;
+      if (t.rotation?.reason === "deepen") deepens++;
+    }
+    const last = ticks[ticks.length - 1] ?? null;
+    // 节奏：近24h按2h聚合（12柱），换向/深化轮标记
+    const buckets: { total: number; rotate: number; deepen: number }[] =
+      Array.from({ length: 12 }, () => ({ total: 0, rotate: 0, deepen: 0 }));
+    for (const t of ticks) {
+      const age = now - (t.atMs ?? 0);
+      if (age < 0 || age > 24 * 3600 * 1000) continue;
+      const bi = Math.min(11, Math.floor((24 * 3600 * 1000 - age) / (2 * 3600 * 1000)));
+      buckets[bi].total++;
+      if (t.rotation?.reason === "saturated_rotate") buckets[bi].rotate++;
+      if (t.rotation?.reason === "deepen") buckets[bi].deepen++;
+    }
+    const pending = delivery.filter((d) => !d.consumed);
+    json(res, 200, {
+      running: !!last && (now - (last.atMs ?? 0)) < 40 * 60 * 1000,
+      lastTickAt: last?.at ?? null,
+      metrics: {
+        todayRounds: todayTicks.length,
+        selectedCount: selectedIds.size,
+        rotations, deepens, errors, skipped,
+        pendingDelivery: pending.length,
+        candidateCount: last?.candidateCount ?? 0,
+      },
+      lastFlow: last ? {
+        at: last.at,
+        materials: (last.materials ?? []).map((m: any) => ({ id: m.id, need: m.need, motivation: m.motivation })),
+        candidateCount: last.candidateCount ?? 0,
+        selected: last.selected ?? null,
+        rotation: last.rotation ?? null,
+        authorization: last.authorization ?? null,
+        outcome: last.outcome,
+      } : null,
+      rhythm: buckets,
+      delivery: delivery.slice(-30).reverse().map((d) => ({
+        key: d.key, goalId: d.goalId, domain: d.domain,
+        intent: String(d.intent ?? "").slice(0, 160),
+        consumed: !!d.consumed, status: d.status ?? (d.consumed ? "consumed" : "pending"),
+        at: d.at, backfill: !!d.backfill,
+      })),
+    });
     return;
   }
 
