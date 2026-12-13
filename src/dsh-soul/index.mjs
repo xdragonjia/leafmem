@@ -173,6 +173,31 @@ function readTickStreak(cfg, goalId) {
 }
 
 /** 同一确定词法相似度供 beliefs/thoughts 共用；外部文本始终是数据而非规则。 */
+// 🔴 批2 Y7（选取算法 v2.1）：coverage/freq 独立轻量索引——每轮一行 <200B
+// （selected.id＋知识域＋atMs），与 trace 分离：candidates 扩到 10KB+/行时
+// readTailLines 256KB 窗口 <38 行，coverage_gap 会静默失真；独立索引按行尾读
+// 512 行≈15 天（34 轮/日），持久化跨重启（DSH 重启丢内存态）。fail-open。
+function selectionIndexFile(cfg) {
+  return cfg.selectionIndexFile || join(homedir(), '.leafmem', 'soul-selection-index.jsonl')
+}
+function appendSelectionIndex(cfg, entry) {
+  try {
+    const file = selectionIndexFile(cfg)
+    mkdirSync(dirname(file), { recursive: true })
+    appendFileSync(file, JSON.stringify(entry) + '\n', 'utf8')
+  } catch { /* fail-open：索引写失败不阻断 tick */ }
+}
+function readSelectionIndex(cfg, maxLines = 512) {
+  const out = []
+  try {
+    const lines = readTailLines(selectionIndexFile(cfg), 128 * 1024)
+    for (const l of lines.slice(-maxLines)) {
+      try { out.push(JSON.parse(l)) } catch { /* 坏行跳过 */ }
+    }
+  } catch { /* 无索引＝冷启动 */ }
+  return out
+}
+
 function lexicalTokens(text) {
   const parts = String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(/\s+/).filter(Boolean)
   const out = new Set()
@@ -504,13 +529,39 @@ export function apply(ctx, config) {
           if (memChannel.status !== 'error') memChannel.listSize = list ? list.length : 0 // error态保留（A2a）
         } catch (e) { memChannel = { status: 'error', error: String(e && e.message || e).slice(0, 120), listSize: 0, scored: 0, picked: 0 } }
         const knowledgeMaterials = []
+        // 🔴 批2 F2（选取算法 v2.1）：learn 席 coverage_gap 轮换选域——原 break outer
+        // 恒取首域（≥14 域永远无候选）。域按「距上次被取材轮数」降序轮换：独立索引
+        // 记每轮 learn 取材域，gap＝当前轮序号-该域上次出现序号；从未取材＝gap 最大
+        // 优先。每域仍保底 1 席（R1 不变），只是选哪个域变了。jid→域名映射供
+        // goal metadata 知识域标注（learnDomainByJid）。
+        const learnDomainByJid = {}
+        let learnPickedDomain = ''
         try {
           const lbRoot = cfg.leafbrainRoot || join(homedir(), '.leafbrain')
           const liPath = join(lbRoot, 'wiki', 'learning-index.json')
           const li = JSON.parse(readFileSync(liPath, 'utf8'))
-          outer: for (const entry of (li.domains ?? [])) {
+          // 🔴 批2评审 F1 修①：全量 jid→域名映射（一次扫所有 domains 的 journal_ids，
+          // 非仅本轮 picked——历史轮 goal 的 jid 也须可解析）。
+          for (const entry of (li.domains ?? [])) {
             try {
-              if (String(entry.path ?? '').includes('..')) continue // Y5 越界拒
+              if (String(entry.path ?? '').includes('..')) continue
+              const dp = join(lbRoot, 'wiki', 'learning-domains', entry.path)
+              const domain = JSON.parse(readFileSync(dp, 'utf8'))
+              for (const jid of (domain.journal_ids ?? [])) learnDomainByJid[jid] = domain.domain
+            } catch { /* domain缺跳过 */ }
+          }
+          const selIdx = readSelectionIndex(cfg)
+          // 🔴 批2评审 F2 修：roundNo 用持久单调 seq（末条 seq+1），非窗口数组长度
+          // ——512 行窗饱和后 length 冻结致 quotaPos 恒 0（~15 天定时炸弹）。
+          const roundNo = selIdx.length ? (Number(selIdx[selIdx.length - 1].seq) || selIdx.length - 1) + 1 : 0
+          const lastSeen = {}
+          selIdx.forEach((e) => { if (e.learnDomain) lastSeen[e.learnDomain] = Math.max(lastSeen[e.learnDomain] ?? -1, Number(e.seq) || 0) })
+          const domains = (li.domains ?? []).filter(e => !String(e.path ?? '').includes('..'))
+          // coverage_gap 降序（从未取材 gap=roundNo+1 最大；同 gap 保持 index 序稳定）
+          const ordered = domains.map((e, i) => ({ e, i, gap: roundNo - (lastSeen[e.domain] ?? -1) }))
+            .sort((a, b) => b.gap - a.gap || a.i - b.i)
+          outer: for (const { e: entry } of ordered) {
+            try {
               const dp = join(lbRoot, 'wiki', 'learning-domains', entry.path)
               const domain = JSON.parse(readFileSync(dp, 'utf8'))
               for (const jid of [...(domain.journal_ids ?? [])].reverse()) {
@@ -520,8 +571,10 @@ export function apply(ctx, config) {
                   for (const q of ((jr.data ?? {}).open_questions ?? [])) {
                     const qt = String(q ?? '').trim()
                     if (knIntegrity(qt)) {
-                      knowledgeMaterials.push({ id: `learn:${jr.id}`, text: `学习 ${domain.domain}：${qt}`.slice(0, 200), need: 'learn', motivation: 'knowledge', nextOpening: '' })
-                      if (knowledgeMaterials.filter(m => m.id.startsWith('learn:')).length >= 1) break outer // R1 learn 保底1席即止
+                      knowledgeMaterials.push({ id: `learn:${jr.id}`, text: `学习 ${domain.domain}：${qt}`.slice(0, 200), need: 'learn', motivation: 'knowledge', nextOpening: '', knowledgeDomain: domain.domain })
+                      learnDomainByJid[jr.id] = domain.domain
+                      learnPickedDomain = domain.domain
+                      break outer // R1 learn 保底1席即止（域已按 coverage 轮换）
                     }
                   }
                 } catch { /* journal缺跳过 */ }
@@ -532,9 +585,17 @@ export function apply(ctx, config) {
         try {
           const gapPath = join(cfg.leafbrainRoot || join(homedir(), '.leafbrain'), 'kus', 'state', 'gap_detection_latest.json')
           const gd = JSON.parse(readFileSync(gapPath, 'utf8'))
-          for (const g of (gd.ranked_gaps ?? []).slice(0, 1)) {
+          // 🔴 批2 F2：gap 席同 coverage 轮换——原 slice(0,1) 恒首条；按独立索引
+          // 距上次被取材轮数降序选域（从未取材优先），保底 1 席不变。
+          const gapIdx = readSelectionIndex(cfg)
+          const gapLast = {}
+          // F2 修：用持久 seq 非数组位置（窗口滑动位置漂移致 gap 失真）
+          gapIdx.forEach((e) => { if (e.gapDomain) gapLast[e.gapDomain] = Math.max(gapLast[e.gapDomain] ?? -1, Number(e.seq) || 0) })
+          const gaps = (gd.ranked_gaps ?? []).filter(g => g && g.domain)
+          gaps.sort((a, b) => (gapLast[a.domain] ?? -1) - (gapLast[b.domain] ?? -1))
+          for (const g of gaps.slice(0, 1)) {
             // R2/Y4：「学习」前缀＋亲和词（原理/机制）＋计数固定N（身份稳定）
-            if (g && g.domain) knowledgeMaterials.push({ id: `gap:${g.domain}`, text: `学习 知识缺口${g.domain}：该域有 N 个未匹配问题待补晶体，该补什么知识、原理与机制是什么，能让回答更有据`.slice(0, 200), need: 'learn', motivation: 'knowledge-gap', nextOpening: '' })
+            knowledgeMaterials.push({ id: `gap:${g.domain}`, text: `学习 知识缺口${g.domain}：该域有 N 个未匹配问题待补晶体，该补什么知识、原理与机制是什么，能让回答更有据`.slice(0, 200), need: 'learn', motivation: 'knowledge-gap', nextOpening: '', knowledgeDomain: g.domain })
           }
         } catch { /* 缺口文件不存在＝诚实为空 */ }
         // R1：各源保底 1 席（learn 1＋gap 1），非先到先得 slice
@@ -555,7 +616,10 @@ export function apply(ctx, config) {
           ...knSlice,
           ...thoughts.slice(0, Math.max(2, thoughtQuota)),
         ]
-        const materials = picked.map(t => ({ text: t.text, source: t.motivation === 'knowledge' || t.motivation === 'knowledge-gap' || t.motivation === 'memory-layer' ? 'learning' : 'thought', owner: 'self' }))
+        // 🔴 批2 R4（选取算法 v2.1 链断点）：materials 透传素材 id——原 map 丢弃 id
+        // 后才发 select，formGoals evidence.id 恒 undefined→goal 无素材锚→知识域
+        // 映射断链。formGoals:556 已收 id/evidence:605 已落/listGoals 已回读，仅缺此处。
+        const materials = picked.map(t => ({ id: t.id, text: t.text, source: t.motivation === 'knowledge' || t.motivation === 'knowledge-gap' || t.motivation === 'memory-layer' ? 'learning' : 'thought', owner: 'self' }))
         // §5.4 记录面①：素材来源与构成（含 need/motivation，供素材偏斜分析 Y6）
         const materialMeta = picked.map(t => ({ id: t.id, need: t.need ?? '', motivation: t.motivation ?? '', hasNextOpening: !!t.nextOpening, text: String(t.text ?? '').slice(0, 200), score: typeof t.score === 'number' ? Number(t.score.toFixed(4)) : null }))
         if (materials.length < 2) {
@@ -569,28 +633,134 @@ export function apply(ctx, config) {
         // 而 select 实测返回 12 goals——§5.4 要求记录**候选与未选原因**，
         // 截断即记录面不完整（7 个候选及其未选原因丢失）。改记全量。
         const ranked = (sel.goals ?? [])
-        // 🔴 反原地打转层①（序列熔断，KD-17 同族）：连续同 goal ≥3 轮仍居首＝饱和，
-        // 回退评分次优换方向；次优也须非近期已投（读 delivery 未消费 key 排除），
-        // 全池无可换＝记 saturated_singleton 不硬造。rotation 落 trace 可审计。
+        // 🔴 批2（选取算法 v2.1）：机械多信号 selectionScore＝staticScore×LP×coverage×decay
+        // ＋轮次配额（4轮周期：深化1/探索2/覆盖1）＋滑窗降权治交替霸榜。零 LLM。
+        // LP 批1 中性 1.0（F3 诚实降级：consumed 是晨间结算非思考产出，sidecar 批2
+        // 建后批3 上真实产出信号；🔴 H-C：批3 LP 激活须守卫 thinking_notes 非空＋
+        // K 窗覆盖，禁 sidecar 文件存在即激活）。执行序 Y3 写死：先 selectionScore
+        // 排序→streak≥3 熔断兜底→selectionReason 记两者。旧服务端无 goalScores＝
+        // staticScore 0→selScore 0→稳定排序保留服务端静态序（🔴 H-E 订正：factor
+        // 仍算，decay/coverage/配额席按 freq/kd 运作，非「factor 全 1」）。
+        const selIdx = readSelectionIndex(cfg)
+        const W = 6 // 滑窗轮数（decay freq 统计窗）
+        const recentSel = selIdx.slice(-W)
+        const freq = {}
+        for (const e of recentSel) freq[e.id] = (freq[e.id] || 0) + 1
+        // M 滚动自适应（F4）：近 24h 实际 selected 轮数（实测 34-35 非理论 48）
+        const dayAgo = startedAt - 24 * 3600 * 1000
+        const M = Math.max(8, selIdx.filter(e => e.atMs >= dayAgo).length)
+        // coverage_gap：知识域距上次被取材轮数（独立索引 learnDomain/gapDomain）
+        // 🔴 批2评审 F2 修：domLast/roundNo 用持久单调 seq 非窗口数组位置/长度
+        // ——512 行窗饱和后 length 冻结致 quotaPos 恒 0＋窗口滑动位置漂移致 gap 失真。
+        const domLast = {}
+        selIdx.forEach((e) => {
+          const sq = Number(e.seq) || 0
+          if (e.learnDomain) domLast[e.learnDomain] = Math.max(domLast[e.learnDomain] ?? -1, sq)
+          if (e.gapDomain) domLast[e.gapDomain] = Math.max(domLast[e.gapDomain] ?? -1, sq)
+        })
+        const roundNo = selIdx.length ? (Number(selIdx[selIdx.length - 1].seq) || selIdx.length - 1) + 1 : 0
+        // goal→知识域映射（🔴 批2评审 F1 修②：双格式容错——tick 素材 learn:{jid}
+        // 与晨间原始 jid（learn-xxxx，goal 由晨间 non-dryRun formGoals 形成）；
+        // 全量 jid→域 map 已在取材段扫 learning-index 所有 domains 建好。
+        // gap 域：gap:{domain} 直接解析；晨间 goal 无 gap 源（H-D 登记）经索引兜底。）
+        const goalKnowledgeDomain = (g) => {
+          for (const ev of (g.evidence ?? [])) {
+            const eid = String(ev.id ?? '')
+            if (eid.startsWith('learn:')) { const jid = eid.slice(6); if (learnDomainByJid[jid]) return learnDomainByJid[jid] }
+            else if (learnDomainByJid[eid]) return learnDomainByJid[eid] // 晨间原始 jid 格式（learn-xxxx）
+            if (eid.startsWith('gap:')) return eid.slice(4)
+            // 🔴 F1 修③：soulmat 合成 id 内嵌 tick 素材锚（soulmat:{goalId}:learn:{jid}
+            // /:gap:{domain}）——晨间消费保留 orig_id 作 evidence 锚（morning_purpose
+            // F1③），此处解析内嵌 learn:/gap: 段；历史 soulmat:{goalId}:{mi} 数字
+            // 尾无锚＝诚实返回 ''（不硬造）。
+            const smLearn = eid.match(/soulmat:.*:(learn:.+)$/)
+            if (smLearn) { const jid = smLearn[1].slice(6); if (learnDomainByJid[jid]) return learnDomainByJid[jid] }
+            const smGap = eid.match(/soulmat:.*:gap:(.+)$/)
+            if (smGap) return smGap[1]
+          }
+          return ''
+        }
+        const scoreMap = {}
+        for (const s of (sel.goalScores ?? [])) scoreMap[s.id] = s.w
+        const quotaPos = roundNo % 4 // 0=深化 1/2=探索 3=覆盖
+        const deepenStreak = sel.selected ? readTickStreak(cfg, sel.selected.id) : 0
+        const scoredCandidates = ranked.map(g => {
+          const staticScore = scoreMap[g.id] ?? 0
+          const lpFactor = 1.0 // 批1 中性（F3）
+          const kd = goalKnowledgeDomain(g)
+          const gap = kd ? (roundNo - (domLast[kd] ?? -1)) / M : 0
+          const coverageFactor = gap > 1 ? Math.min(1.6, 1 + 0.3 * (gap - 1)) : 1.0
+          const f = freq[g.id] || 0
+          const decayFactor = Math.max(0.3, 1 / (1 + 0.5 * f))
+          return { g, staticScore, lpFactor, coverageFactor, decayFactor, kd, selScore: staticScore * lpFactor * coverageFactor * decayFactor }
+        })
+        scoredCandidates.sort((a, b) => b.selScore - a.selScore)
+        // 配额分层（Y5 轮次配额；深化>覆盖>探索>静态优先序）
+        // 🔴 批2评审 H-A 修：深化席扫描全候选（非仅服务端静态首选）——streak1-2
+        // ＋过程信号（deepenHint/nextOpening）即合格，静态首选非该 goal 时也能触发。
+        // 🔴 H-B 修：空席沿优先序降级（深化→覆盖→探索→静态），非直跳 static。
+        let pick = null, seat = 'static'
+        const hasDeepenSignal = (c) => deepenHint || thoughts.some(t => t.nextOpening && String(t.text ?? '').includes(String(c.g.intent ?? '').slice(0, 30)))
+        const deepenCand = scoredCandidates.find(c => {
+          const st = readTickStreak(cfg, c.g.id)
+          return st >= 1 && st < 3 && hasDeepenSignal(c)
+        })
+        const covCand = scoredCandidates.filter(c => c.kd && c.coverageFactor > 1).sort((a, b) => b.coverageFactor - a.coverageFactor || b.selScore - a.selScore)[0]
+        const expCand = scoredCandidates.find(c => !(freq[c.g.id] > 0))
+        if (quotaPos === 0 && deepenCand) { pick = deepenCand; seat = 'deepen' }
+        if (!pick && quotaPos === 3 && covCand) { pick = covCand; seat = 'coverage' }
+        if (!pick && (quotaPos === 1 || quotaPos === 2) && expCand) { pick = expCand; seat = 'explore' }
+        // H-B：本周期席无候选时沿优先序降级尝试（深化>覆盖>探索），最后才 static
+        if (!pick && deepenCand) { pick = deepenCand; seat = 'deepen' }
+        if (!pick && covCand) { pick = covCand; seat = 'coverage' }
+        if (!pick && expCand) { pick = expCand; seat = 'explore' }
+        if (!pick) { pick = scoredCandidates[0] ?? null; seat = pick ? 'static' : 'none' }
+        // Y3 执行序：selectionScore 排序后 streak≥3 熔断兜底（连续霸榜仍换向）
         let rotation = null
-        if (sel.selected) {
-          const streak = readTickStreak(cfg, sel.selected.id)
+        if (pick) {
+          const streak = readTickStreak(cfg, pick.g.id)
           if (streak >= 3) {
-            const alt = ranked.find(g => g.id !== sel.selected.id)
+            const alt = scoredCandidates.find(c => c.g.id !== pick.g.id)
             if (alt) {
-              rotation = { from: sel.selected.id, to: alt.id, streak, reason: 'saturated_rotate' }
+              rotation = { from: pick.g.id, to: alt.g.id, streak, reason: 'saturated_rotate' }
               stats.rotations = (stats.rotations || 0) + 1
-              sel.selected = alt
+              pick = alt; seat = 'rotated'
             } else {
-              rotation = { from: sel.selected.id, to: null, streak, reason: 'saturated_singleton' }
+              rotation = { from: pick.g.id, to: null, streak, reason: 'saturated_singleton' }
             }
           } else if (streak >= 1) {
-            // 🔴 反原地打转层②（深化通道）：卫冕第 2-3 轮时把该 goal 关联 thought 的
-            // nextOpening（下次开口＝既有的深化线索字段）注入 trace 供下一轮素材偏置；
-            // 本轮记录 deepenHint，下轮 picked 优先含该线索（见素材段）。
-            const rel = thoughts.find(t => String(t.text ?? '').includes(String(sel.selected.intent ?? '').slice(0, 30)))
-            if (rel && rel.nextOpening) rotation = { from: sel.selected.id, to: sel.selected.id, streak, reason: 'deepen', hint: String(rel.nextOpening).slice(0, 200) }
+            // 深化通道（反打转层②）：卫冕第 2-3 轮注入 nextOpening 供下轮素材偏置
+            const rel = thoughts.find(t => String(t.text ?? '').includes(String(pick.g.intent ?? '').slice(0, 30)))
+            if (rel && rel.nextOpening) rotation = { from: pick.g.id, to: pick.g.id, streak, reason: 'deepen', hint: String(rel.nextOpening).slice(0, 200) }
           }
+        }
+        if (pick) sel.selected = pick.g
+        const selectionReason = pick ? {
+          seat, id: pick.g.id, staticScore: Number(pick.staticScore.toFixed(4)),
+          lp: pick.lpFactor, coverage: Number(pick.coverageFactor.toFixed(3)), decay: Number(pick.decayFactor.toFixed(3)),
+          selScore: Number(pick.selScore.toFixed(4)), knowledgeDomain: pick.kd || null, quotaPos, M, W,
+        } : null
+        // notSelectedReason 扩全枚举（G3）
+        const notSelectedWhy = (g) => {
+          if (rotation && rotation.reason === 'saturated_rotate' && g.id === rotation.from) return 'saturated_rotated_out'
+          const c = scoredCandidates.find(x => x.g.id === g.id)
+          if (!c) return 'ranked_below_selected'
+          if (seat === 'deepen' && g.id !== pick?.g.id) return 'quota_deepen_seat'
+          if (seat === 'coverage' && c.coverageFactor <= (pick?.coverageFactor ?? 0)) return 'quota_coverage_seat'
+          if (seat === 'explore' && (freq[g.id] || 0) > 0) return 'quota_explore_low_freq'
+          if (c.decayFactor < 1) return 'sliding_window_decay'
+          return 'ranked_below_selected'
+        }
+        // 轻量索引落盘（Y7）：selected.id＋知识取材域＋atMs（一行<200B）
+        if (sel.selected) {
+          const gapMat = knSlice.find(m => m.id.startsWith('gap:'))
+          // 🔴 批2评审 F2 修：每条带持久单调 seq（=roundNo，上条 seq+1 冷启动 0）
+          // ——quotaPos/coverage_gap 基于 seq 非窗口长度，512 行窗饱和后仍循环。
+          appendSelectionIndex(cfg, {
+            seq: roundNo, atMs: startedAt, id: sel.selected.id, seat,
+            ...(learnPickedDomain ? { learnDomain: learnPickedDomain } : {}),
+            ...(gapMat ? { gapDomain: gapMat.id.slice(4) } : {}),
+          })
         }
         // §5.4 记录面②③：候选列表＋未选原因（排序落后于选中项）＋授权与打扰成本
         const record = {
@@ -603,7 +773,8 @@ export function apply(ctx, config) {
           candidateCount: ranked.length,
           candidates: ranked.map(g => ({ id: g.id, domain: g.domain, object: String(g.object ?? '').slice(0, 40), confidence: g.confidence, value: g.value, risk: g.risk, status: g.status })),
           selected: sel.selected ? { id: sel.selected.id, domain: sel.selected.domain, intent: String(sel.selected.intent ?? '').slice(0, 200) } : null,
-          notSelectedReason: ranked.filter(g => !sel.selected || g.id !== sel.selected.id).map(g => ({ id: g.id, why: rotation && rotation.reason === 'saturated_rotate' && g.id === rotation.from ? 'saturated_rotated_out' : 'ranked_below_selected' })),
+          ...(selectionReason ? { selectionReason } : {}),
+          notSelectedReason: ranked.filter(g => !sel.selected || g.id !== sel.selected.id).map(g => ({ id: g.id, why: notSelectedWhy(g) })),
           ...(rotation ? { rotation } : {}),
           authorization: { mode: 'observe', delivered: false, writeActions: 0, note: 'dryRun只读：不演化drives/不建goal/不投递/不打扰用户' },
           interruptionCost: { userNotified: false, tokensSpentByLlm: 0, note: 'tick不调模型，仅HTTP只读请求3次' },
