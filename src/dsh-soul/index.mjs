@@ -118,6 +118,7 @@ function writeDelivery(cfg, sel, startedAt, materials) {
     const mats = Array.isArray(materials) ? materials.slice(0, 8).map(m => ({
       id: String(m.id ?? ''), text: String(m.text ?? '').slice(0, 200),
       motivation: String(m.motivation ?? ''), need: String(m.need ?? ''),
+      ...(typeof m.score === 'number' ? { score: m.score } : {}),
     })) : []
     appendFileSync(file, JSON.stringify({
       key, at: new Date(startedAt).toISOString(), atMs: startedAt,
@@ -409,6 +410,21 @@ export function apply(ctx, config) {
         // Y4 计数固定「N」模板（goalKey 不随 unmatched_count 漂移）；
         // Y1 碎片闸与晨间 _is_complete_thought 同构（长度≥16＋结构/元话语判据）；
         // Y5 path 越界校验（includes('..') 拒）。
+        // 🔴 A3 修（追问实证）：补截断头/助词头/未闭合引号/多行类——与晨间
+        // _is_complete_thought 及 ts thoughtIntegrityCheck 判据类对齐（原轻量子集漏放）。
+        const knIntegrity = (t) => {
+          const s = String(t ?? '').trim()
+          if (s.length < 16) return false
+          if (/^\d|^[-*|>#\s]/.test(s)) return false // 数字残片头/markdown/表格行
+          if (/^[」』”’）】\]…，、]/.test(s)) return false // A3 截断头（闭合符起句＝残片）
+          if (/^(的|和|与|或|了|着|过|并|而|但|却|就|才|又|也|都|还|更|及|等|之)/.test(s)) return false // 助词头（把/被合法起句排除，与ts 12-07修订一致）
+          if ((s.match(/\*\*/g) || []).length % 2 === 1) return false // 未闭合markdown粗体
+          if ((s.match(/\n/g) || []).length >= 2 || s.includes('\n|') || s.includes('```') || (s.match(/\|/g) || []).length >= 2) return false // 多行/表格/代码块
+          if (/^已(登记|记录|同步|完成|闭环|推送|归档)/.test(s) && /owner=|due=|下一步并入|销项/.test(s)) return false
+          if (/这条是我主动单列的|不做脚注处理|按纪律登记/.test(s)) return false
+          if (!/[？?。：:，,]/.test(s) && s.length < 24) return false // 无句读短语
+          return true
+        }
         // 🔴 批1 取材扩面（2026-12-13 小龙 17:00 裁定现在实施＋18:41 纠正排期漂移；
         // v3.2 F1 修法③）：记忆高密度层 lesson/principle 进 tick 取材——原只读惦记池
         // （全记忆 1.3%），教训 2100+/原则 195 零参与。GET /v1/memories?kinds= 既有列表
@@ -416,6 +432,7 @@ export function apply(ctx, config) {
         // 日缓存：每日首次 tick 拉清单落盘（~12 页），当日后续轮读缓存（禁每轮全量分页）。
         // 诚实为空：拉取失败/无清单＝0 席不硬凑（knSlice 保底逻辑不受影响）。
         const memoryMaterials = []
+        let memChannel = { status: 'ok', listSize: 0, scored: 0, picked: 0 } // 隐患③修：通道状态落trace（H4，TDZ曾被空catch掩护）
         try {
           const apiKey = await resolveRef(ctx, cfg.leafmemApiKeyEnv)
           const cacheFile = cfg.memoryListCacheFile || join(homedir(), '.leafmem', 'soul-memory-list.json')
@@ -442,12 +459,18 @@ export function apply(ctx, config) {
               if (seenFirst.has(firstId)) break // 首页重复＝cursor 失配，停
               seenFirst.add(firstId)
               for (const r of recs) list.push({ id: r.id, kind: r.kind, content: String(r.content ?? '').slice(0, 300), createdAt: r.createdAt })
-              cursor = j.nextCursor ?? j.cursor ?? null
-              if (!cursor) break
+              // 🔴 致命2修（评审核实 routes-memory.ts:161 响应无 nextCursor；
+              // service.ts:297-303 cursor 语义＝客户端回传上页末条 id）
+              cursor = recs[recs.length - 1].id
+              if (recs.length < 200) break // 末页
             }
+            // 隐患②修（评审）：空 list/首页即失败不写缓存（防残缺清单锁定全天）；
+            // 部分页失败（list 非空但 <200 且末页 break 异常）记 partial 标志，次日重拉
             try {
-              mkdirSync(dirname(cacheFile), { recursive: true })
-              writeFileSync(cacheFile, JSON.stringify({ day: dayKey, items: list }), 'utf8')
+              if (list.length > 0) {
+                mkdirSync(dirname(cacheFile), { recursive: true })
+                writeFileSync(cacheFile, JSON.stringify({ day: dayKey, items: list, pages: seenFirst.size }), 'utf8')
+              }
             } catch { /* 缓存写失败不阻断本轮 */ }
           }
           if (list && list.length) {
@@ -467,30 +490,17 @@ export function apply(ctx, config) {
             }).filter(r => r.score > 0)
             // 同分 recency tiebreak（v3.2 三审：近义 lesson 完全同分退化）
             scored.sort((a, b) => b.score - a.score || b.ts - a.ts)
+            memChannel.scored = scored.length
             for (const r of scored.slice(0, 2)) {
               // F3 转换层：陈述→思考开口（真词表亲和词：为什么/验证/判据——v3.2 复审实证）
               const stmt = r.content.replace(/\s+/g, ' ').slice(0, 80)
               const wrapped = `学习 这条${r.kind === 'principle' ? '原则' : '教训'}说『${stmt}』——为什么会有这条经验？它的适用边界与验证判据是什么？`
-              if (knIntegrity(wrapped)) memoryMaterials.push({ id: `mem:${r.id}`, text: wrapped.slice(0, 200), need: 'learn', motivation: 'memory-layer', nextOpening: '' })
+              if (knIntegrity(wrapped)) memoryMaterials.push({ id: `mem:${r.id}`, text: wrapped.slice(0, 200), need: 'learn', motivation: 'memory-layer', nextOpening: '', score: r.score, ts: r.ts })
             }
           }
-        } catch { /* 记忆清单不可用＝诚实为空 */ }
+          memChannel.listSize = list ? list.length : 0
+        } catch (e) { memChannel = { status: 'error', error: String(e && e.message || e).slice(0, 120), listSize: 0, scored: 0, picked: 0 } }
         const knowledgeMaterials = []
-        // 🔴 A3 修（追问实证）：补截断头/助词头/未闭合引号/多行类——与晨间
-        // _is_complete_thought 及 ts thoughtIntegrityCheck 判据类对齐（原轻量子集漏放）。
-        const knIntegrity = (t) => {
-          const s = String(t ?? '').trim()
-          if (s.length < 16) return false
-          if (/^\d|^[-*|>#\s]/.test(s)) return false // 数字残片头/markdown/表格行
-          if (/^[」』”’）】\]…，、]/.test(s)) return false // A3 截断头（闭合符起句＝残片）
-          if (/^(的|和|与|或|了|着|过|并|而|但|却|就|才|又|也|都|还|更|及|等|之)/.test(s)) return false // 助词头（把/被合法起句排除，与ts 12-07修订一致）
-          if ((s.match(/\*\*/g) || []).length % 2 === 1) return false // 未闭合markdown粗体
-          if ((s.match(/\n/g) || []).length >= 2 || s.includes('\n|') || s.includes('```') || (s.match(/\|/g) || []).length >= 2) return false // 多行/表格/代码块
-          if (/^已(登记|记录|同步|完成|闭环|推送|归档)/.test(s) && /owner=|due=|下一步并入|销项/.test(s)) return false
-          if (/这条是我主动单列的|不做脚注处理|按纪律登记/.test(s)) return false
-          if (!/[？?。：:，,]/.test(s) && s.length < 24) return false // 无句读短语
-          return true
-        }
         try {
           const lbRoot = cfg.leafbrainRoot || join(homedir(), '.leafbrain')
           const liPath = join(lbRoot, 'wiki', 'learning-index.json')
@@ -531,7 +541,11 @@ export function apply(ctx, config) {
         ]
         // 批1：记忆层 2 席（lesson/principle 打分 top2）；总预算 8＝deepen1+mem2+kn2+thought3
         const memSlice = memoryMaterials.slice(0, 2)
-        const thoughtQuota = 8 - knSlice.length - memSlice.length - (deepenHint ? 1 : 0)
+        memChannel.picked = memSlice.length
+        // 隐患⑤修（评审：与 v3.2 §3.2 裁定对齐）：deepen 席独立不挤占——
+        // thoughtQuota=8-kn-mem（地板 max(2,…) 保持），deepen 存在时总 9 唯一例外，
+        // trace 记 deepenExtra=true 可审计（深化是小龙明示载体不应被配额挤掉）。
+        const thoughtQuota = 8 - knSlice.length - memSlice.length
         const picked = [
           ...(deepenHint ? [{ id: 'deepen-hint', text: deepenHint, need: 'learn', motivation: 'deepen', nextOpening: '' }] : []),
           ...memSlice,
@@ -540,7 +554,7 @@ export function apply(ctx, config) {
         ]
         const materials = picked.map(t => ({ text: t.text, source: t.motivation === 'knowledge' || t.motivation === 'knowledge-gap' || t.motivation === 'memory-layer' ? 'learning' : 'thought', owner: 'self' }))
         // §5.4 记录面①：素材来源与构成（含 need/motivation，供素材偏斜分析 Y6）
-        const materialMeta = picked.map(t => ({ id: t.id, need: t.need ?? '', motivation: t.motivation ?? '', hasNextOpening: !!t.nextOpening, text: String(t.text ?? '').slice(0, 200) }))
+        const materialMeta = picked.map(t => ({ id: t.id, need: t.need ?? '', motivation: t.motivation ?? '', hasNextOpening: !!t.nextOpening, text: String(t.text ?? '').slice(0, 200), score: typeof t.score === 'number' ? Number(t.score.toFixed(4)) : null }))
         if (materials.length < 2) {
           stats.tickSkipped++
           if (!writeTickTrace(cfg, { ...base, outcome: 'skipped', reason: 'materials<2', materialCount: materials.length, materials: materialMeta })) stats.traceFailures++
@@ -581,6 +595,8 @@ export function apply(ctx, config) {
           outcome: sel.selected ? 'selected' : 'no_candidate',
           elapsedMs: Date.now() - startedAt,
           materials: materialMeta,
+          memChannel,
+          ...(deepenHint ? { deepenExtra: true } : {}),
           candidateCount: ranked.length,
           candidates: ranked.map(g => ({ id: g.id, domain: g.domain, object: String(g.object ?? '').slice(0, 40), confidence: g.confidence, value: g.value, risk: g.risk, status: g.status })),
           selected: sel.selected ? { id: sel.selected.id, domain: sel.selected.domain, intent: String(sel.selected.intent ?? '').slice(0, 200) } : null,
