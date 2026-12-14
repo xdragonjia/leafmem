@@ -834,6 +834,26 @@ export function apply(ctx, config) {
             if (Array.isArray(sc.core_judgments)) {
               for (const c of sc.core_judgments) { if (!c || typeof c !== 'object' || typeof c.text !== 'string') return false }
             }
+            // 🔴 失效三件套 M2（评审 dlg_804a08a3）：加性键类型校验与 python
+            // validate_sidecar_schema 同构（R1 单一真相源）——invalidated_edges/
+            // invalidation_history 元素须 dict＋edge/reason 须 str；note.invalidated 须 bool。
+            for (const k of ['invalidated_edges', 'invalidation_history']) {
+              if (k in sc) {
+                if (!Array.isArray(sc[k])) return false
+                for (const e of sc[k]) {
+                  if (!e || typeof e !== 'object' || Array.isArray(e)) return false
+                  if (k === 'invalidated_edges') {
+                    if ('edge' in e && typeof e.edge !== 'string') return false
+                    if ('reason' in e && typeof e.reason !== 'string') return false
+                  }
+                }
+              }
+            }
+            if (Array.isArray(sc.thinking_notes)) {
+              for (const n of sc.thinking_notes) {
+                if (n && typeof n === 'object' && 'invalidated' in n && typeof n.invalidated !== 'boolean') return false
+              }
+            }
             return true
           }
           // M2：「学习」前缀（learn 2 hits 0.606＞verify 0.5926 路由 learn）＋归一化先于截断
@@ -866,7 +886,11 @@ export function apply(ctx, config) {
                 if (scU !== null) {
                   if (!nodeSidecarGuard(scU)) { understandingChannel.corrupt = (understandingChannel.corrupt || 0) + 1 }
                   else {
+                    // 🔴 失效三件套 M5（评审 dlg_804a08a3）：tick 消费侧跳过 invalidated
+                    // ——note.invalidated 跳过；cj.source_anchor 命中失效锚边跳过。
+                    const invU = new Set((scU.invalidated_edges ?? []).filter(e => e && typeof e === 'object').map(e => e.edge))
                     for (const note of (scU.thinking_notes ?? [])) {
+                      if (note && note.invalidated) continue // 失效 note 跳过
                       for (const q of (note.open_questions ?? [])) {
                         const qt = String(q ?? '').trim()
                         const wrappedQ = `学习 ${n}：${qt}`.slice(0, 200)
@@ -882,6 +906,7 @@ export function apply(ctx, config) {
                     if (!picked) for (const cj of (scU.core_judgments ?? [])) {
                       const t = String(cj?.text ?? '').trim()
                       if (t === '现势摘要见权威源（指针，事实值不复制）') continue // M5：占位话术禁入池
+                      if (cj?.source_anchor && invU.has(`anchor:${cj.source_anchor}`)) continue // 失效锚 cj 跳过
                       if (t) {
                         const wrapped = wrapCu(n, t)
                         if (knIntegrity(wrapped)) { picked = { id: `und:${n}:cj`, text: wrapped.slice(0, 200), need: 'learn', motivation: 'knowledge', nextOpening: '', knowledgeDomain: n }; break }
