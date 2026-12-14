@@ -138,14 +138,21 @@ export async function handleMemoryRoutes(
 
   // GET /v1/memories/export — export JSON
   if (path === "/v1/memories/export" && req.method === "GET") {
-    const limit = parseInt(url.searchParams.get("limit") ?? "1000", 10);
-    const records = await ctx.platform.listMemories({
-      context: memoryContextFromQuery(ctx.projectId, url),
-      limit: Math.min(limit, 5000),
-    });
+    // 🔴 2026-12-14 硬上限截断根治：原默认 1000＋Math.min(limit,5000) 使浏览页/
+    // 导出只见最近 5000 条（库 10981 时钉死 5000，最旧约 6000 条不可见不可搜）。
+    // 缺省＝全量（console 浏览/导出须见全库）；显式 limit 仍 cap 5000 护小页调用方。
+    const rawLimit = parseInt(url.searchParams.get("limit") ?? "0", 10);
+    const limit = rawLimit > 0 ? Math.min(rawLimit, 5000) : 0;
+    const context = memoryContextFromQuery(ctx.projectId, url);
+    const records = await ctx.platform.listMemories({ context, limit });
+    // 🔴 2026-12-14 截断可观测性（内阁 H1＋直答同点）：显式 limit 命中 cap 时
+    // 如实下发 truncated＋totalCount，禁让调用方猜是否被截断。
+    const totalCount = await ctx.platform.countMemories({ context });
     json(res, 200, {
       exportedAt: new Date().toISOString(),
       count: records.length,
+      totalCount,
+      truncated: records.length < totalCount,
       memories: records,
     });
     return;

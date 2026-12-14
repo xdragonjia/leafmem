@@ -141,6 +141,134 @@ describe("Console API routes", () => {
     assert.ok(scopeTypes.has("agent"));
   });
 
+  // 🔴 2026-12-14 硬上限截断根治回归（小龙截图抓「记忆总数钉死10000/浏览钉死5000」）：
+  // 修前负例基线＝stats 被 limit 10_000 截断、export 被 Math.min(limit,5000) 截断。
+  // 用 5001 条 seed 越过 export 旧 cap（stats 旧 cap 10_000 同族，判据同构）。
+  it("GET /v1/stats aggregates全量 without hard-cap truncation (2026-12-14)", async () => {
+    for (let i = 0; i < 10001; i++) {
+      await memory.remember({
+        scope: { type: "agent", id: "workbuddy" },
+        kind: "note",
+        content: `cap-regression seed ${i} ${Math.random().toString(36).slice(2)}`,
+        dedupe: false,
+      });
+    }
+    const res = await apiFetch("/v1/stats?scope=all");
+    assert.equal(res.status, 200);
+    const data = (await res.json()) as Record<string, unknown>;
+    // beforeEach 4 条 + 10001 seed；修前此处＝10000 静默截断
+    assert.equal(data.totalMemories, 10005);
+    const kinds = data.kinds as Record<string, number>;
+    assert.equal(kinds.note, 10002); // 1 既有 agent note + 10001 seed
+  });
+
+  it("GET /v1/memories/export defaults to全量 (2026-12-14)", async () => {
+    for (let i = 0; i < 5001; i++) {
+      await memory.remember({
+        scope: { type: "agent", id: "workbuddy" },
+        kind: "note",
+        content: `cap-regression export seed ${i} ${Math.random().toString(36).slice(2)}`,
+        dedupe: false,
+      });
+    }
+    const res = await apiFetch("/v1/memories/export?scope=all");
+    assert.equal(res.status, 200);
+    const data = (await res.json()) as Record<string, unknown>;
+    assert.equal(data.count, 5005); // 修前＝5000 静默截断
+    assert.equal((data.memories as unknown[]).length, 5005);
+    assert.equal(data.totalCount, 5005);
+    assert.equal(data.truncated, false); // 全量导出不得标截断
+  });
+
+  it("GET /v1/memories/export explicit limit still capped at 5000 (2026-12-14)", async () => {
+    for (let i = 0; i < 5001; i++) {
+      await memory.remember({
+        scope: { type: "agent", id: "workbuddy" },
+        kind: "note",
+        content: `cap-regression explicit seed ${i} ${Math.random().toString(36).slice(2)}`,
+        dedupe: false,
+      });
+    }
+    const res = await apiFetch("/v1/memories/export?scope=all&limit=99999");
+    const data = (await res.json()) as Record<string, unknown>;
+    assert.equal(data.count, 5000); // 显式 limit 护既有小页调用方，cap 不变
+    assert.equal(data.totalCount, 5005); // 🔴 截断可观测性：真值须下发
+    assert.equal(data.truncated, true); // 🔴 命中 cap 须如实标截断（修前无此字段）
+    const small = await apiFetch("/v1/memories/export?scope=all&limit=7");
+    const smallData = (await small.json()) as Record<string, unknown>;
+    assert.equal(smallData.count, 7); // 小 limit 原样尊重
+    assert.equal(smallData.truncated, true);
+    assert.equal(smallData.totalCount, 5005);
+  });
+
+  it("countMemories SQL COUNT 与 list 口径同源（2026-12-14）", async () => {
+    // 混合 scope seed：精确 scope 与通配 scope 的计数须与 list 过滤完全一致
+    for (let i = 0; i < 30; i++) {
+      await memory.remember({
+        scope: { type: i % 2 === 0 ? "agent" : "user", id: i % 2 === 0 ? "workbuddy" : "dragon" },
+        kind: "note",
+        content: `count-parity seed ${i} ${Math.random().toString(36).slice(2)}`,
+        dedupe: false,
+      });
+    }
+    const cases: Array<{ scopes?: Array<{ type: string; id: string }> }> = [
+      {}, // 不限
+      { scopes: [{ type: "agent", id: "workbuddy" }] }, // 精确
+      { scopes: [{ type: "user", id: "*" }] }, // 通配
+      { scopes: [{ type: "agent", id: "workbuddy" }, { type: "user", id: "dragon" }] }, // 并集
+    ];
+    for (const c of cases) {
+      const listed = (await memory.list(c as any)).length;
+      const counted = await memory.count(c as any);
+      assert.equal(counted, listed, `scope 口径分裂: ${JSON.stringify(c)}`);
+    }
+    // 🔴 生产路径真覆盖：SQLite 后端 countItems SQL 与 list 过滤口径同源
+    // （内存后端只测退化分支；生产＝sqlite，须真跑 SQL 路径）
+    const sqlRoot = await mkdtemp(join(tmpdir(), "leafmem-count-parity-"));
+    try {
+      const sqlMem = createLeafMem({ storage: { backend: "sqlite", path: join(sqlRoot, "memory.sqlite") } });
+      for (let i = 0; i < 30; i++) {
+        await sqlMem.remember({
+          scope: { type: i % 2 === 0 ? "agent" : "user", id: i % 2 === 0 ? "workbuddy" : "dragon" },
+          kind: "note",
+          content: `count-parity sqlite seed ${i} ${Math.random().toString(36).slice(2)}`,
+          dedupe: false,
+        });
+      }
+      for (const c of cases) {
+        const listed = (await sqlMem.list(c as any)).length;
+        const counted = await sqlMem.count(c as any);
+        assert.equal(counted, listed, `sqlite scope 口径分裂: ${JSON.stringify(c)}`);
+      }
+      assert.equal(await sqlMem.count({}), 30); // 人群守卫：非空输入
+      // 🔴 评审🟡-1/🟡-2 修：混大小写 scope 行须与 list 同口径（core scopeKey toLowerCase）
+      await sqlMem.remember({ scope: { type: "agent", id: "WorkBuddy" }, kind: "note", content: "mixed-case scope row A", dedupe: false });
+      await sqlMem.remember({ scope: { type: "agent", id: "workbuddy" }, kind: "note", content: "mixed-case scope row B", dedupe: false });
+      const mixed = { scopes: [{ type: "agent", id: "workbuddy" }] };
+      assert.equal(await sqlMem.count(mixed as any), (await sqlMem.list(mixed as any)).length, "混大小写 count 与 list 口径分裂");
+      assert.equal(await sqlMem.count(mixed as any), 17); // 15 偶数 agent + 2 混大小写
+    } finally {
+      await rm(sqlRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("GET /v1/scopes enumerates全量 counts without hard-cap (2026-12-14)", async () => {
+    for (let i = 0; i < 10001; i++) {
+      await memory.remember({
+        scope: { type: "agent", id: "workbuddy" },
+        kind: "note",
+        content: `cap-regression scopes seed ${i} ${Math.random().toString(36).slice(2)}`,
+        dedupe: false,
+      });
+    }
+    const res = await apiFetch("/v1/scopes");
+    const data = (await res.json()) as Record<string, unknown>;
+    assert.equal(data.total, 10005); // 修前＝10000 静默截断
+    const scopes = data.scopes as Array<Record<string, unknown>>;
+    const wb = scopes.find((s) => s.scope === "agent:workbuddy");
+    assert.equal(wb?.count, 10001);
+  });
+
   it("GET /v1/memories?scope=user:dragon filters to that scope only", async () => {
     const res = await apiFetch("/v1/memories?scope=user:dragon&limit=50");
     assert.equal(res.status, 200);

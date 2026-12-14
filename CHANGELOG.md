@@ -1,3 +1,27 @@
+## [Unreleased] - 2026-12-14（launcher 双树解析：WorkBuddy 5.13.1 受管 node 迁 platforms 新布局）
+
+### Fixed
+- 🔴 **leafmem-node-launcher.sh 只解析旧树＝定时炸弹**（独立评审致命2）：WorkBuddy 5.13.1 把受管 node 迁到 `binaries/node/platforms/darwin-arm64/versions/`，旧树 `binaries/node/versions/` 不再被宿主维护、下次清理即复发 exit 78。launcher 解析序升级为 platforms/current → platforms glob(sort -V) → 旧树/current → 旧树 glob → `~/bin/node-stable` 兜底，全失败才 exit 78。
+### Verified
+- bash -n 通过；launchctl 重载后进程 exe 实证走 platforms 新树 node；:3377/console 200；负例注入（双树 current 均写坏）兜底选版 exit 0 v22.23.4，注入后恢复。plist 模板无需改（首元素本就指 launcher，修 launcher 即全覆盖）。
+
+## [Unreleased] - 2026-12-14（控制台统计硬上限截断根治）
+
+### Fixed
+- 🔴 **控制台「记忆总数/浏览记录数」静默截断**（小龙截图抓：库 10981 条但仪表盘钉死 10000、浏览钉死 5000，数日不动）：
+  ① `/v1/stats` 原 `limit:10_000` 后以 `memories.length` 当总数 → 去上限全量聚合（与 `/v1/governance` 同口径）；
+  ② `/v1/scopes` 原 `listAllMemories(10_000)` → `listAllMemories(0)`（0=不限），`listAllMemories` 默认改 0；
+  ③ `/v1/memories/export` 原默认 1000＋`Math.min(limit,5000)` → 缺省全量、显式 limit 仍 cap 5000；
+  ④ console 浏览缓存/导出按钮去 `limit=5000` 硬编码，抽屉回退改单条 `GET /v1/memories/{id}`（原全量扫描既慢又截断致旧记录「未找到」）。
+- **同族残留一并根治**（独立评审📦-1/🟡-2）：`purpose-manager.ts` 11 处＋`routes-purpose.ts` 幂等读回 1 处 `limit:5000` 去除（状态枚举/回执幂等语义须全量；跌出窗口的 goal/thought/persona 会静默丢失）。
+- **评审🟡-1 修**：`countItems` SQL 比较改 `LOWER()` 与 core `scopeKey` toLowerCase 同口径（混大小写 scope 行原 list 命中而 count 漏计）；补混大小写 parity 负例。
+### Added
+- **截断可观测性**（内阁 H1＋知乎直答同点）：`LeafMem.count()`/`SqliteMemoryStore.countItems()`（SQL COUNT 不加载正文，scopes 语义与 list 同源）＋`platform.countMemories()`；export 响应新增 `totalCount`/`truncated`；前端导出截断时 toast 如实提示条数与真值。
+### Verified
+- 修前负例基线 3 红 1 护栏绿（seed 10001 越 stats/scopes 旧 cap、5001 越 export 旧 cap）；purpose 越窗用例与混大小写 parity 均双向实证（临时恢复旧代码红→修复态绿）；修后 console 24/24、全量 **497/497**；build＋launchctl 重启；生产 `/v1/stats`/`/v1/scopes`/`export` 均=10981=DB=FTS；export 显式 cap `truncated=true totalCount=10981`；ego-browser UI 真验：仪表盘 10981、浏览 10981 条 440 页、末页可见 177 天前最旧记录；实测 stats 0.17s/scopes 0.11s/export 0.19s(23.6MB)/前端全量 333ms 堆 37MB。
+- 独立评审两轮（cap-reviewer A 级／cap-reviewer-2 B+ 级，均 0 fatal）：🟡-1 大小写、🟡-2/📦-1 purpose 残留已修；🟡-3 线性增长归 B252 触发式；🟡-4 list+count 非原子低频可接受（如实声明）。
+- 评审＝独立子agent P2＋内阁组B P2.5＋直答 P2.6（tmp/console-stats-cap-20261214/）；演进项（>5万条 SQL 下推/流式导出）登记 BACKLOG B252 触发式。备份 `backups/05cli/leafmem-console-cap-20261214/`。
+
 ## [Unreleased] - 2026-12-07（B104 惦记闸假阳性修复）
 
 ### Fixed

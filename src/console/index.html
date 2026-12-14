@@ -740,7 +740,8 @@ async function renderExplorer(el) {
   el.innerHTML = '<div class="loading">正在加载记忆…</div>';
   try {
     if (!state.explorerCache || state.explorerCacheScope !== state.scope) {
-      const d = await api(`/v1/memories/export?limit=5000&${scopeQuery()}`);
+      // 🔴 2026-12-14：去 limit=5000 硬编码（库超 5000 后浏览/搜索/分页静默缺最旧记录）；缺省＝全量
+      const d = await api(`/v1/memories/export?${scopeQuery()}`);
       state.explorerCache = d?.memories || [];
       state.explorerCacheScope = state.scope;
       state.explorerPage = 0;
@@ -833,13 +834,15 @@ function explorerSearch(v) { clearTimeout(searchTimer); searchTimer = setTimeout
 
 async function exportMemories() {
   try {
-    const d = await api(`/v1/memories/export?limit=5000&${scopeQuery()}`);
+    // 🔴 2026-12-14：导出须全量（原 limit=5000 静默丢最旧记录）；缺省＝全量
+    const d = await api(`/v1/memories/export?${scopeQuery()}`);
     const blob = new Blob([JSON.stringify(d.memories || [], null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `leafmem-export-${state.scope.replace(/[:/]/g, '_')}.json`;
     a.click(); URL.revokeObjectURL(a.href);
-    toast('已导出 JSON 文件');
+    // 🔴 2026-12-14：截断可观测性——显式 cap 截断时如实提示，禁静默丢记录
+    toast(d.truncated ? `已导出 ${d.count} 条（库共 ${d.totalCount} 条，受单次导出上限截断）` : '已导出 JSON 文件', !!d.truncated);
   } catch (err) { toast(`导出失败：${err.message}`, true); }
 }
 async function deleteMemory(id, scopeStr) {
@@ -861,7 +864,8 @@ async function openDrawer(id) {
   let m = (state.explorerCache || []).find(x => x.id === id);
   if (!m) {
     body.innerHTML = '<div class="loading">加载中…</div>';
-    try { m = ((await api(`/v1/memories/export?limit=5000&${scopeQuery()}`)).memories || []).find(x => x.id === id); } catch {}
+    // 🔴 2026-12-14：单条直取（原全量 export 扫描既慢又被 5000 截断致旧记录「未找到」）
+    try { m = await api(`/v1/memories/${encodeURIComponent(id)}?${scopeQuery()}`); } catch {}
   }
   if (!m) { body.innerHTML = '<div class="empty"><div class="msg">未找到该记录</div></div>'; return; }
   body.innerHTML = `

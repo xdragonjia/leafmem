@@ -213,6 +213,9 @@ export interface PlatformMemoryService {
   /** Enumerate all durable records regardless of scope (console scope picker). */
   listAllMemories(limit?: number): Promise<MemoryRecord[]>;
 
+  /** 🔴 2026-12-14 截断可观测性：与 listMemories 同 scope 解析的全量计数（SQL COUNT，不加载正文）。 */
+  countMemories(input: { context: MemoryContext; scopeTargets?: ListMemoriesInput["scopeTargets"] }): Promise<number>;
+
   getMemory(input: MemoryRecordRef): Promise<MemoryRecord | null>;
 
   updateMemory(input: {

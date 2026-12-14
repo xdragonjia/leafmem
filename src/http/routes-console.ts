@@ -132,7 +132,9 @@ export async function handleConsoleRoutes(
   // GET /v1/scopes (2026-08-10): enumerate distinct scopes that actually have
   // content, so the console scope selector can be dynamic instead of hardcoded.
   if (path === "/v1/scopes" && req.method === "GET") {
-    const records = await ctx.platform.listAllMemories(10_000);
+    // 🔴 2026-12-14 硬上限截断根治：10_000 截断使 scope 计数在库超万条后失真
+    // （小龙截图抓仪表盘钉死 10000）。0＝不限，全量枚举（与 governance 同口径）。
+    const records = await ctx.platform.listAllMemories(0);
     const counts = new Map<string, number>();
     for (const record of records) {
       const key = `${record.scope.type}:${record.scope.id}`;
@@ -150,9 +152,11 @@ export async function handleConsoleRoutes(
 
   // GET /v1/stats
   if (path === "/v1/stats" && req.method === "GET") {
+    // 🔴 2026-12-14 硬上限截断根治：原 limit 10_000 后以 memories.length 当总数，
+    // 库超万条后「记忆总数」与 kind/source 分布永久钉死 10000（静默截断）。
+    // 聚合须全量（不传 limit＝不限），与 /v1/governance 全量聚合同口径。
     const memories = await ctx.platform.listMemories({
       context: memoryContextFromQuery(ctx.projectId, url),
-      limit: 10_000,
     });
 
     // Aggregate by kind

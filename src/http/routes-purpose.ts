@@ -176,7 +176,8 @@ export async function handlePurposeRoutes(
     const goal = goals.find((g) => g.id === goalId || (g.legacyIds ?? []).includes(goalId));
     if (!goal) { json(res, 404, { error: "goal not found" }); return; }
     // 即使调用方拿旧别名，也按当前权威记录查幂等键，避免回读失败后重试重复计数。
-    const allRecords = await memory.list({ scopes: [scope], limit: 5000 });
+    // 🔴 2026-12-14 同族截断根治（评审📦-1）：幂等读回须全量，limit 5000 会使跌出窗口的 goal 回执误判
+    const allRecords = await memory.list({ scopes: [scope] });
     const record = allRecords.find((r) => r.kind === "goal" && r.metadata?.goalId === goal.id);
     const previous = ((record?.metadata?.outcomeReceipts ?? []) as { key: string; outcome: string }[])
       .find((r) => r.key === receiptKey);

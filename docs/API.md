@@ -303,10 +303,12 @@ The local HTTP server is project-key authenticated.
 | `/v1/memories/:id` | `DELETE` | Delete one memory |
 | `/v1/memories/batch` | `POST` | Create many memories |
 | `/v1/memories/batch` | `DELETE` | Delete many memories |
-| `/v1/memories/export` | `GET` | Export JSON |
+| `/v1/memories/export` | `GET` | Export JSON（2026-12-14 起缺省全量；显式 `limit` 仍 cap 5000；响应含 `totalCount`/`truncated` 截断可观测字段） |
 | `/v1/memories/:id/history` | `GET` | Inspect recent event history |
 
 List filters include `kinds`, `tags`, and `metadata.<key>`.
+
+> 🔴 2026-12-14 口径修正：`/v1/stats` 与 `/v1/scopes` 为**全量聚合**（不受列表 limit 截断；原 10_000 硬上限曾使超万条库的总数/分布静默失真）。列表/枚举接口保留默认与最大上限；统计与列表口径分离。
 
 ## HTTP Purpose Routes（动机层）
 

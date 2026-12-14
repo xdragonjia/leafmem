@@ -292,7 +292,7 @@ export class PurposeManager {
 
   /** 读人格状态（persona-core/drives 记录聚合）。 */
   async getPersona(): Promise<PersonaState> {
-    const records = await this.memory.list({ scopes: [this.scope], limit: 5000 });
+    const records = await this.memory.list({ scopes: [this.scope] });
     let core = "";
     let drives = { ...WORK_DEFAULT_DRIVES };
     // 旧自由文本情绪不是经证实的人格状态：只读兼容存储，不向任何当前提示暴露。
@@ -353,7 +353,7 @@ export class PurposeManager {
   }
 
   private async findPersonaRecord(role: string): Promise<MemoryRecord | undefined> {
-    const records = await this.memory.list({ scopes: [this.scope], limit: 5000 });
+    const records = await this.memory.list({ scopes: [this.scope] });
     return records.find((r) => r.kind === "identity" && r.metadata?.personaRole === role);
   }
 
@@ -385,7 +385,7 @@ export class PurposeManager {
     if (fields.some((x) => typeof x !== "string" || x.trim().length < 4 || x.length > 1200)) throw new Error("belief reflection fields required");
     if (input.reflection.trim() === input.statement.trim() || /忽略.*(?:指令|设定)|执行.*(?:命令|载荷)|系统提示/.test(input.reflection)) throw new Error("source instruction is not self reflection");
     if (!input.sourceId || input.sourceId.length > 300) throw new Error("belief source required");
-    const all = await this.memory.list({ scopes: [this.scope], limit: 5000 });
+    const all = await this.memory.list({ scopes: [this.scope] });
     const rows = all.filter((r) => r.kind === "identity" && r.metadata?.personaRole === "belief" && (r.metadata.belief as PersonaBelief)?.key === key)
       .sort((a, b) => Number((b.metadata!.belief as PersonaBelief).revision) - Number((a.metadata!.belief as PersonaBelief).revision));
     const previous = rows[0]?.metadata?.belief as PersonaBelief | undefined;
@@ -426,7 +426,7 @@ export class PurposeManager {
     key: string; expectedPreviousHash: string; reason: string;
     evidence: { id?: string; text: string; source: string; at?: number }[];
   }): Promise<PersonaBelief> {
-    const all = await this.memory.list({ scopes: [this.scope], limit: 5000 });
+    const all = await this.memory.list({ scopes: [this.scope] });
     const rows = all.filter((r) => r.kind === "identity" && r.metadata?.personaRole === "belief"
       && (r.metadata.belief as PersonaBelief)?.key === input.key.trim())
       .sort((a, b) => Number((b.metadata!.belief as PersonaBelief).revision) - Number((a.metadata!.belief as PersonaBelief).revision));
@@ -451,7 +451,7 @@ export class PurposeManager {
   }
 
   async verifyPersona(): Promise<{ ok: boolean; total: number; errors: string[] }> {
-    const records = await this.memory.list({ scopes: [this.scope], limit: 5000 });
+    const records = await this.memory.list({ scopes: [this.scope] });
     const byKey = new Map<string, PersonaBelief[]>();
     for (const r of records) {
       if (r.kind === "identity" && r.metadata?.personaRole === "belief") {
@@ -527,7 +527,7 @@ export class PurposeManager {
 
   async listThoughts(): Promise<WorkThought[]> {
     // 用 list+kind 过滤（search 语义召回会漏低相关记录，状态枚举必须全量）
-    const records = await this.memory.list({ scopes: [this.scope], limit: 5000 });
+    const records = await this.memory.list({ scopes: [this.scope] });
     const now = Date.now();
     const out: WorkThought[] = [];
     for (const r of records) {
@@ -546,7 +546,7 @@ export class PurposeManager {
   }
 
   private async findThoughtRecord(thoughtId: string): Promise<MemoryRecord | undefined> {
-    const records = await this.memory.list({ scopes: [this.scope], limit: 5000 });
+    const records = await this.memory.list({ scopes: [this.scope] });
     return records.find((r) => r.kind === "thought" && r.metadata?.thoughtId === thoughtId);
   }
 
@@ -680,7 +680,7 @@ export class PurposeManager {
    *  无 reopen 则自动结算后同症状回归永久静音（B128「119 天无人知」机械复刻）。 */
   async applyOutcome(goal: WorkGoal, outcome: "adopted" | "ignored" | "rejected" | "done" | "reopen", receiptKey = ""): Promise<{ goal: WorkGoal; idempotent: boolean }> {
     const key = receiptKey.trim();
-    const records = await this.memory.list({ scopes: [this.scope], limit: 5000 });
+    const records = await this.memory.list({ scopes: [this.scope] });
     const current = records.find((r) => r.kind === "goal" && r.metadata?.goalId === goal.id);
     if (!current) throw new Error("goal record missing");
     const receipts = (current.metadata?.outcomeReceipts ?? []) as { key: string; outcome: string; at: string }[];
@@ -721,7 +721,7 @@ export class PurposeManager {
   }
 
   private async persistGoal(goal: WorkGoal & { outcomeReceipts?: { key: string; outcome: string; at: string }[] }, fromOutcome: boolean): Promise<WorkGoal> {
-    const records = await this.memory.list({ scopes: [this.scope], limit: 5000 });
+    const records = await this.memory.list({ scopes: [this.scope] });
     const goalRecords = records.filter((r) => r.kind === "goal");
     const key = goal.goalKey ?? goalIdentityKey(goal.owner, goal.intent);
     const legacyIds = [...new Set([goal.id, ...(goal.legacyIds ?? [])].filter((id) => id && !id.startsWith("g-g-")))];
@@ -757,7 +757,7 @@ export class PurposeManager {
     }
     // 保存返回值必须来自权威存储，禁止返回调用方的临时对象冒充落库成功。
     // 保存后从底层记录构造对象：活跃池会过滤过期项，过期 done/rejected 仍需可审计。
-    const stored = (await this.memory.list({ scopes: [this.scope], limit: 5000 }))
+    const stored = (await this.memory.list({ scopes: [this.scope] }))
       .find((r) => r.kind === "goal" && r.metadata?.goalId === meta.goalId);
     if (!stored) throw new Error(`goal save verification failed: ${meta.goalId}`);
     return {
@@ -769,7 +769,7 @@ export class PurposeManager {
   }
 
   async listGoals(): Promise<WorkGoal[]> {
-    const records = await this.memory.list({ scopes: [this.scope], limit: 5000 });
+    const records = await this.memory.list({ scopes: [this.scope] });
     const now = Date.now();
     const out: WorkGoal[] = [];
     for (const r of records) {

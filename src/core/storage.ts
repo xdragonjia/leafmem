@@ -63,6 +63,30 @@ export class SqliteMemoryStore implements MemoryStore {
     }));
   }
 
+  /** 🔴 2026-12-14：SQL COUNT 全量计数（不加载正文）。scopes 空＝不限；
+   *  匹配语义与 core matchesRequestedScopes 同源：精确 type:id 或同 type 通配 id="*"。
+   *  🔴 评审-1 修：core scopeKey 统一 toLowerCase（types.ts scopeKey），SQL 比较须
+   *  LOWER() 同口径，否则混大小写 scope 行 list 命中而 count 漏计（totalCount 撒谎）。 */
+  countItems(scopes?: MemoryRecord["scope"][]): number {
+    using db = openSqliteDatabase(this.filePath);
+    if (!scopes || scopes.length === 0) {
+      return Number((db.prepare("SELECT COUNT(*) AS c FROM memory_items").get() as { c: number }).c);
+    }
+    const clauses: string[] = [];
+    const params: string[] = [];
+    for (const sc of scopes) {
+      if (sc.id === "*") {
+        clauses.push("(LOWER(scope_type) = LOWER(?))");
+        params.push(sc.type);
+      } else {
+        clauses.push("(LOWER(scope_type) = LOWER(?) AND LOWER(scope_id) = LOWER(?))");
+        params.push(sc.type, sc.id);
+      }
+    }
+    const sql = `SELECT COUNT(*) AS c FROM memory_items WHERE ${clauses.join(" OR ")}`;
+    return Number((db.prepare(sql).get(...params) as { c: number }).c);
+  }
+
   async save(records: MemoryRecord[]): Promise<void> {
     using db = openSqliteDatabase(this.filePath);
     db.exec("BEGIN IMMEDIATE");

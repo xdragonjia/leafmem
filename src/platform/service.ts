@@ -265,8 +265,9 @@ export class LeafMemPlatformService implements PlatformMemoryService {
     return record;
   }
 
-  /** Enumerate all durable records regardless of scope (console /v1/scopes). */
-  async listAllMemories(limit = 10_000): Promise<MemoryRecord[]> {
+  /** Enumerate all durable records regardless of scope (console /v1/scopes).
+   * 🔴 2026-12-14：默认 0＝不限（原 10_000 默认使超万条库的枚举静默截断）。 */
+  async listAllMemories(limit = 0): Promise<MemoryRecord[]> {
     return this.memory.list({ limit });
   }
 
@@ -308,6 +309,12 @@ export class LeafMemPlatformService implements PlatformMemoryService {
     }
 
     return records;
+  }
+
+  /** 🔴 2026-12-14 截断可观测性：与 listMemories 同 scope 解析的全量计数（SQL COUNT）。 */
+  async countMemories(input: { context: MemoryContext; scopeTargets?: ListMemoriesInput["scopeTargets"] }): Promise<number> {
+    const scopes = filterScopesByTargets(input.context, input.scopeTargets);
+    return this.memory.count({ scopes });
   }
 
   async getMemory(input: MemoryRecordRef): Promise<MemoryRecord | null> {

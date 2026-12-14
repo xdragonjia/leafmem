@@ -737,6 +737,17 @@ export class LeafMem {
     return records.find((record) => record.id === id) ?? null;
   }
 
+  /** 🔴 2026-12-14 截断可观测性：全量计数走 SQL COUNT（不加载正文），
+   *  scopes 语义与 list() 完全同源（空＝不限），供 export 判 truncated 用。 */
+  async count(options: { scopes?: MemoryScope[] } = {}): Promise<number> {
+    const store = this.store as SqliteMemoryStore;
+    if (typeof store.countItems === "function") {
+      return store.countItems(options.scopes);
+    }
+    // 非 SQLite 后端（测试内存库）退化为全量 list 计数，语义不变
+    return (await this.list({ scopes: options.scopes })).length;
+  }
+
   async list(options: MemoryListOptions = {}): Promise<MemoryRecord[]> {
     const records = await this.store.load();
     const sortBy = options.sortBy ?? "updatedAt";

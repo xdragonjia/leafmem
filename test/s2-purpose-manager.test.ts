@@ -574,3 +574,21 @@ test("B140 addThought: 200 句中硬截断已修（thought 400/hardCap 2000）",
   assert.ok(t.text.length > 200, "thought 须突破旧 200 上限");
   assert.notEqual(t.text, longText.slice(0, 200), "不得等于旧句中硬截断产物");
 });
+
+// 🔴 2026-12-14 同族截断根治回归（评审📦-1）：purpose 状态枚举原 limit 5000，
+// 跌出窗口的 thought 会静默丢失。seed 5001 条更新记录把目标挤出旧窗口（负例越阈判据）。
+test("purpose state enumeration survives >5000 newer records (2026-12-14)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const t = await pm.addThought({ text: "越窗回归惦记，验证 purpose 状态枚举不被五千条窗口截断", need: "verify", ttlDays: 30 });
+  assert.ok(t && t.id);
+  for (let i = 0; i < 5001; i++) {
+    await memory.remember({
+      scope, kind: "note",
+      content: `purpose-window filler ${i} ${Math.random().toString(36).slice(2)}`,
+      dedupe: false,
+    });
+  }
+  const thoughts = await pm.listThoughts();
+  assert.ok(thoughts.some((x) => x.id === t!.id), "旧 thought 跌出 5000 窗口后仍须可枚举（修前静默丢失）");
+});
