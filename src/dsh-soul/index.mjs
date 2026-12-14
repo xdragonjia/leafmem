@@ -214,6 +214,43 @@ function overlapScore(query, terms) {
   return { intersection, score: intersection / Math.sqrt(Math.max(1, terms.size) * query.size) }
 }
 
+// 🔴 H1 防回音室（2026-12-14，设计§72＋评审dlg_f8e463ff M1裁定a成分加权）：
+// jaccard：词法集合相似度（停滞检测口径，J(∅,∅)=0 防 NaN）
+function jaccardSim(a, b) {
+  if (!a.size || !b.size) return 0
+  let inter = 0
+  for (const t of a) if (b.has(t)) inter++
+  return inter / (a.size + b.size - inter)
+}
+// H1 轮换域：drives 降序扫描首个不在最近3轮 selected.domain 集的域（M2：非字面第2，
+// 防50%轮空转；全触及兜底取降序首个）。触及口径＝selected.domain（WorkNeed 命名空间，
+// 与 drives 键同集；knowledgeDomain/learnDomain 中文知识域名不相交，评审E5实证）。
+function pickRotationDomain(drives, recentDomains) {
+  const sorted = Object.entries(drives ?? {}).sort((a, b) => b[1] - a[1]).map(e => e[0])
+  if (!sorted.length) return ''
+  const touched = new Set(recentDomains)
+  for (const d of sorted) if (!touched.has(d)) return d
+  return sorted[0] // 全触及兜底
+}
+// H1 BACKLOG P0 标题（M8：cfg.backlogFile 旋钮＋活项表标题列；B编号在#列非标题）。
+// fail-open：缺失/坏文件返回[]不抛（嵌套catch由调用方包）。
+function readBacklogP0Titles(backlogFile, max = 2) {
+  try {
+    const txt = readFileSync(backlogFile, 'utf8')
+    const titles = []
+    for (const line of txt.split('\n')) {
+      if (!/^\|/.test(line)) continue
+      const cols = line.split('|').map(c => c.trim())
+      // 活项表行：| **B251** | 标题… | P0 | …（cols[0]空，cols[1]=#列，cols[2]=标题，cols[3]=优先级）
+      if (cols.length >= 4 && cols[3] === 'P0' && /^\*\*B\d+\*\*$/.test(cols[1])) {
+        titles.push(cols[2].slice(0, 80))
+        if (titles.length >= max) break
+      }
+    }
+    return titles
+  } catch { return [] }
+}
+
 export function selectRelevantBeliefs(persona, message, { limit = 2 } = {}) {
   const query = lexicalTokens(message)
   if (!query.size) return []
@@ -456,6 +493,9 @@ export function apply(ctx, config) {
         // 路由（limit 硬上限 200，routes-memory.ts:155）＋插件端词法打分（overlapScore）。
         // 日缓存：每日首次 tick 拉清单落盘（~12 页），当日后续轮读缓存（禁每轮全量分页）。
         // 诚实为空：拉取失败/无清单＝0 席不硬凑（knSlice 保底逻辑不受影响）。
+        // 🔴 H1（M5）：queryAudit 声明提升至 mem try 之前——record 引用须可见，
+        // 块内声明会 ReferenceError 整 tick 落 error（评审反例实证）。
+        let queryAudit = null
         const memoryMaterials = []
         let memChannel = { status: 'ok', listSize: 0, scored: 0, picked: 0 } // 隐患③修：通道状态落trace（H4，TDZ曾被空catch掩护）
         try {
@@ -502,23 +542,80 @@ export function apply(ctx, config) {
             } catch { /* 缓存写失败不阻断本轮 */ }
           }
           if (list && list.length) {
-            // query 锚＝上轮 selected intent（熔断换向后天然跟随）＋drives 最高域词
-            const prevTrace = readTailLines(cfg.tickTraceFile || join(homedir(), '.leafmem', 'soul-tick.jsonl')).slice(-3)
+            // 🔴 H1 query 锚防回音室（设计§72＋M1裁定a成分加权）：
+            // intent 主导（0.6）＋轮换域（0.2）＋P0标题（0.2）——防 P0 无权重拼接劫持意图锚
+            //（评审实证 share70-80% 致 19/20 意图素材跌出 top50）。query 拼接式保留供停滞审计。
+            const prevTrace = readTailLines(cfg.tickTraceFile || join(homedir(), '.leafmem', 'soul-tick.jsonl')).slice(-12)
+            const recentRecs = []
+            for (const ln of prevTrace) { try { recentRecs.push(JSON.parse(ln)) } catch { /* 坏行 */ } }
+            // prevIntent＝最近 selected 轮 intent（熔断换向后天然跟随，M2 outcome 过滤回扫）
             let prevIntent = ''
-            for (let i = prevTrace.length - 1; i >= 0; i--) {
-              try { const r = JSON.parse(prevTrace[i]); if (r.selected?.intent) { prevIntent = String(r.selected.intent); break } } catch { /* 坏行 */ }
+            for (let i = recentRecs.length - 1; i >= 0; i--) {
+              const r = recentRecs[i]
+              if (r.outcome === 'selected' && r.selected?.intent) { prevIntent = String(r.selected.intent); break }
             }
             const drives = persona?.drives ?? {}
             const topDrive = Object.entries(drives).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'learn'
-            const query = lexicalTokens(prevIntent + ' ' + topDrive)
+            // M2 轮换域：最近3轮 selected.domain（非字面第2域）
+            const recentDomains = recentRecs.filter(r => r.outcome === 'selected' && r.selected?.domain).slice(-3).map(r => r.selected.domain)
+            let rotationDomain = ''
+            try { rotationDomain = pickRotationDomain(drives, recentDomains) } catch { /* fail-open */ }
+            // M8 P0 标题（cfg.backlogFile 旋钮，默认宿主路径；嵌套 catch fail-open）
+            let p0Titles = []
+            try {
+              const bf = cfg.backlogFile || join(homedir(), 'WorkBuddy/mission/.workbuddy/memory/BACKLOG.md')
+              p0Titles = readBacklogP0Titles(bf, 2)
+            } catch { /* fail-open */ }
+            const intentTokens = lexicalTokens(prevIntent + ' ' + topDrive)
+            const rotationTokens = lexicalTokens(rotationDomain)
+            const p0Tokens = lexicalTokens(p0Titles.join(' '))
+            const query = lexicalTokens(prevIntent + ' ' + topDrive + ' ' + rotationDomain + ' ' + p0Titles.join(' '))
+            // M4 地板：空 query→topDrive||'learn'（防 NaN→mem 席恒零，评审实证）
+            if (query.size === 0) {
+              const fb = lexicalTokens(topDrive || 'learn')
+              for (const t of fb) query.add(t)
+            }
+            // M1 成分加权打分（intent 0.6 主导）
             const scored = list.map(r => {
               const terms = lexicalTokens(r.content)
-              const { score } = overlapScore(query, terms)
+              const si = overlapScore(intentTokens.size ? intentTokens : query, terms).score
+              const sr = rotationTokens.size ? overlapScore(rotationTokens, terms).score : 0
+              const sp = p0Tokens.size ? overlapScore(p0Tokens, terms).score : 0
+              const score = 0.6 * si + 0.2 * sr + 0.2 * sp
               return { ...r, score, ts: Date.parse(r.createdAt ?? '') || 0 }
             }).filter(r => r.score > 0)
             // 同分 recency tiebreak（v3.2 三审：近义 lesson 完全同分退化）
             scored.sort((a, b) => b.score - a.score || b.ts - a.ts)
             memChannel.scored = scored.length
+            // M3 停滞检测：连续5轮（含当前）query 词法相似度>0.8（min-gate 全4轮>0.8）。
+            // 旧 trace 无 queryAudit 但有 intent→重建近似 query（basis:reconstructed，delta≤0.06安全）；
+            // 链＝连续有 query 的 selected 轮（skipped/error 不断不计）。
+            const histQueries = []
+            for (const r of recentRecs) {
+              if (r.outcome !== 'selected' || !r.selected?.intent) continue // skipped/error 不计不断
+              const histIntent = String(r.selected.intent)
+              if (r.queryAudit?.queryText) {
+                histQueries.push({ tokens: lexicalTokens(r.queryAudit.queryText), intentTokens: lexicalTokens(histIntent + ' ' + (r.queryAudit.components?.topDrive || topDrive)), basis: 'recorded' })
+              } else {
+                histQueries.push({ tokens: lexicalTokens(histIntent + ' ' + topDrive), intentTokens: lexicalTokens(histIntent + ' ' + topDrive), basis: 'reconstructed' })
+              }
+            }
+            const last4 = histQueries.slice(-4)
+            // R1 裁定（评审 dlg_f8e463ff）：停滞闸用 intentSim（意图锚口径，直打真回音室）——
+            // 全 query Jaccard 被 P0/轮换成分逐轮变化稀释（评审 E10 素材级停滞对 query 旗标不可见）。
+            // intentTokens＝prevIntent+topDrive（意图锚），历史同口径重建。querySim 双记供审计。
+            const intentSims = last4.map(h => jaccardSim(intentTokens.size ? intentTokens : query, h.intentTokens || h.tokens))
+            const querySims = last4.map(h => jaccardSim(query, h.tokens))
+            const stagnation = last4.length === 4 && intentSims.every(v => v > 0.8)
+            const maxSim = intentSims.length ? Math.max(...intentSims) : 0
+            const maxQuerySim = querySims.length ? Math.max(...querySims) : 0
+            // M7 紧凑存储：queryText 字符串（禁 tokens 数组防尾读窗口恶化）
+            queryAudit = {
+              queryText: (prevIntent + ' ' + topDrive + ' ' + rotationDomain + ' ' + p0Titles.join(' ')).replace(/\s+/g, ' ').trim().slice(0, 300),
+              rotationDomain, p0Titles, stagnation, maxSim: Number(maxSim.toFixed(3)), maxQuerySim: Number(maxQuerySim.toFixed(3)),
+              components: { intent: prevIntent.slice(0, 60), topDrive, rotation: rotationDomain, p0Count: p0Titles.length },
+              histBasis: last4.map(h => h.basis),
+            }
             for (const r of scored.slice(0, 2)) {
               // F3 转换层：陈述→思考开口（真词表亲和词：为什么/验证/判据——v3.2 复审实证）
               const stmt = r.content.replace(/\s+/g, ' ').slice(0, 80)
@@ -769,6 +866,7 @@ export function apply(ctx, config) {
           elapsedMs: Date.now() - startedAt,
           materials: materialMeta,
           memChannel,
+          ...(queryAudit ? { queryAudit } : {}),
           ...(deepenHint ? { deepenExtra: true } : {}),
           candidateCount: ranked.length,
           candidates: ranked.map(g => ({ id: g.id, domain: g.domain, object: String(g.object ?? '').slice(0, 40), confidence: g.confidence, value: g.value, risk: g.risk, status: g.status })),
