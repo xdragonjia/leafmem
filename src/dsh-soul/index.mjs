@@ -731,7 +731,9 @@ export function apply(ctx, config) {
           // ——512 行窗饱和后 length 冻结致 quotaPos 恒 0（~15 天定时炸弹）。
           const roundNo = selIdx.length ? (Number(selIdx[selIdx.length - 1].seq) || selIdx.length - 1) + 1 : 0
           const lastSeen = {}
-          selIdx.forEach((e) => { if (e.learnDomain) lastSeen[e.learnDomain] = Math.max(lastSeen[e.learnDomain] ?? -1, Number(e.seq) || 0) })
+          // 🔴 und 扩面 M3（评审 dlg_d37c22e3）：learn/und 共读统一域时钟——lastSeen
+          // 合并 learnDomain＋understandingDomain（防跨通道同域立即重复＋防时钟空转）。
+          selIdx.forEach((e) => { for (const k of ['learnDomain', 'understandingDomain']) if (e[k]) lastSeen[e[k]] = Math.max(lastSeen[e[k]] ?? -1, Number(e.seq) || 0) })
           const domains = (li.domains ?? []).filter(e => !String(e.path ?? '').includes('..'))
           // coverage_gap 降序（从未取材 gap=roundNo+1 最大；同 gap 保持 index 序稳定）
           const ordered = domains.map((e, i) => ({ e, i, gap: roundNo - (lastSeen[e.domain] ?? -1) }))
@@ -774,6 +776,125 @@ export function apply(ctx, config) {
             knowledgeMaterials.push({ id: `gap:${g.domain}`, text: `学习 知识缺口${g.domain}：该域有 N 个未匹配问题待补晶体，该补什么知识、原理与机制是什么，能让回答更有据`.slice(0, 200), need: 'learn', motivation: 'knowledge-gap', nextOpening: '', knowledgeDomain: g.domain })
           }
         } catch { /* 缺口文件不存在＝诚实为空 */ }
+        // 🔴 各域认识取材 und 席（2026-12-14，补全设计§3.6＋评审 dlg_d37c22e3 F1 改判＋M1-M6）：
+        // F1 改判＝偶奇轮换替代（全局互斥致 journal oq 永久饥饿 12 轮 0 席实证）：
+        // 持久 seq 偶数轮＝und 席（三源 coverage 轮换）/奇数轮＝learn 席（journal oq 照旧）；
+        // und 空偶数轮回回落 learn＝零回归。H5 总 8 不动 kn2 不动（同图谱轮换先例）。
+        // M4 域清单权威＝wiki/index.json domains[].name ∪ learning-index（learning-index
+        // 漏 company sidecar；编译周期滞后：新域/sidecar 至下次 01:30 编译才可发现，非缺陷）。
+        // M1 oq 同构「学习 ${domain}：${qt}」包装（直用亲和全零 formGoals 静默丢弃实证；
+        // 同源去重＝goalIdentityKey 同键天然合并零新机制）；M2 cu 模板「学习」前缀＋
+        // sanitizeFragment 归一化先于截断；M5 node 守卫 cj 元素加严（python 漏检 [5]）＋
+        // 坏 schema fail-open 跳过＋corrupt 计数＋cj 占位串字面跳过；M6 内源确定性首过
+        // （生长 cu→oq；sidecar oq→note.text→cj）。
+        let undPickedDomain = ''
+        let understandingChannel = { status: 'empty', domains: [], picked: 0 }
+        try {
+          const lbRootU = cfg.leafbrainRoot || join(homedir(), '.leafbrain')
+          const namesU = new Set()
+          try {
+            const widx = JSON.parse(readFileSync(join(lbRootU, 'wiki', 'index.json'), 'utf8'))
+            for (const d of (widx.domains ?? [])) if (d && d.name) namesU.add(String(d.name))
+          } catch { /* index.json 缺＝仅生长域 */ }
+          try {
+            const liU = JSON.parse(readFileSync(join(lbRootU, 'wiki', 'learning-index.json'), 'utf8'))
+            for (const d of (liU.domains ?? [])) if (d && d.domain) namesU.add(String(d.domain))
+          } catch { /* 诚实为空 */ }
+          const selIdxU = readSelectionIndex(cfg)
+          const roundNoU = selIdxU.length ? (Number(selIdxU[selIdxU.length - 1].seq) || selIdxU.length - 1) + 1 : 0
+          const lastSeenU = {}
+          selIdxU.forEach((e) => { for (const k of ['understandingDomain', 'learnDomain']) if (e[k]) lastSeenU[e[k]] = Math.max(lastSeenU[e[k]] ?? -1, Number(e.seq) || 0) })
+          const orderedU = [...namesU].map((n, i) => ({ n, i, gap: roundNoU - (lastSeenU[n] ?? -1) }))
+            .sort((a, b) => b.gap - a.gap || a.i - b.i)
+          understandingChannel.domains = orderedU.map(x => x.n)
+          // M5：node 侧 schema 守卫（与 validate_sidecar_schema 消费字段同构＋cj 元素加严）
+          const nodeSidecarGuard = (sc) => {
+            if (!sc || typeof sc !== 'object' || Array.isArray(sc)) return false
+            for (const k of ['core_judgments', 'fact_pointers', 'thinking_notes', 'provenance']) {
+              if (k in sc && !Array.isArray(sc[k])) return false
+            }
+            for (const k of ['as_of', 'concept_boundaries', 'verification']) {
+              if (k in sc && typeof sc[k] !== 'string') return false
+            }
+            if (Array.isArray(sc.provenance) && !sc.provenance.every(j => typeof j === 'string')) return false
+            if (Array.isArray(sc.thinking_notes)) {
+              for (const n of sc.thinking_notes) {
+                if (!n || typeof n !== 'object' || Array.isArray(n)) return false
+                if ('provenance' in n && (!Array.isArray(n.provenance) || !n.provenance.every(j => typeof j === 'string'))) return false
+                if ('open_questions' in n && (!Array.isArray(n.open_questions) || !n.open_questions.every(q => typeof q === 'string'))) return false
+                if ('text' in n && typeof n.text !== 'string') return false
+                if ('as_of' in n && typeof n.as_of !== 'string') return false
+              }
+            }
+            if (Array.isArray(sc.core_judgments)) {
+              for (const c of sc.core_judgments) { if (!c || typeof c !== 'object' || typeof c.text !== 'string') return false }
+            }
+            return true
+          }
+          // M2：「学习」前缀（learn 2 hits 0.606＞verify 0.5926 路由 learn）＋归一化先于截断
+          const wrapCu = (n, t) => `学习 这条认识${n}说『${sanitizeFragment(t, 60)}』——为什么成立？适用边界与验证判据是什么？`
+          outerU: for (const { n } of orderedU) {
+            let picked = null
+            try {
+              const liU2 = JSON.parse(readFileSync(join(lbRootU, 'wiki', 'learning-index.json'), 'utf8'))
+              const entry = (liU2.domains ?? []).find(e => e.domain === n)
+              if (entry && !String(entry.path ?? '').includes('..')) {
+                const dp = JSON.parse(readFileSync(join(lbRootU, 'wiki', 'learning-domains', entry.path), 'utf8'))
+                const cu = String(dp.current_understanding ?? '').trim()
+                if (cu) {
+                  const wrapped = wrapCu(n, cu)
+                  if (knIntegrity(wrapped)) picked = { id: `und:${n}:cu`, text: wrapped.slice(0, 200), need: 'learn', motivation: 'knowledge', nextOpening: '', knowledgeDomain: n }
+                }
+                if (!picked) for (const q of (dp.open_questions ?? [])) {
+                  const qt = String(q ?? '').trim()
+                  const wrappedQ = `学习 ${n}：${qt}`.slice(0, 200)
+                  if (knIntegrity(wrappedQ)) { picked = { id: `und:${n}:oq`, text: wrappedQ, need: 'learn', motivation: 'knowledge', nextOpening: '', knowledgeDomain: n }; break }
+                }
+              }
+            } catch { /* 域页缺跳过 */ }
+            if (!picked) try {
+              const keyU = createHash('sha256').update(n, 'utf8').digest('hex').slice(0, 16)
+              const spU = join(lbRootU, 'wiki', 'understanding', keyU + '.json')
+              if (existsSync(spU)) {
+                let scU = null
+                try { scU = JSON.parse(readFileSync(spU, 'utf8')) } catch { understandingChannel.corrupt = (understandingChannel.corrupt || 0) + 1 }
+                if (scU !== null) {
+                  if (!nodeSidecarGuard(scU)) { understandingChannel.corrupt = (understandingChannel.corrupt || 0) + 1 }
+                  else {
+                    for (const note of (scU.thinking_notes ?? [])) {
+                      for (const q of (note.open_questions ?? [])) {
+                        const qt = String(q ?? '').trim()
+                        const wrappedQ = `学习 ${n}：${qt}`.slice(0, 200)
+                        if (knIntegrity(wrappedQ)) { picked = { id: `und:${n}:soq`, text: wrappedQ, need: 'learn', motivation: 'knowledge', nextOpening: '', knowledgeDomain: n }; break }
+                      }
+                      if (picked) break
+                      const txt = String(note.text ?? '').trim()
+                      if (txt) {
+                        const wrapped = wrapCu(n, txt)
+                        if (knIntegrity(wrapped)) { picked = { id: `und:${n}:note`, text: wrapped.slice(0, 200), need: 'learn', motivation: 'knowledge', nextOpening: '', knowledgeDomain: n }; break }
+                      }
+                    }
+                    if (!picked) for (const cj of (scU.core_judgments ?? [])) {
+                      const t = String(cj?.text ?? '').trim()
+                      if (t === '现势摘要见权威源（指针，事实值不复制）') continue // M5：占位话术禁入池
+                      if (t) {
+                        const wrapped = wrapCu(n, t)
+                        if (knIntegrity(wrapped)) { picked = { id: `und:${n}:cj`, text: wrapped.slice(0, 200), need: 'learn', motivation: 'knowledge', nextOpening: '', knowledgeDomain: n }; break }
+                      }
+                    }
+                  }
+                }
+              }
+            } catch { /* sidecar 缺跳过 */ }
+            if (picked) {
+              knowledgeMaterials.push(picked)
+              undPickedDomain = n
+              understandingChannel.status = 'ok'
+              understandingChannel.picked = 1
+              break outerU
+            }
+          }
+        } catch (e) { understandingChannel = { status: 'error', error: String(e && e.message || e).slice(0, 80), domains: [], picked: 0 } }
         // 🔴 知识-检索席（评审 dlg_6484e8d2 F1/F2＋M1-M8 订正后实施）：
         // 轮换计数源＝selection-index（F2：readTailLines trace 256KB 窗~26 行<34 轮/日奇偶失真）
         // 按当日 atMs 计数（本地日期 sv-SE，skipped/error 不计＝index 只记 selected）；
@@ -848,9 +969,17 @@ export function apply(ctx, config) {
             }
           }
         } catch (e) { searchChannel = { channel: 'unknown', status: 'error', elapsedMs: 0, hits: 0, warning: String(e && e.message || e).slice(0, 80) } }
-        // R1：各源保底 1 席（learn 1＋gap 1），非先到先得 slice
+        // R1：各源保底 1 席（kn 席 1＋gap 1），非先到先得 slice。
+        // 🔴 und 扩面 F1 改判（评审 dlg_d37c22e3）：kn 席偶奇轮换替代——持久 seq 偶数轮
+        // ＝und 席（三源 coverage 轮换）/奇数轮＝learn 席（journal oq 照旧）；und 空偶数轮
+        // 回落 learn＝零回归。全局互斥被否（6 生长域 cu 恒非空→learn 永久饥饿 12 轮 0 席）。
+        const idxParity = readSelectionIndex(cfg)
+        const roundNoP = idxParity.length ? (Number(idxParity[idxParity.length - 1].seq) || idxParity.length - 1) + 1 : 0
+        const undSeat = roundNoP % 2 === 0
+        const undCand = knowledgeMaterials.filter(m => m.id.startsWith('und:')).slice(0, 1)
+        const undWins = undSeat && undCand.length > 0
         const knSlice = [
-          ...knowledgeMaterials.filter(m => m.id.startsWith('learn:')).slice(0, 1),
+          ...(undWins ? undCand : knowledgeMaterials.filter(m => m.id.startsWith('learn:')).slice(0, 1)),
           ...knowledgeMaterials.filter(m => m.id.startsWith('gap:')).slice(0, 1),
         ]
         // 批1：记忆层 2 席（lesson/principle 打分 top2）；总预算 8＝deepen1+mem2+kn2+thought3
@@ -912,6 +1041,9 @@ export function apply(ctx, config) {
           const sq = Number(e.seq) || 0
           if (e.learnDomain) domLast[e.learnDomain] = Math.max(domLast[e.learnDomain] ?? -1, sq)
           if (e.gapDomain) domLast[e.gapDomain] = Math.max(domLast[e.gapDomain] ?? -1, sq)
+          // 🔴 und 扩面 M3（评审 dlg_d37c22e3 G3）：understandingDomain 消费——
+          // und 取材推进 goal 级 coverage_gap（否则静默失效）。
+          if (e.understandingDomain) domLast[e.understandingDomain] = Math.max(domLast[e.understandingDomain] ?? -1, sq)
         })
         const roundNo = selIdx.length ? (Number(selIdx[selIdx.length - 1].seq) || selIdx.length - 1) + 1 : 0
         // goal→知识域映射（🔴 批2评审 F1 修②：双格式容错——tick 素材 learn:{jid}
@@ -924,6 +1056,10 @@ export function apply(ctx, config) {
             if (eid.startsWith('learn:')) { const jid = eid.slice(6); if (learnDomainByJid[jid]) return learnDomainByJid[jid] }
             else if (learnDomainByJid[eid]) return learnDomainByJid[eid] // 晨间原始 jid 格式（learn-xxxx）
             if (eid.startsWith('gap:')) return eid.slice(4)
+            // 🔴 und 扩面 M3（评审 dlg_d37c22e3 G1）：und:{domain}:{kind} 直接解析
+            // domain 段（与 gap: 同构）——否则 und 派生 goal coverageFactor 恒 1
+            // 永不可达 quotaPos=3 覆盖席。domain 是中文域名不含 ':'，kind 尾段剥除。
+            if (eid.startsWith('und:')) { const seg = eid.slice(4); const li = seg.lastIndexOf(':'); return li > 0 ? seg.slice(0, li) : seg }
             // 🔴 F1 修③：soulmat 合成 id 内嵌 tick 素材锚（soulmat:{goalId}:learn:{jid}
             // /:gap:{domain}）——晨间消费保留 orig_id 作 evidence 锚（morning_purpose
             // F1③），此处解析内嵌 learn:/gap: 段；历史 soulmat:{goalId}:{mi} 数字
@@ -932,6 +1068,10 @@ export function apply(ctx, config) {
             if (smLearn) { const jid = smLearn[1].slice(6); if (learnDomainByJid[jid]) return learnDomainByJid[jid] }
             const smGap = eid.match(/soulmat:.*:gap:(.+)$/)
             if (smGap) return smGap[1]
+            // 🔴 und 扩面 M3：soulmat 内嵌 und:{domain}:{kind} 锚同构解析（晨间消费
+            // 保留 orig_id，und 派生 goal 经 soulmat 通道仍须可解析域）。
+            const smUnd = eid.match(/soulmat:.*:und:(.+)$/)
+            if (smUnd) { const seg = smUnd[1]; const li = seg.lastIndexOf(':'); return li > 0 ? seg.slice(0, li) : seg }
           }
           return ''
         }
@@ -1011,9 +1151,11 @@ export function apply(ctx, config) {
           const gapMat = knSlice.find(m => m.id.startsWith('gap:'))
           // 🔴 批2评审 F2 修：每条带持久单调 seq（=roundNo，上条 seq+1 冷启动 0）
           // ——quotaPos/coverage_gap 基于 seq 非窗口长度，512 行窗饱和后仍循环。
+          // 🔴 und 扩面 M3（评审 dlg_d37c22e3）：索引只记实际取材域（席胜者）——
+          // und 胜→understandingDomain；learn 胜→learnDomain；禁双记候选（防时钟空转）。
           appendSelectionIndex(cfg, {
             seq: roundNo, atMs: startedAt, id: sel.selected.id, seat,
-            ...(learnPickedDomain ? { learnDomain: learnPickedDomain } : {}),
+            ...(undWins ? (undPickedDomain ? { understandingDomain: undPickedDomain } : {}) : (learnPickedDomain ? { learnDomain: learnPickedDomain } : {})),
             ...(gapMat ? { gapDomain: gapMat.id.slice(4) } : {}),
           })
         }
@@ -1024,6 +1166,7 @@ export function apply(ctx, config) {
           elapsedMs: Date.now() - startedAt,
           materials: materialMeta,
           memChannel,
+          ...(understandingChannel ? { understandingChannel } : {}),
           ...(searchChannel ? { searchChannel } : {}),
           ...(queryAudit ? { queryAudit } : {}),
           ...(deepenHint ? { deepenExtra: true } : {}),
