@@ -10,6 +10,24 @@ import { ProjectStore } from "../src/auth/project.js";
 import { createLeafMemServer } from "../src/http/server.js";
 import type { LeafMem } from "../src/core/memory.js";
 
+// 🔴 2026-12-15（CI run 49407643526 实证，flaky 修）：10001 条 seed 后紧随的
+// `GET /v1/stats?scope=all` 偶发 TypeError('fetch failed')——大 seed 期间 HTTP
+// 长连接空闲超限被服务端半关，客户端复用旧 socket 出现竞态（本地快插 6s 空闲
+// 无法稳定复现，CI 慢机常态触发）。仅对幂等方法（GET/HEAD/OPTIONS）的传输层
+// 失败重试一次；POST 等不重试，避免重复写入污染断言。
+async function fetchIdempotent(url: string, init: RequestInit = {}, retries = 1): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    const method = (init.method ?? "GET").toUpperCase();
+    const idempotent = method === "GET" || method === "HEAD" || method === "OPTIONS";
+    if (retries > 0 && idempotent && err instanceof TypeError && /fetch failed/i.test(err.message)) {
+      return fetchIdempotent(url, init, retries - 1);
+    }
+    throw err;
+  }
+}
+
 describe("Console API routes", () => {
   let apiKey: string;
   let projectId: string;
@@ -82,7 +100,7 @@ describe("Console API routes", () => {
     const headers = new Headers(options.headers);
     headers.set("Authorization", `Bearer ${apiKey}`);
     headers.set("Content-Type", "application/json");
-    return fetch(`${baseUrl}${path}`, { ...options, headers });
+    return fetchIdempotent(`${baseUrl}${path}`, { ...options, headers });
   }
 
   it("GET /v1/stats returns aggregated statistics", async () => {
