@@ -263,10 +263,15 @@ function sanitizeFragment(text, len = 60) {
 }
 function normalizeSemanticAnswer(stdout) {
   // M5：剥附加块（推理告警/真值注记/理校/惊奇注入）取归一化主答案；
-  // 【记忆层召回】前缀＝路由7 记忆召回→过滤（防与 mem 席同源重复，M6 来源诚实）。
+  // 【记忆层召回…】前缀＝路由7 记忆召回→过滤（防与 mem 席同源重复，M6 来源诚实）。
+  // 🔴 M5 判据订正（2026-12-15 00:1x 运行态抓出）：生产前缀＝「【记忆层召回（LeafMem
+  // 情景记忆）】」（semantic_query.py:165），原字面 includes('【记忆层召回】') 带闭括号
+  // 不匹配带括号注记变体→路由7 记忆块泄漏入 graph 席（00:13 轮实证与 mem 席同源重复）。
+  // 改前缀匹配（不带闭括号）；测试夹具须用生产真实前缀（假前缀假绿教训）。
   const txt = String(stdout ?? '').trim()
-  if (!txt || txt.startsWith('未命中') || txt.includes('【记忆层召回】')) return ''
-  // 附加块以【开头独立段——取首段主答案
+  if (!txt || txt.startsWith('未命中') || txt.startsWith('【记忆层召回')) return ''
+  // 附加块以【开头独立段——取首段主答案（路由5 命中后追加的记忆召回块在此剥除，
+  // 主答案保留；路由7 纯记忆答案已由上面 startsWith 整段过滤）。
   const main = txt.split(/\n【/)[0].replace(/\s+/g, ' ').trim()
   return main
 }
