@@ -903,13 +903,21 @@ export function apply(ctx, config) {
                         if (knIntegrity(wrapped)) { picked = { id: `und:${n}:note`, text: wrapped.slice(0, 200), need: 'learn', motivation: 'knowledge', nextOpening: '', knowledgeDomain: n }; break }
                       }
                     }
-                    if (!picked) for (const cj of (scU.core_judgments ?? [])) {
+                    // 🔴 LLM 综合域 M5（评审 dlg_877f4241 裁定B）：权威摘要引用句
+                    // 优先——source_anchor 以「#〇、现势摘要」结尾的 cj 排前（权威源
+                    // 派生压过 LLM 综合 unverified 归纳）；无摘要锚则保持原序。
+                    const cjSorted = [...(scU.core_judgments ?? [])].sort((a, b) => {
+                      const pa = String(a?.source_anchor ?? '').endsWith('#〇、现势摘要') ? 0 : 1
+                      const pb = String(b?.source_anchor ?? '').endsWith('#〇、现势摘要') ? 0 : 1
+                      return pa - pb
+                    })
+                    if (!picked) for (const cj of cjSorted) {
                       const t = String(cj?.text ?? '').trim()
                       if (t === '现势摘要见权威源（指针，事实值不复制）') continue // M5：占位话术禁入池
                       if (cj?.source_anchor && invU.has(`anchor:${cj.source_anchor}`)) continue // 失效锚 cj 跳过
                       if (t) {
                         const wrapped = wrapCu(n, t)
-                        if (knIntegrity(wrapped)) { picked = { id: `und:${n}:cj`, text: wrapped.slice(0, 200), need: 'learn', motivation: 'knowledge', nextOpening: '', knowledgeDomain: n }; break }
+                        if (knIntegrity(wrapped)) { picked = { id: `und:${n}:cj`, text: wrapped.slice(0, 200), need: 'learn', motivation: 'knowledge', nextOpening: '', knowledgeDomain: n, verification: cj?.verification ?? 'unverified' }; break }
                       }
                     }
                   }
@@ -921,6 +929,11 @@ export function apply(ctx, config) {
               undPickedDomain = n
               understandingChannel.status = 'ok'
               understandingChannel.picked = 1
+              // 🔴 LLM 综合域 O1（评审 dlg_877f4241 裁定C）：trace 记 verification
+              // ——picked 认识验证态供审计「晨间消费了哪条 unverified 认识」＋
+              // 验证闭环消费追踪（权重不分辨 verification 维持现裁定）。
+              understandingChannel.verification = picked.verification ?? 'unverified'
+              understandingChannel.pickedId = picked.id
               break outerU
             }
           }
