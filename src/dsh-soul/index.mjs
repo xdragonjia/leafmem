@@ -622,6 +622,31 @@ export function apply(ctx, config) {
               const wrapped = `学习 这条${r.kind === 'principle' ? '原则' : '教训'}说『${stmt}』——为什么会有这条经验？它的适用边界与验证判据是什么？`
               if (knIntegrity(wrapped)) memoryMaterials.push({ id: `mem:${r.id}`, text: wrapped.slice(0, 200), need: 'learn', motivation: 'memory-layer', nextOpening: '', score: r.score, ts: r.ts })
             }
+            // 🔴 materialTop2 素材级停滞指纹（2026-12-14，H1 R1 观察项落地＋评审 dlg_6d6a255f M1 杠铃双层）：
+            // 全集 flag（materialStagnation 整面停滞）＋top1 辅助 flag（materialTop1Stagnation 半面停滞）。
+            // E10 型 top1 恒同＋第二位波动：全集相等漏检→top1 flag 抓出（双层覆盖）。
+            // M2 口径：3 历史轮＋当前＝4 总轮（与 intentSim 4 历史＋当前＝5 总轮同族）。
+            // currentTop1＝rank-1 排序前取（materialTop2 已排序丢 rank，禁从 [0] 取）。
+            const currentTop1 = memoryMaterials.length ? memoryMaterials[0].id : ''
+            const currentTop2 = memoryMaterials.map(m => m.id).sort()
+            // 历史指纹：旧 trace 无 materialTop2→skip（素材指纹不重建——旧轮打分时代不同无安全重建口径，
+            // 与 intentSim M3 重建不对称是有意裁定）；连续链＝连续有指纹的 selected 轮。
+            const histMats = []
+            for (const r of recentRecs) {
+              if (r.outcome !== 'selected' || !r.queryAudit || !Array.isArray(r.queryAudit.materialTop2)) continue
+              histMats.push({ ids: r.queryAudit.materialTop2, top1: r.queryAudit.materialTop1 || '' })
+            }
+            const lastM3 = histMats.slice(-3)
+            const setEq = (a, b) => a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|')
+            // 空 top2 落 [] 断链（currentTop2.length>0 守卫）；queryAudit=null 轮透明（不入 histMats）。
+            const materialStagnation = lastM3.length === 3 && currentTop2.length > 0 && lastM3.every(h => setEq(h.ids, currentTop2))
+            const materialTop1Stagnation = lastM3.length === 3 && currentTop1 !== '' && lastM3.every(h => h.top1 === currentTop1)
+            if (queryAudit) {
+              queryAudit.materialTop2 = currentTop2
+              queryAudit.materialTop1 = currentTop1
+              queryAudit.materialStagnation = materialStagnation
+              queryAudit.materialTop1Stagnation = materialTop1Stagnation
+            }
           }
           if (memChannel.status !== 'error') memChannel.listSize = list ? list.length : 0 // error态保留（A2a）
         } catch (e) { memChannel = { status: 'error', error: String(e && e.message || e).slice(0, 120), listSize: 0, scored: 0, picked: 0 } }
