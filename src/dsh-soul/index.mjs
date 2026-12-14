@@ -21,6 +21,8 @@
  * 硬约束：inject 声明依赖；注册可逆；waterfall 先 next()；模型可见即已记录。
  */
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, openSync, fstatSync, readSync, closeSync, existsSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -234,6 +236,58 @@ function pickRotationDomain(drives, recentDomains) {
 }
 // H1 BACKLOG P0 标题（M8：cfg.backlogFile 旋钮＋活项表标题列；B编号在#列非标题）。
 // fail-open：缺失/坏文件返回[]不抛（嵌套catch由调用方包）。
+
+// 🔴 知识-检索席（2026-12-14，设计§3.1 H5＋评审 dlg_6484e8d2 F1/F2＋M1-M8）：
+// WeKnora HTTP knowledge-search（语义级，fetch 零新依赖）/语义层 semantic_query.py 三开关
+// 轮换替代（selection-index 当日计数 0 基：偶=语义层/奇=WeKnora；不另加席）。
+// H4：每通道 10s＋失败落 trace searchChannel＋连续 3 轮 error 当日熔断＋诚实为空。
+const WEKNORA_KBS = [
+  '363b00f2-695b-4dec-9cd2-52d8cd6ce83e', // 通用素材
+  '2ac2476d-7200-4c99-833d-a847768a6bd5', // 制度库
+  'a38e6900-615a-435a-8fb0-45fa038b5c3d', // AI应用
+]
+function readWeknoraKey(cfg) {
+  // M7：config.env 解析剥引号/空白/OSError fail-open（仿 weknora_auth）；key 不落 trace。
+  try {
+    const envFile = cfg.weknoraEnvFile || join(homedir(), '.workbuddy', 'config.env')
+    for (const ln of readFileSync(envFile, 'utf8').split('\n')) {
+      const m = ln.match(/^\s*WEKNORA_API_KEY\s*=\s*(.+?)\s*$/)
+      if (m) return m[1].replace(/^["']|["']$/g, '')
+    }
+  } catch { /* fail-open */ }
+  return ''
+}
+function sanitizeFragment(text, len = 60) {
+  // M2：空白归一化先于截断＋剥 markdown 粗体/竖线/＃（防未闭合粗体闸/表格闸拒）。
+  return String(text ?? '').replace(/\s+/g, ' ').replace(/[*|＃#]+/g, '').trim().slice(0, len)
+}
+function normalizeSemanticAnswer(stdout) {
+  // M5：剥附加块（推理告警/真值注记/理校/惊奇注入）取归一化主答案；
+  // 【记忆层召回】前缀＝路由7 记忆召回→过滤（防与 mem 席同源重复，M6 来源诚实）。
+  const txt = String(stdout ?? '').trim()
+  if (!txt || txt.startsWith('未命中') || txt.includes('【记忆层召回】')) return ''
+  // 附加块以【开头独立段——取首段主答案
+  const main = txt.split(/\n【/)[0].replace(/\s+/g, ' ').trim()
+  return main
+}
+function weknoraSearch(query, apiKey, timeoutMs = 10000) {
+  return fetch('http://localhost:8080/api/v1/knowledge-search', {
+    method: 'POST',
+    headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, knowledge_base_ids: WEKNORA_KBS, match_count: 5 }),
+    signal: AbortSignal.timeout(timeoutMs),
+  }).then(r => r.json())
+}
+function semanticSearch(query, cfg, timeoutMs = 10000) {
+  // F1：pinned 绝对解释器（cfg.semanticQueryPython 旋钮）——DSH 宿主 PATH 不保证 env。
+  const py = cfg.semanticQueryPython || join(homedir(), '.workbuddy', 'binaries', 'python', 'envs', 'ontology-test', 'bin', 'python')
+  const script = cfg.semanticQueryScript || join(homedir(), 'projects', 'leafbrain', 'src', 'ontology', 'scripts', 'semantic_query.py')
+  return new Promise((resolve) => {
+    execFile(py, [script, '--no-llm', '--no-log', '--no-temporal', query], { timeout: timeoutMs },
+      (err, stdout, stderr) => resolve({ err, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') }))
+  })
+}
+
 function readBacklogP0Titles(backlogFile, max = 2) {
   try {
     const txt = readFileSync(backlogFile, 'utf8')
@@ -720,6 +774,80 @@ export function apply(ctx, config) {
             knowledgeMaterials.push({ id: `gap:${g.domain}`, text: `学习 知识缺口${g.domain}：该域有 N 个未匹配问题待补晶体，该补什么知识、原理与机制是什么，能让回答更有据`.slice(0, 200), need: 'learn', motivation: 'knowledge-gap', nextOpening: '', knowledgeDomain: g.domain })
           }
         } catch { /* 缺口文件不存在＝诚实为空 */ }
+        // 🔴 知识-检索席（评审 dlg_6484e8d2 F1/F2＋M1-M8 订正后实施）：
+        // 轮换计数源＝selection-index（F2：readTailLines trace 256KB 窗~26 行<34 轮/日奇偶失真）
+        // 按当日 atMs 计数（本地日期 sv-SE，skipped/error 不计＝index 只记 selected）；
+        // 0 基：count%2===0＝语义层（当日首轮）/奇＝WeKnora。熔断轮仍 selected 计数推进。
+        const searchMaterials = []
+        let searchChannel = null
+        try {
+          const today = new Date().toLocaleDateString('sv-SE')
+          const idxEntries = readSelectionIndex(cfg)
+          const todayCount = idxEntries.filter(e => e.atMs && new Date(e.atMs).toLocaleDateString('sv-SE') === today).length
+          // 连续 3 轮同通道 error 当日熔断（读当日 trace searchChannel；skip/circuit 不续链，M6）
+          const todayTrace = readTailLines(cfg.tickTraceFile || join(homedir(), '.leafmem', 'soul-tick.jsonl'))
+            .map(l => { try { return JSON.parse(l) } catch { return null } })
+            .filter(r => r && r.at && String(r.at).slice(0, 10) === today && r.searchChannel)
+          const channel = todayCount % 2 === 0 ? 'semantic' : 'weknora'
+          let errStreak = 0
+          for (let i = todayTrace.length - 1; i >= 0; i--) {
+            const sc = todayTrace[i].searchChannel
+            if (sc.channel !== channel) continue
+            if (sc.status === 'error') errStreak++
+            else break // ok/skip/circuit 均中断连续 error 链（M6：skip/circuit 不续链＝不累积）
+          }
+          const sq = (queryAudit?.queryText || '').slice(0, 80)
+          if (errStreak >= 3) {
+            searchChannel = { channel, status: 'circuit', elapsedMs: 0, hits: 0 }
+          } else if (!sq) {
+            searchChannel = { channel, status: 'skip', elapsedMs: 0, hits: 0, warning: 'no_query' }
+          } else if (channel === 'weknora') {
+            const key = readWeknoraKey(cfg)
+            if (!key) {
+              searchChannel = { channel, status: 'skip', elapsedMs: 0, hits: 0, warning: 'no_credential' }
+            } else {
+              const t0 = Date.now()
+              try {
+                const resp = await weknoraSearch(sq, key)
+                const hits = Array.isArray(resp?.data) ? resp.data : []
+                // M1：按 knowledge_id 去重后取 top2（同文档多 chunk 常态）
+                const seen = new Set()
+                for (const h of hits) {
+                  const kid = h.knowledge_id
+                  if (!kid || seen.has(kid)) continue
+                  seen.add(kid)
+                  const frag = sanitizeFragment(h.content, 60)
+                  if (!frag) continue
+                  const wrapped = `学习 知识《${String(h.knowledge_title ?? '').slice(0, 30)}》提到『${frag}』——这个说法的机制是什么？能解释当前焦点的什么问题，还缺什么证据？`
+                  if (knIntegrity(wrapped)) searchMaterials.push({ id: `search:${kid}`, text: wrapped.slice(0, 200), need: 'learn', motivation: 'knowledge-search', nextOpening: '' })
+                  if (searchMaterials.length >= 2) break
+                }
+                searchChannel = { channel, status: 'ok', elapsedMs: Date.now() - t0, hits: hits.length }
+              } catch (e) {
+                searchChannel = { channel, status: 'error', elapsedMs: Date.now() - t0, hits: 0, warning: String(e && e.message || e).slice(0, 80) }
+              }
+            }
+          } else {
+            const t0 = Date.now()
+            const r = await semanticSearch(sq, cfg)
+            if (r.err) {
+              searchChannel = { channel, status: 'error', elapsedMs: Date.now() - t0, hits: 0, warning: String(r.err.message || r.err).slice(0, 80) }
+            } else {
+              const main = normalizeSemanticAnswer(r.stdout)
+              if (main) {
+                const frag = sanitizeFragment(main, 80)
+                const wrapped = `学习 语义层检索到『${frag}』——这个结论的适用边界是什么？如何验证它在当前焦点问题上成立？`
+                if (knIntegrity(wrapped)) {
+                  // M5：hash 输入＝归一化主答案（剥附加块，防惊奇注入随机尾漂移）
+                  const gh = createHash('sha1').update(main).digest('hex').slice(0, 12)
+                  searchMaterials.push({ id: `graph:${gh}`, text: wrapped.slice(0, 200), need: 'verify', motivation: 'knowledge-search', nextOpening: '' })
+                }
+              }
+              searchChannel = { channel, status: 'ok', elapsedMs: Date.now() - t0, hits: main ? 1 : 0 }
+              if (r.stderr && r.stderr.trim()) searchChannel.warning = r.stderr.trim().slice(0, 100)
+            }
+          }
+        } catch (e) { searchChannel = { channel: 'unknown', status: 'error', elapsedMs: 0, hits: 0, warning: String(e && e.message || e).slice(0, 80) } }
         // R1：各源保底 1 席（learn 1＋gap 1），非先到先得 slice
         const knSlice = [
           ...knowledgeMaterials.filter(m => m.id.startsWith('learn:')).slice(0, 1),
@@ -731,17 +859,22 @@ export function apply(ctx, config) {
         // 隐患⑤修（评审：与 v3.2 §3.2 裁定对齐）：deepen 席独立不挤占——
         // thoughtQuota=8-kn-mem（地板 max(2,…) 保持），deepen 存在时总 9 唯一例外，
         // trace 记 deepenExtra=true 可审计（深化是小龙明示载体不应被配额挤掉）。
-        const thoughtQuota = 8 - knSlice.length - memSlice.length
+        // 检索席 ≤2（WeKnora top2／语义层 1 席诚实不硬凑）；配额 8＝mem2+kn2+search2+thought2
+        // （M8 订正：max(1) 在 caps 下与 max(2) 等价 no-op；search0 时 thought 回补 4＝延续现状；
+        //  H5 惦记名义 2 席，降级轮回补 4 席显式声明；deepen +1 例外保持总 9）
+        const searchSlice = searchMaterials.slice(0, 2)
+        const thoughtQuota = 8 - knSlice.length - memSlice.length - searchSlice.length
         const picked = [
           ...(deepenHint ? [{ id: 'deepen-hint', text: deepenHint, need: 'learn', motivation: 'deepen', nextOpening: '' }] : []),
           ...memSlice,
           ...knSlice,
-          ...thoughts.slice(0, Math.max(2, thoughtQuota)),
+          ...searchSlice,
+          ...thoughts.slice(0, Math.max(1, thoughtQuota)),
         ]
         // 🔴 批2 R4（选取算法 v2.1 链断点）：materials 透传素材 id——原 map 丢弃 id
         // 后才发 select，formGoals evidence.id 恒 undefined→goal 无素材锚→知识域
         // 映射断链。formGoals:556 已收 id/evidence:605 已落/listGoals 已回读，仅缺此处。
-        const materials = picked.map(t => ({ id: t.id, text: t.text, source: t.motivation === 'knowledge' || t.motivation === 'knowledge-gap' || t.motivation === 'memory-layer' ? 'learning' : 'thought', owner: 'self' }))
+        const materials = picked.map(t => ({ id: t.id, text: t.text, source: t.motivation === 'knowledge' || t.motivation === 'knowledge-gap' || t.motivation === 'memory-layer' || t.motivation === 'knowledge-search' ? 'learning' : 'thought', owner: 'self' }))
         // §5.4 记录面①：素材来源与构成（含 need/motivation，供素材偏斜分析 Y6）
         const materialMeta = picked.map(t => ({ id: t.id, need: t.need ?? '', motivation: t.motivation ?? '', hasNextOpening: !!t.nextOpening, text: String(t.text ?? '').slice(0, 200), score: typeof t.score === 'number' ? Number(t.score.toFixed(4)) : null }))
         if (materials.length < 2) {
@@ -891,6 +1024,7 @@ export function apply(ctx, config) {
           elapsedMs: Date.now() - startedAt,
           materials: materialMeta,
           memChannel,
+          ...(searchChannel ? { searchChannel } : {}),
           ...(queryAudit ? { queryAudit } : {}),
           ...(deepenHint ? { deepenExtra: true } : {}),
           candidateCount: ranked.length,
