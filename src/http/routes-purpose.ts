@@ -99,7 +99,8 @@ export async function handlePurposeRoutes(
     const trait = String(body.trait ?? "").trim();
     const evidence = String(body.evidence ?? "").trim();
     if (!trait || !evidence) { json(res, 400, { error: "trait and evidence required" }); return; }
-    const rec = await pm.addPersonaGrowth({ trait, evidence, experienceId: body.experienceId as string | undefined });
+    const rec = await pm.addPersonaGrowth({ trait, evidence, experienceId: body.experienceId as string | undefined,
+                                            sourceCore: body.sourceCore as string | undefined });
     json(res, 200, { id: rec.id }); return;
   }
   // 人格信念：证据反思→立场链→真实任务验证；外部材料不能直接改人格。

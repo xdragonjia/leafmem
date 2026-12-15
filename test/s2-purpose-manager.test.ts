@@ -36,6 +36,21 @@ test("persona growth: experience-backed trait entry", async () => {
   assert.match(rec.content, /消费侧验证/);
 });
 
+// 🔴 R10 来源核（B236④，v2 漏点7）：persona-growth 标注产出核，缺省 unknown 禁猜核
+test("persona growth: sourceCore annotation (R10)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const pm = new PurposeManager(memory, scope);
+  const r1 = await pm.addPersonaGrowth({ trait: "重证据链", evidence: "12-15 r2复审字节级sha对账", sourceCore: "dsh" });
+  assert.equal(r1.metadata?.sourceCore, "dsh");
+  const r2 = await pm.addPersonaGrowth({ trait: "消费侧验证", evidence: "12-15 resolve真跑抓Y4残留", sourceCore: "workbuddy" });
+  assert.equal(r2.metadata?.sourceCore, "workbuddy");
+  // 负例：未声明 sourceCore→unknown（不冒充任何核）；空白串同样 unknown
+  const r3 = await pm.addPersonaGrowth({ trait: "诚实标注", evidence: "12-15 缺省测试" });
+  assert.equal(r3.metadata?.sourceCore, "unknown");
+  const r4 = await pm.addPersonaGrowth({ trait: "诚实标注2", evidence: "12-15 空白测试", sourceCore: "  " });
+  assert.equal(r4.metadata?.sourceCore, "unknown");
+});
+
 test("thoughts: dedup by similarity, hits increment, TTL filter", async () => {
   const memory = createLeafMem({ store: new InMemoryStore() });
   const pm = new PurposeManager(memory, scope);

@@ -357,14 +357,18 @@ export class PurposeManager {
     return records.find((r) => r.kind === "identity" && r.metadata?.personaRole === role);
   }
 
-  /** 人格生长条目（经历→特质，复盘反哺入口）。 */
-  async addPersonaGrowth(input: { trait: string; evidence: string; experienceId?: string }): Promise<MemoryRecord> {
+  /** 人格生长条目（经历→特质，复盘反哺入口）。
+   * 🔴 R10 来源核（B236④，v2 漏点7）：sourceCore 标注产出核（workbuddy/dsh）——
+   * 两核经历回灌同一底座，但「这条特质是哪个核的经历长出来的」须可审计。
+   * 可选＋缺省 unknown（诚实标注禁猜核：调用方未声明时不冒充任何核）。 */
+  async addPersonaGrowth(input: { trait: string; evidence: string; experienceId?: string; sourceCore?: string }): Promise<MemoryRecord> {
     return this.memory.remember({
       scope: this.scope, kind: "identity",
       content: `人格生长：${input.trait}\n证据：${input.evidence}`,
       summary: `人格生长｜${input.trait.slice(0, 40)}`,
       importance: 0.7, tags: ["persona", "persona-growth"],
-      metadata: { personaRole: "growth", experienceId: input.experienceId ?? "", grownAt: new Date().toISOString() },
+      metadata: { personaRole: "growth", experienceId: input.experienceId ?? "", grownAt: new Date().toISOString(),
+                  sourceCore: String(input.sourceCore ?? "").trim() || "unknown" },
       dedupe: false,
     });
   }
