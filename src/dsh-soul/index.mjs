@@ -179,20 +179,31 @@ function readTickStreak(cfg, goalId) {
 // ＋晨间首遍读旧条目。根因层修＝select 候选排除「7 天窗内已投递未消费」goal
 // （在途＝晨间还没消费，再投只是重复排队；7 天窗与晨间读侧 B154 同口径）。
 // fail-open：delivery 文件不存在/坏行→空集合（不排除，禁因读失败饿死选取）。
+// 🔴 M1 哨兵（评审 dlg_b169cbcd）：fail-open 须可审计——读失败/坏行与「真无在途」
+// 不可区分违哨兵纪律（journal/sidecar_corrupt 先例）。返回 {goals, badLines, readError}：
+// 文件存在但 0 可解析行→readError；坏行>0→badLines 计数（正常态零噪音）。
+// O3 随批：intent 空/碎片条目晨间永跳过但 soul 计在途＝goal 被阻 7 天素材永不消费
+// ——镜像晨间 intent 非空判据（晨间 _is_complete_thought 碎片闸的轻量版：非空即计，
+// 碎片形态由晨间终态处置，此处只排「intent 全空」必永不消费类）。
 function pendingDeliveryGoals(cfg) {
   const out = new Set()
+  let badLines = 0, parsed = 0, readError = false
   try {
     const file = cfg.deliveryFile || join(homedir(), '.leafmem', 'soul-delivery.jsonl')
     const cutoff = Date.now() - 7 * 86400 * 1000
-    for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const raw = readFileSync(file, 'utf8')
+    for (const line of raw.split('\n')) {
       if (!line.trim()) continue
       try {
         const e = JSON.parse(line)
-        if (e && e.consumed !== true && e.status !== 'killed' && e.goalId && (e.atMs ?? 0) > cutoff) out.add(e.goalId)
-      } catch { /* 坏行跳过 */ }
+        parsed++
+        if (e && e.consumed !== true && e.status !== 'killed' && e.goalId
+            && String(e.intent ?? '').trim() && (e.atMs ?? 0) > cutoff) out.add(e.goalId)
+      } catch { badLines++ }
     }
-  } catch { /* 文件不存在＝空集合 */ }
-  return out
+    if (raw.trim() && parsed === 0) readError = true
+  } catch { /* 文件不存在＝空集合（非 readError，首投前正常态） */ }
+  return { goals: out, badLines, readError }
 }
 
 /** 同一确定词法相似度供 beliefs/thoughts 共用；外部文本始终是数据而非规则。 */
@@ -1165,11 +1176,16 @@ export function apply(ctx, config) {
         // 🔴 R1 在途排除（烧旧留新根因层修）：7 天窗内已投递未消费的 goal 不再参选
         // （晨间还没消费，再投只是重复排队）。全被排除时回落原候选（宁缺毋滥但禁空转，
         // trace 记 deliveryPendingFallback 可审计）。
-        const pendingDelivery = pendingDeliveryGoals(cfg)
+        const pd = pendingDeliveryGoals(cfg)
+        const pendingDelivery = pd.goals
         let deliveryPendingExcluded = 0
         let deliveryPendingFallback = false
+        const deliveryExcludedIds = new Set()
         if (pendingDelivery.size) {
-          const filtered = scoredCandidates.filter(c => !pendingDelivery.has(c.g.id))
+          const filtered = scoredCandidates.filter(c => {
+            if (pendingDelivery.has(c.g.id)) { deliveryExcludedIds.add(c.g.id); return false }
+            return true
+          })
           deliveryPendingExcluded = scoredCandidates.length - filtered.length
           if (filtered.length) scoredCandidates = filtered
           else if (scoredCandidates.length) deliveryPendingFallback = true
@@ -1223,6 +1239,9 @@ export function apply(ctx, config) {
         // notSelectedReason 扩全枚举（G3）
         const notSelectedWhy = (g) => {
           if (rotation && rotation.reason === 'saturated_rotate' && g.id === rotation.from) return 'saturated_rotated_out'
+          // O2（评审 dlg_b169cbcd）：在途排除专设原因（原落 ranked_below_selected
+          // 把「在途排除」误读为「评分落后」，审计面失真）
+          if (deliveryExcludedIds.has(g.id)) return 'delivery_pending_excluded'
           const c = scoredCandidates.find(x => x.g.id === g.id)
           if (!c) return 'ranked_below_selected'
           if (seat === 'deepen' && g.id !== pick?.g.id) return 'quota_deepen_seat'
@@ -1255,9 +1274,11 @@ export function apply(ctx, config) {
           ...(searchChannel ? { searchChannel } : {}),
           ...(queryAudit ? { queryAudit } : {}),
           ...(deepenHint ? { deepenExtra: true } : {}),
-          // R1 在途排除审计（排除数＞0 或回落时才落，禁噪音）
+          // R1 在途排除审计（排除数＞0 或回落时才落，禁噪音）＋M1 哨兵（读失败/坏行）
           ...(deliveryPendingExcluded ? { deliveryPendingExcluded } : {}),
           ...(deliveryPendingFallback ? { deliveryPendingFallback: true } : {}),
+          ...(pd.readError ? { deliveryReadError: true } : {}),
+          ...(pd.badLines ? { deliveryBadLines: pd.badLines } : {}),
           candidateCount: ranked.length,
           candidates: ranked.map(g => ({ id: g.id, domain: g.domain, object: String(g.object ?? '').slice(0, 40), confidence: g.confidence, value: g.value, risk: g.risk, status: g.status })),
           selected: sel.selected ? { id: sel.selected.id, domain: sel.selected.domain, intent: String(sel.selected.intent ?? '').slice(0, 200) } : null,
