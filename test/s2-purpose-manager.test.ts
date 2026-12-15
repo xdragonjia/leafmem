@@ -49,6 +49,15 @@ test("persona growth: sourceCore annotation (R10)", async () => {
   assert.equal(r3.metadata?.sourceCore, "unknown");
   const r4 = await pm.addPersonaGrowth({ trait: "诚实标注2", evidence: "12-15 空白测试", sourceCore: "  " });
   assert.equal(r4.metadata?.sourceCore, "unknown");
+  // M2 值域闸（评审 dlg_dcaf8d22）：归一正例＋非白名单/非字符串拒
+  const r5 = await pm.addPersonaGrowth({ trait: "归一", evidence: "12-15 大小写", sourceCore: " WorkBuddy " });
+  assert.equal(r5.metadata?.sourceCore, "workbuddy");
+  for (const bad of ["claude", "WB", "<产出核:workbuddy|dsh>", 123, { a: 1 }, ["x"]] as unknown[]) {
+    await assert.rejects(
+      pm.addPersonaGrowth({ trait: "值域负例", evidence: "12-15", sourceCore: bad as string }),
+      /sourceCore/,
+    );
+  }
 });
 
 test("thoughts: dedup by similarity, hits increment, TTL filter", async () => {

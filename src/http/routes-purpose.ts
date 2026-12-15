@@ -99,9 +99,18 @@ export async function handlePurposeRoutes(
     const trait = String(body.trait ?? "").trim();
     const evidence = String(body.evidence ?? "").trim();
     if (!trait || !evidence) { json(res, 400, { error: "trait and evidence required" }); return; }
-    const rec = await pm.addPersonaGrowth({ trait, evidence, experienceId: body.experienceId as string | undefined,
-                                            sourceCore: body.sourceCore as string | undefined });
-    json(res, 200, { id: rec.id }); return;
+    // 🔴 M2 值域闸（评审 dlg_dcaf8d22）：非字符串 sourceCore→400（禁 String 强转
+    // 垃圾值落库）；白名单/归一在 manager 层，此处 typeof 守卫＋错误转 400。
+    if (body.sourceCore !== undefined && body.sourceCore !== null && typeof body.sourceCore !== "string") {
+      json(res, 400, { error: "sourceCore must be a string (workbuddy|dsh|unknown)" }); return;
+    }
+    try {
+      const rec = await pm.addPersonaGrowth({ trait, evidence, experienceId: body.experienceId as string | undefined,
+                                              sourceCore: body.sourceCore as string | undefined });
+      json(res, 200, { id: rec.id }); return;
+    } catch (e) {
+      json(res, 400, { error: String((e as Error).message ?? e) }); return;
+    }
   }
   // 人格信念：证据反思→立场链→真实任务验证；外部材料不能直接改人格。
   if (path === "/v1/purpose/persona/belief") {

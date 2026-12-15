@@ -362,13 +362,27 @@ export class PurposeManager {
    * 两核经历回灌同一底座，但「这条特质是哪个核的经历长出来的」须可审计。
    * 可选＋缺省 unknown（诚实标注禁猜核：调用方未声明时不冒充任何核）。 */
   async addPersonaGrowth(input: { trait: string; evidence: string; experienceId?: string; sourceCore?: string }): Promise<MemoryRecord> {
+    // 🔴 M2 值域闸（评审 dlg_dcaf8d22）：白名单 {workbuddy, dsh, unknown}——
+    // 本机 harness 数=2（v2 设计权威），新增核＝设计变更时扩白名单。
+    // trim＋lowercase 归一（" WorkBuddy "→workbuddy）；非字符串/非白名单→拒
+    // （开放值域＋String 强转＝别名碎片/垃圾值污染审计面，coerce_probe 实证）。
+    // 缺省/null/空白→unknown 诚实语义保留（禁猜核）。
+    let sourceCore = "unknown";
+    if (input.sourceCore !== undefined && input.sourceCore !== null) {
+      if (typeof input.sourceCore !== "string") throw new Error("sourceCore must be a string (workbuddy|dsh|unknown)");
+      const norm = input.sourceCore.trim().toLowerCase();
+      if (norm) {
+        if (!["workbuddy", "dsh", "unknown"].includes(norm)) throw new Error(`sourceCore invalid: ${input.sourceCore} (allowed: workbuddy|dsh|unknown)`);
+        sourceCore = norm;
+      }
+    }
     return this.memory.remember({
       scope: this.scope, kind: "identity",
       content: `人格生长：${input.trait}\n证据：${input.evidence}`,
       summary: `人格生长｜${input.trait.slice(0, 40)}`,
       importance: 0.7, tags: ["persona", "persona-growth"],
       metadata: { personaRole: "growth", experienceId: input.experienceId ?? "", grownAt: new Date().toISOString(),
-                  sourceCore: String(input.sourceCore ?? "").trim() || "unknown" },
+                  sourceCore },
       dedupe: false,
     });
   }
