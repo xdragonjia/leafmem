@@ -852,6 +852,15 @@ export function apply(ctx, config) {
             if (Array.isArray(sc.thinking_notes)) {
               for (const n of sc.thinking_notes) {
                 if (n && typeof n === 'object' && 'invalidated' in n && typeof n.invalidated !== 'boolean') return false
+                // 🔴 验证闭环 M4（评审 dlg_ed9587a1）：node 守卫同步 note 级验证字段
+                // （R1 同构纪律，与 python validate_sidecar_schema 一致）
+                if (n && typeof n === 'object') {
+                  if ('verification' in n && (typeof n.verification !== 'string' || !['unverified', 'confirmed'].includes(n.verification))) return false
+                  if ('verification_keys' in n && (!Array.isArray(n.verification_keys) || !n.verification_keys.every(k => typeof k === 'string'))) return false
+                  if ('verification_key_tiers' in n && (!Array.isArray(n.verification_key_tiers) || !n.verification_key_tiers.every(t => t === 'external' || t === 'self'))) return false
+                  if ('confirmed_at' in n && typeof n.confirmed_at !== 'string') return false
+                  if ('promoted_at' in n && typeof n.promoted_at !== 'string') return false
+                }
               }
             }
             return true
