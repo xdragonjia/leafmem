@@ -174,6 +174,27 @@ function readTickStreak(cfg, goalId) {
   } catch { return 0 }
 }
 
+// 🔴 R1 投递判据缺口修（B236①，2026-12-15，账本 thinking-r1-dedup）：
+// 「烧旧留新」根因＝同 goalId 跨日重投不去重（writeDelivery 去重仅 day:goalId）
+// ＋晨间首遍读旧条目。根因层修＝select 候选排除「7 天窗内已投递未消费」goal
+// （在途＝晨间还没消费，再投只是重复排队；7 天窗与晨间读侧 B154 同口径）。
+// fail-open：delivery 文件不存在/坏行→空集合（不排除，禁因读失败饿死选取）。
+function pendingDeliveryGoals(cfg) {
+  const out = new Set()
+  try {
+    const file = cfg.deliveryFile || join(homedir(), '.leafmem', 'soul-delivery.jsonl')
+    const cutoff = Date.now() - 7 * 86400 * 1000
+    for (const line of readFileSync(file, 'utf8').split('\n')) {
+      if (!line.trim()) continue
+      try {
+        const e = JSON.parse(line)
+        if (e && e.consumed !== true && e.status !== 'killed' && e.goalId && (e.atMs ?? 0) > cutoff) out.add(e.goalId)
+      } catch { /* 坏行跳过 */ }
+    }
+  } catch { /* 文件不存在＝空集合 */ }
+  return out
+}
+
 /** 同一确定词法相似度供 beliefs/thoughts 共用；外部文本始终是数据而非规则。 */
 // 🔴 批2 Y7（选取算法 v2.1）：coverage/freq 独立轻量索引——每轮一行 <200B
 // （selected.id＋知识域＋atMs），与 trace 分离：candidates 扩到 10KB+/行时
@@ -1131,7 +1152,7 @@ export function apply(ctx, config) {
         for (const s of (sel.goalScores ?? [])) scoreMap[s.id] = s.w
         const quotaPos = roundNo % 4 // 0=深化 1/2=探索 3=覆盖
         const deepenStreak = sel.selected ? readTickStreak(cfg, sel.selected.id) : 0
-        const scoredCandidates = ranked.map(g => {
+        let scoredCandidates = ranked.map(g => {
           const staticScore = scoreMap[g.id] ?? 0
           const lpFactor = 1.0 // 批1 中性（F3）
           const kd = goalKnowledgeDomain(g)
@@ -1141,6 +1162,18 @@ export function apply(ctx, config) {
           const decayFactor = Math.max(0.3, 1 / (1 + 0.5 * f))
           return { g, staticScore, lpFactor, coverageFactor, decayFactor, kd, selScore: staticScore * lpFactor * coverageFactor * decayFactor }
         })
+        // 🔴 R1 在途排除（烧旧留新根因层修）：7 天窗内已投递未消费的 goal 不再参选
+        // （晨间还没消费，再投只是重复排队）。全被排除时回落原候选（宁缺毋滥但禁空转，
+        // trace 记 deliveryPendingFallback 可审计）。
+        const pendingDelivery = pendingDeliveryGoals(cfg)
+        let deliveryPendingExcluded = 0
+        let deliveryPendingFallback = false
+        if (pendingDelivery.size) {
+          const filtered = scoredCandidates.filter(c => !pendingDelivery.has(c.g.id))
+          deliveryPendingExcluded = scoredCandidates.length - filtered.length
+          if (filtered.length) scoredCandidates = filtered
+          else if (scoredCandidates.length) deliveryPendingFallback = true
+        }
         scoredCandidates.sort((a, b) => b.selScore - a.selScore)
         // 配额分层（Y5 轮次配额；深化>覆盖>探索>静态优先序）
         // 🔴 批2评审 H-A 修：深化席扫描全候选（非仅服务端静态首选）——streak1-2
@@ -1222,6 +1255,9 @@ export function apply(ctx, config) {
           ...(searchChannel ? { searchChannel } : {}),
           ...(queryAudit ? { queryAudit } : {}),
           ...(deepenHint ? { deepenExtra: true } : {}),
+          // R1 在途排除审计（排除数＞0 或回落时才落，禁噪音）
+          ...(deliveryPendingExcluded ? { deliveryPendingExcluded } : {}),
+          ...(deliveryPendingFallback ? { deliveryPendingFallback: true } : {}),
           candidateCount: ranked.length,
           candidates: ranked.map(g => ({ id: g.id, domain: g.domain, object: String(g.object ?? '').slice(0, 40), confidence: g.confidence, value: g.value, risk: g.risk, status: g.status })),
           selected: sel.selected ? { id: sel.selected.id, domain: sel.selected.domain, intent: String(sel.selected.intent ?? '').slice(0, 200) } : null,
