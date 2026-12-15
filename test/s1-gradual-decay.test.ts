@@ -118,3 +118,78 @@ test("remember: auto importance when not explicit, explicit wins", async () => {
   const feedback = await memory.remember({ scope, kind: "lesson", content: "小龙明确纠正这个错误做法，铁律必须记住不要再犯第二次", source: "user-feedback" });
   assert.ok(feedback.importance > 0.6, `feedback=${feedback.importance}`);
 });
+
+// ── R4 覆盖率闸负例（O3 评审收编，2026-12-15，账本 r4-coverage-gate-20261215）──
+// 闸语义：低档降渲染仅对有链接记录生效（无链接 band3/4 保持全文防真丢）；
+// pinned 豁免；band2 fuzzy 恒降选读（有 get 指针可达）；Y1 双路径 linkedIds 单源。
+import { formatRecallContext } from "../src/core/index.js";
+import { formatRetrievalContext } from "../src/retrieval/manager.js";
+
+const mkRec = (id: string, imp: number, tags: string[] = [], metadata: Record<string, unknown> = {}) => ({
+  id, kind: "lesson" as const, scope: { type: "agent" as const, id: "workbuddy" },
+  source: "manual", tags, metadata, importance: imp,
+  content: "正文FULL".repeat(50), summary: "摘要SUM",
+  createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z",
+});
+const ch = (r: ReturnType<typeof mkRec>) => ({ record: r, score: 0.9, evidence: undefined });
+const rh = (r: ReturnType<typeof mkRec>) => ({ record: r, score: 0.9, source: "builtin", metadata: {}, snippet: "", path: "" });
+const deg = (s: string) => s.includes("[选读·fuzzy]") ? "FUZZY" : s.includes("[索引·trace]") ? "TRACE" : s.includes("[索引·forgotten]") ? "FORGOT" : "FULL";
+
+test("R4 coverage gate: unlinked band3/4 keeps FULL (no true-loss)", () => {
+  for (const imp of [0.35, 0.2]) {
+    const r = mkRec("unlinked-low", imp);
+    const empty = new Set<string>();
+    assert.equal(deg(formatRecallContext([ch(r)], 9000, empty)), "FULL");
+    assert.equal(deg(formatRetrievalContext([rh(r)], 9000, empty)), "FULL");
+  }
+});
+
+test("R4 coverage gate: linked band3/4 degrades to index", () => {
+  const r3 = mkRec("linked-trace", 0.35);
+  const r4 = mkRec("linked-forgot", 0.2);
+  const lids = new Set(["linked-trace", "linked-forgot"]);
+  assert.equal(deg(formatRecallContext([ch(r3)], 9000, lids)), "TRACE");
+  assert.equal(deg(formatRetrievalContext([rh(r4)], 9000, lids)), "FORGOT");
+});
+
+test("R4 coverage gate: discrimination — fake linked flips unlinked to degraded", () => {
+  const r = mkRec("neg", 0.35);
+  assert.equal(deg(formatRecallContext([ch(r)], 9000, new Set())), "FULL");
+  assert.equal(deg(formatRecallContext([ch(r)], 9000, new Set(["neg"]))), "TRACE"); // 闸真依赖供给
+});
+
+test("R4 coverage gate: pinned exempt all bands", () => {
+  for (const imp of [0.5, 0.35, 0.2]) {
+    const r = mkRec("pinned", imp, ["pinned"]);
+    const lids = new Set(["pinned"]);
+    assert.equal(deg(formatRecallContext([ch(r)], 9000, lids)), "FULL");
+    assert.equal(deg(formatRetrievalContext([rh(r)], 9000, lids)), "FULL");
+  }
+});
+
+test("R4 coverage gate: band2 fuzzy degrades regardless of links (select-read reachable)", () => {
+  const r = mkRec("fuzzy", 0.5);
+  assert.equal(deg(formatRecallContext([ch(r)], 9000, new Set())), "FUZZY");
+  assert.equal(deg(formatRetrievalContext([rh(r)], 9000, new Set())), "FUZZY");
+});
+
+test("R4 Y1 single-source: metadata.hasLinks does NOT degrade (linkedIds supply only)", () => {
+  const r = mkRec("m", 0.35, [], { hasLinks: true });
+  const empty = new Set<string>();
+  assert.equal(deg(formatRecallContext([ch(r)], 9000, empty)), "FULL");
+  assert.equal(deg(formatRetrievalContext([rh(r)], 9000, empty)), "FULL");
+});
+
+test("R4 dual-path: 20-case matrix zero divergence", () => {
+  const bands: [string, number][] = [["vivid", 0.9], ["clear", 0.7], ["fuzzy", 0.5], ["trace", 0.35], ["forgotten", 0.2]];
+  let diverge = 0;
+  for (const [, imp] of bands) for (const linked of [false, true]) for (const pinned of [false, true]) {
+    const id = `x${imp}${linked}${pinned}`;
+    const r = mkRec(id, imp, pinned ? ["pinned"] : []);
+    const lids = linked ? new Set([id]) : new Set<string>();
+    const c = deg(formatRecallContext([ch(r)], 9000, lids));
+    const t = deg(formatRetrievalContext([rh(r)], 9000, lids));
+    if (c !== t) diverge++;
+  }
+  assert.equal(diverge, 0);
+});
