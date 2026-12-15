@@ -88,10 +88,11 @@ const dl2 = path.join(td2, 'soul-delivery.jsonl')
 // 三条未消费：旧（3天前）/中（2天前）/新（1小时前）——cap2 须取新＋中
 fs.writeFileSync(dl2, [
   JSON.stringify({ key: 'd3:g-a', goalId: 'g-a', atMs: now - 3 * day, consumed: false, intent: '旧投递问题：这个机制为什么成立？适用边界与验证判据是什么？', domain: 'learn', materials: [] }),
-  // 同 goal 新旧重复对：d0（g-b 最新 1.5 天前）故意排在 d2（g-b 旧 2 天前）之前
-  // ——per-goal 去重须按 atMs 留最新（非文件序），FIFO 序按去重后 atMs
-  JSON.stringify({ key: 'd0:g-b', goalId: 'g-b', atMs: now - 1.5 * day, consumed: false, intent: '中投递问题重投：适用边界是什么？新增反例后判据是否仍成立？', domain: 'learn', materials: [] }),
+  // 同 goal 新旧重复对：d2（g-b 旧 2 天前）在前＋d0（g-b 最新 1.5 天前）在后
+  // ＝**生产追加序**（O1-new 修：keep-first 变异在此序下烧旧＝原缺陷复发须红；
+  // 原夹具新前旧后 keep-first 碰巧绿＝盲区）。去重须按 atMs 留最新非文件序。
   JSON.stringify({ key: 'd2:g-b', goalId: 'g-b', atMs: now - 2 * day, consumed: false, intent: '中投递问题：适用边界是什么？在什么条件下会失效需要重新验证？', domain: 'learn', materials: [] }),
+  JSON.stringify({ key: 'd0:g-b', goalId: 'g-b', atMs: now - 1.5 * day, consumed: false, intent: '中投递问题重投：适用边界是什么？新增反例后判据是否仍成立？', domain: 'learn', materials: [] }),
   JSON.stringify({ key: 'd1:g-c', goalId: 'g-c', atMs: now - 3600 * 1000, consumed: false, intent: '新投递问题：验证判据怎么写才可机械判定而不是留给临场判断？', domain: 'learn', materials: [] }),
 ].join('\n') + '\n')
 const py = `
@@ -138,7 +139,7 @@ try {
 check('M2 per-goal 去重＋FIFO（g-a 旧不同 goal 窗内被消费＋g-b 烧最新）',
   keys.includes('d3:g-a') && keys.includes('d0:g-b') && !keys.includes('d2:g-b') && !keys.includes('d1:g-c'))
 } catch (e) {
-  check('M2 cap2 取最新两条（真跑）', false)
+  check('M2 per-goal 去重＋FIFO（真跑）', false)
   console.log('  err:', String(e.stderr || e).slice(0, 300))
 }
 

@@ -1188,7 +1188,10 @@ export function apply(ctx, config) {
           })
           deliveryPendingExcluded = scoredCandidates.length - filtered.length
           if (filtered.length) scoredCandidates = filtered
-          else if (scoredCandidates.length) deliveryPendingFallback = true
+          else if (scoredCandidates.length) {
+            deliveryPendingFallback = true
+            deliveryExcludedIds.clear() // O2-new（r2 评审）：回落恢复原候选＝实际未排除，审计原因须回 ranked_below_selected
+          }
         }
         scoredCandidates.sort((a, b) => b.selScore - a.selScore)
         // 配额分层（Y5 轮次配额；深化>覆盖>探索>静态优先序）
