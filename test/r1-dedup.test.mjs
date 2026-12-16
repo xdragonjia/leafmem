@@ -112,6 +112,9 @@ mp.api_key = lambda: 'test-key'
 mp.collect_materials = lambda key: []
 # select stub：回传 soul 素材形成的 goals（evidence.id 锚 soul:{goalId}）
 def _post(path, body, key=None, **kw):
+    if path == '/v1/purpose/goals':
+        # B258 状态闸依赖：回传活跃 goal 池（g-a/g-b/g-c hypothesis）
+        return {'goals': [{'id': g, 'status': 'hypothesis'} for g in ('g-a', 'g-b', 'g-c')]}
     if path == '/v1/purpose/select':
         goals = []
         for m in body.get('materials', []):

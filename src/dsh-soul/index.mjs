@@ -88,6 +88,17 @@ function writeTickTrace(cfg, record) {
 // tick selected 落 soul-delivery.jsonl，主脑晨间回合第七源读取（source=soul）→
 // 同池评选→过晨间质检闸（lint+子agent）→发卡。不直发用户（无新打扰面/权限面）。
 // 幂等＝goalId+日期去重（同 goal 同日只投一次）；observe trace 照落（delivery 是增量非替代）。
+/** B258 修②（评审 dlg_42326220 M3 纯函数接缝）：投递节流决策——在途未消费去重
+ *  goal 数 N ≥ cap（默认 14＝消费 2/日×7 天窗上界止损语义，O3）时跳过投递。
+ *  死 goal 由晨间状态闸批量烧（修①），pd 集合随之收缩；节流只跳投递，
+ *  思考/取材/trace 照常（审计面）；晨间供料由在途积压 soulmat＋collect 源承担（O2）。
+ *  cap=Infinity 回退无节流（判据 10）。 */
+function deliveryThrottleDecision(pd, cfg) {
+  const cap = cfg?.deliveryBacklogCap ?? 14
+  const n = pd?.goals?.size ?? 0
+  return { throttle: n >= cap, n, cap }
+}
+
 function writeDelivery(cfg, sel, startedAt, materials) {
   // 隐患5修（评审）：返回 {ok, reason} 区分 delivered/dup/error，禁 delivered=false 一律渲染「今天已送过」（磁盘失败时造假）
   try {
@@ -1303,11 +1314,20 @@ export function apply(ctx, config) {
           if (cfg.deliveryEnabled === false) {
             record.deliveryReason = 'disabled'
           } else {
-            const dr = writeDelivery(cfg, sel.selected, startedAt, materialMeta)
-            record.deliveryReason = dr.reason
-            if (dr.ok) {
-              stats.deliveries = (stats.deliveries || 0) + 1
-              record.authorization = { mode: 'file-delivery', delivered: true, writeActions: 1, note: '落soul-delivery.jsonl供晨间消费；不直发用户；dryRun指select只读' }
+            // 🔴 B258 修②（评审 dlg_42326220）：投递节流——N_pending≥cap 跳过投递
+            // （复用 pd 同次读取；trace backlog_throttled＋deliveryBacklog 可审计，
+            // 观察窗区分 dup＝当日去重命中 vs throttled＝配额满，O7）。
+            const td = deliveryThrottleDecision(pd, cfg)
+            record.deliveryBacklog = td.n
+            if (td.throttle) {
+              record.deliveryReason = 'backlog_throttled'
+            } else {
+              const dr = writeDelivery(cfg, sel.selected, startedAt, materialMeta)
+              record.deliveryReason = dr.reason
+              if (dr.ok) {
+                stats.deliveries = (stats.deliveries || 0) + 1
+                record.authorization = { mode: 'file-delivery', delivered: true, writeActions: 1, note: '落soul-delivery.jsonl供晨间消费；不直发用户；dryRun指select只读' }
+              }
             }
           }
         }
