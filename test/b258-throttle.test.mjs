@@ -94,6 +94,40 @@ const record3 = {}
 tickFn(pdRes, { deliveryFile, deliveryBacklogCap: Infinity }, record3, {}, tickCtx.writeDelivery, tickCtx.sel, now, [])
 check('判据10 cap=Infinity N=14 仍投递', wdCalls === 2 && record3.deliveryReason === 'delivered')
 
+
+// ── B258 F2（实施复审 dlg_f784ea8a）：pd 收缩跨语言合成（py 烧→node pd，接缝守卫）──
+// 终态 goal 烧后 pd 集合须收缩＋节流翻转（M1 算术回归：per-key 烧则 N 卡 cap 不翻转）
+{
+  const tdX = fs.mkdtempSync(path.join(os.tmpdir(), 'b258-pd-shrink-'))
+  const dlX = path.join(tdX, 'soul-delivery.jsonl')
+  const entriesX = []
+  // 4 goal：g-dead 终态×跨日 3 条＋3 活跃（cap=4 临界）
+  for (let i = 0; i < 3; i++) entriesX.push({ key: `d${i}:g-dead`, goalId: 'g-dead', atMs: now - i * day, consumed: false, intent: '死goal问题：机制为什么成立？' })
+  for (const g of ['g-a', 'g-b', 'g-c']) entriesX.push({ key: `d0:${g}`, goalId: g, atMs: now, consumed: false, intent: '活goal问题：适用边界与验证判据是什么？' })
+  fs.writeFileSync(dlX, entriesX.map(e => JSON.stringify(e)).join('\n') + '\n')
+  const pdX1 = await pdFn({ deliveryFile: dlX }, fs.readFileSync, os.homedir, path.join)
+  check('F2 前置 N=4（人群守卫）', pdX1.goals.size === 4)
+  check('F2 前置 cap=4 节流', decide(pdX1, { deliveryBacklogCap: 4 }).throttle === true)
+  // py 烧 g-dead 全部跨日条（_mark_soul_keys_killed 正式通道）
+  const pyScript = `
+import sys, json
+sys.path.insert(0, ${JSON.stringify(path.join(os.homedir(), '.workbuddy', 'skills', 'daily-retrospective', 'scripts'))})
+import morning_purpose as mp
+from pathlib import Path
+mp.SOUL_DELIVERY = Path(${JSON.stringify(dlX)})
+keys = [json.loads(l)['key'] for l in mp.SOUL_DELIVERY.read_text().splitlines() if l.strip() and json.loads(l).get('goalId') == 'g-dead']
+mp._mark_soul_keys_killed(keys, status='killed', kill_reason='goal_terminal')
+print('BURNED=' + str(len(keys)))
+`
+  const { execFileSync } = await import('node:child_process')
+  const outX = execFileSync('python3', ['-c', pyScript], { encoding: 'utf8' })
+  check('F2 py 烧 3 条', outX.includes('BURNED=3'))
+  const pdX2 = await pdFn({ deliveryFile: dlX }, fs.readFileSync, os.homedir, path.join)
+  check('F2 烧后 pd 收缩 4→3', pdX2.goals.size === 3 && !pdX2.goals.has('g-dead'))
+  check('F2 烧后节流翻转 false（M1 算术回归）', decide(pdX2, { deliveryBacklogCap: 4 }).throttle === false)
+  fs.rmSync(tdX, { recursive: true, force: true })
+}
+
 fs.rmSync(td, { recursive: true, force: true })
 console.log(`\n${pass}/${pass + fail} PASS`)
 process.exit(fail === 0 ? 0 : 1)

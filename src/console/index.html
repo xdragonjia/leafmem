@@ -2233,6 +2233,7 @@ async function renderThinking(el) {
     else if (dr === 'dup') steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">今天已送过</span>`, s:'这个想法今天已经排过队，不重复送（避免同一想法反复打扰）' });
     else if (dr === 'error') steps.push({ c:'var(--err)', t:`送出 <span class="th-tag warn">送出失败</span>`, s:'写投递文件出错，这轮想法没排上队（下轮会重试）' });
     else if (dr === 'disabled') steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">投递已关</span>`, s:'副脑投递开关关闭，只思考不送出' });
+    else if (dr === 'backlog_throttled') steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">队列已满节流</span>`, s:`在途未消费 ${esc(String(f.deliveryBacklog ?? '?'))} 个想法≥上限，这轮只思考不排队（积压消化后自动恢复）` });
     else if (f.selected) steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">观察中</span>`, s:'这轮只记录思考，未投递（旧版 trace 无投递标记）' });
     flowHtml = `<div class="th-flow">` + steps.map((st,i) => `
       <div class="th-step"><div class="th-step-rail"><span class="th-step-dot" style="background:${st.c}"></span>${i<steps.length-1?'<span class="th-step-line"></span>':''}</div>
