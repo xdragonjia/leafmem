@@ -97,7 +97,12 @@ check('判据10 cap=Infinity N=14 仍投递', wdCalls === 2 && record3.deliveryR
 
 // ── B258 F2（实施复审 dlg_f784ea8a）：pd 收缩跨语言合成（py 烧→node pd，接缝守卫）──
 // 终态 goal 烧后 pd 集合须收缩＋节流翻转（M1 算术回归：per-key 烧则 N 卡 cap 不翻转）
-{
+// 🔴 2026-12-17 CI 红修复：本段依赖宿主技能脚本 morning_purpose.py（不在仓库内）；CI 宿主无该技能
+// ⇒ 与 r1-dedup.test.mjs 同口径：无技能宿主显式 SKIP（打印 SKIP 行，不静默通过）
+const MP_PY = path.join(os.homedir(), '.workbuddy', 'skills', 'daily-retrospective', 'scripts', 'morning_purpose.py')
+if (!fs.existsSync(MP_PY)) {
+  console.log('SKIP F2 pd-shrink cross-language test (morning_purpose skill not on this host)')
+} else {
   const tdX = fs.mkdtempSync(path.join(os.tmpdir(), 'b258-pd-shrink-'))
   const dlX = path.join(tdX, 'soul-delivery.jsonl')
   const entriesX = []

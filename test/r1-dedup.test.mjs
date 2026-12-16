@@ -125,6 +125,9 @@ def _post(path, body, key=None, **kw):
         return {'goals': goals, 'drives': {}}
     return {}
 mp.post = _post
+# 2026-12-17：本用例此前未传 --force，22:30-08:00 安静时段 stage_draft 直接跳过（打印「安静时段跳过」→ 无草稿）
+# ⇒ 凌晨跑 npm test 必红（时点依赖假红）。--force 是脚本既定的测试豁免（只绕安静时段/间隔，每日上限不豁免）。
+sys.argv.append('--force')
 mp.stage_draft()
 drafts = sorted(Path(${JSON.stringify(td2)}).glob('morning-draft-*.json'))
 if not drafts:
