@@ -103,3 +103,4 @@ bash ~/.leafmem/leafmem-cli.sh task-append <taskId> <content> [rollingSummary] [
 - 修法＝`${@+"$@"}`（保引号语义 + 兼容 bash 3.2 + `set -u`）
 - 🔴 **两处都要改**：本地 `~/.leafmem/leafmem-cli.sh` ＋ 上游模板 `projects/leafmem/ops/leafmem-cli.sh`——`dist/agents/hooks.js` 的 `installLeafmemCli()` 每次升级会**无条件覆盖本地**，只改本地必被回滚
 - CLI 写完**回读校验字段长度**；CLI 出问题可用 MCP 直连兜底（两通道互为备份）
+- 🔴 **§7b 调用侧命令替换陷阱（2026-12-17 同日两踩）**：即使 CLI 转发已修，**调用命令行本身**含 `$(…)`/反引号仍会被外层 shell 先执行——①wb_wake 内嵌 py 用 `JSON.stringify` 包参（双引号不 escape `$`）致 `$(ctypes.sizeof(buf))` 被命令替换；②remember 正文含字面 `$(…)` 示例被吃成空＋stderr「command not found」。**根治＝凡向 shell 传含代码/示例的长文本，一律 python subprocess 数组传参（不经 shell 二次解析）或单引号 shq 转义（`'` → `'\''`）**；写后回读须核**关键片段在位**不只长度（本例长度正常但片段被吃）。
