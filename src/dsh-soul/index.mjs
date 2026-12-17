@@ -398,6 +398,43 @@ export function selectRelevantBeliefs(persona, message, { limit = 2 } = {}) {
     .slice(0, limit)
 }
 
+/** 🔴 B264（2026-12-17）tick 选材质量闸——三闸零 LLM（设计＝B264-素材消费效率根治-设计-20261217.md）。
+ * 取证：thought 池 137 条 promise 89（65%），API hits-desc 前 6 全回执，tick slice 直取＝
+ * 全是助手流程回执；pending 17 goal 中 8 BACKLOG 回声。B154 年龄闸只修了晨间消费点，tick 漏网。
+ * 外部同构：ProactMem Intrusion Score（假阳性代价>假阴性）＋OpsMind 拒荐已应用修复。
+ * ①promise 回执排除（疑问语气放行，B259 同构）②>7 天年龄闸（THOUGHT_MAX_AGE 与晨间同口径）
+ * ③BACKLOG 待办回声排除（晨间已有独立源，tick 再投＝双通道重复）。
+ * 存活按 createdAt 降序（新鲜优先，hits 仅同刻 tiebreak）——热度≠有效性（B154 扩展）。
+ * 只用于 tick 建议素材；pre-step 注入面（selectRelevantThoughts）语义不同不动。 */
+export function filterThoughtsForTick(thoughts, now = Date.now()) {
+  const MAX_AGE = 7 * 86400 * 1000
+  const RECEIPT_WORDS = /(下一步|接下来|回报|评审|验收|wb_wake|账本|PASS|READY|close|回执|排队|唤醒)/
+  const QUESTION = /(吗|要不要|是否|是不是|[？?])/
+  const out = []
+  for (const t of thoughts ?? []) {
+    if (!t || typeof t.text !== 'string') continue
+    const text = t.text.trim()
+    if (!text) continue
+    const created = Number(t.createdAt) || 0
+    if (created <= 0 || now - created > MAX_AGE) continue // 闸②年龄（无时间戳保守不入，B154 同口径）
+    if (/^待办\s*\*\*B\d+/.test(text)) continue // 闸③BACKLOG 登记行回声
+    if (t.motivation === 'promise' && RECEIPT_WORDS.test(text) && !QUESTION.test(text)) continue // 闸①回执
+    out.push(t)
+  }
+  out.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0) || (Number(b.hits) || 0) - (Number(a.hits) || 0))
+  return out
+}
+
+/** 🔴 B264 闸②：闭环教训降权（OpsMind differential 同构）——已验证闭环的经验不再包装成
+ * 「为什么会有这条经验」（答案在原文里＝重学已知），降权让位开放问题＋包装转边界外推。
+ * 完成态标记＋无开放问句 → closed=true。词表＝已知形态（B268 概率边界，新变体同族扩）。 */
+export function isClosedLesson(content) {
+  const s = String(content ?? '')
+  const DONE = /(已修正|已修复|已闭环|已固化|已落地|已迁|二跑全绿|全绿|实测通过|验证通过|已建成)/
+  const OPEN = /(待补|待验|未修|未闭环|尚未|是否|能否|如何|为什么|TODO|待办)/
+  return DONE.test(s) && !OPEN.test(s)
+}
+
 export function selectRelevantThoughts(thoughts, message, { limit = 3 } = {}) {
   const query = lexicalTokens(message)
   if (!query.size) return []
@@ -718,10 +755,17 @@ export function apply(ctx, config) {
               components: { intent: prevIntent.slice(0, 60), topDrive, rotation: rotationDomain, p0Count: p0Titles.length },
               histBasis: last4.map(h => h.basis),
             }
-            for (const r of scored.slice(0, 2)) {
+            // 🔴 B264 闸②（2026-12-17）：闭环教训降权 ×0.3 再取 top2——5/6 KILL 同因
+            // 「素材滞后重推」（f4df091d 原文自带二跑全绿仍被问为什么）。降权不硬排除
+            //（边界外推仍有价值）；包装分流：闭环→边界外推问句，开放→原三问。
+            const rescored = scored.map(r => isClosedLesson(r.content) ? { ...r, score: r.score * 0.3, closed: true } : r)
+            rescored.sort((a, b) => b.score - a.score || b.ts - a.ts)
+            for (const r of rescored.slice(0, 2)) {
               // F3 转换层：陈述→思考开口（真词表亲和词：为什么/验证/判据——v3.2 复审实证）
               const stmt = r.content.replace(/\s+/g, ' ').slice(0, 80)
-              const wrapped = `学习 这条${r.kind === 'principle' ? '原则' : '教训'}说『${stmt}』——为什么会有这条经验？它的适用边界与验证判据是什么？`
+              const wrapped = r.closed
+                ? `学习 这条已验证${r.kind === 'principle' ? '原则' : '教训'}说『${stmt}』——它的适用边界外推到当前在跑的其他场景是否仍成立？哪类新场景会失效？`
+                : `学习 这条${r.kind === 'principle' ? '原则' : '教训'}说『${stmt}』——为什么会有这条经验？它的适用边界与验证判据是什么？`
               if (knIntegrity(wrapped)) memoryMaterials.push({ id: `mem:${r.id}`, text: wrapped.slice(0, 200), need: 'learn', motivation: 'memory-layer', nextOpening: '', score: r.score, ts: r.ts })
             }
             // 🔴 materialTop2 素材级停滞指纹（2026-12-14，H1 R1 观察项落地＋评审 dlg_6d6a255f M1 杠铃双层）：
@@ -1093,7 +1137,8 @@ export function apply(ctx, config) {
           ...memSlice,
           ...knSlice,
           ...searchSlice,
-          ...thoughts.slice(0, Math.max(1, thoughtQuota)),
+          // 🔴 B264 闸①③＋年龄闸：tick 建议素材过质量闸（原 hits-desc 直取＝65% promise 回执）
+          ...filterThoughtsForTick(thoughts, startedAt).slice(0, Math.max(1, thoughtQuota)),
         ]
         // 🔴 批2 R4（选取算法 v2.1 链断点）：materials 透传素材 id——原 map 丢弃 id
         // 后才发 select，formGoals evidence.id 恒 undefined→goal 无素材锚→知识域
