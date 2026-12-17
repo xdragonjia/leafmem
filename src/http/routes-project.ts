@@ -3,7 +3,7 @@ import type { RequestContext } from "./server.js";
 import { json } from "./server.js";
 
 export async function handleProjectRoutes(
-  req: IncomingMessage,
+  _req: IncomingMessage,
   res: ServerResponse,
   ctx: RequestContext,
 ): Promise<void> {

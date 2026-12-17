@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
 import { normalizeScope, type MemoryScope } from "../core/types.js";
 import { openSqliteDatabase, parseJsonObject } from "../system/sqlite.js";
 import type { ActiveMemoryDocument, ActiveMemoryKind, ActiveMemoryStore } from "./types.js";

@@ -3,7 +3,6 @@
 import { parseMemoryScopeType, type MemoryScope } from "../core/types.js";
 import { defaultMemoryMcpStoragePath, runMemoryMcpStdioServer } from "../mcp/stdio.js";
 import { createLeafMem, type LeafMemOptions } from "../core/memory.js";
-import { createWorkBuddyMemoryAdapter } from "../adapters/workbuddy.js";
 import { createOpenClawInferencer } from "../adapters/openclaw.js";
 import { ConservativeDedupeEvaluator } from "../core/evaluator.js";
 import { SqliteEntityStore, RuleBasedEntityExtractor } from "../entity/index.js";
@@ -84,22 +83,10 @@ async function main(): Promise<void> {
       entityStore: new SqliteEntityStore(sqlitePath),
       entityExtractor: new RuleBasedEntityExtractor({ strict: true, annotate: true }),
     });
-    const adapter = createWorkBuddyMemoryAdapter({
-      memory,
-      defaultScopes: config.defaultScopes,
-      files: config.workbuddyHome ? { homePath: config.workbuddyHome } : undefined,
-    });
-    // syncProjection disabled: SOUL.md/USER.md/MEMORY.md are user-authoritative files,
-    // not leafmem projections. Only import on first install, never overwrite afterwards.
-    // await adapter.syncProjection();
-    await runMemoryMcpStdioServer({
-      ...config,
-      memory,
-      // onMemoryChanged disabled to prevent syncProjection from overwriting user files
-      // onMemoryChanged: async () => {
-      //   await adapter.syncProjection();
-      // },
-    });
+    // Phase 13（2026-12-17）：adapter 构造与 syncProjection/onMemoryChanged 早已停用
+    // （SOUL/USER/MEMORY 是用户权威文件，不作为 leafmem 投影，见上一行注释），
+    // 保留的空构造零消费已删。workbuddyHome/LEAFMEM_WORKBUDDY_HOME 解析面暂留（公开配置面）。
+    await runMemoryMcpStdioServer({ ...config, memory });
     return;
   }
   await runMemoryMcpStdioServer(config);

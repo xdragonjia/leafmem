@@ -1,5 +1,4 @@
 import { randomUUID, createHash } from "node:crypto";
-import type { ApiKeyInfo, Project } from "./types.js";
 
 const KEY_PREFIX = "mm_";
 

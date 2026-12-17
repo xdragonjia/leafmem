@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Project } from "./types.js";
-import { generateApiKey, hashApiKey, apiKeyPrefix } from "./keys.js";
+import { generateApiKey, hashApiKey } from "./keys.js";
 
 // ---------------------------------------------------------------------------
 // In-memory project store (MVP)

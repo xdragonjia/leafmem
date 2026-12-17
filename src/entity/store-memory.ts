@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { kindsMergeable } from "./types.js";
 import type {
   Entity,
   EntityKind,

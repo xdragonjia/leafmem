@@ -663,7 +663,7 @@ export class LeafMem {
       // `update --metadata` 裸写冲掉 supports/eventTime/recallCount（35 条
       // principle 证据链清零，靠备份恢复）。纪律「先 get 合并再写」防不住
       // 忘做——把安全语义下沉到本汇聚点：所有 update 通道（MCP govern /
-      // platform / adapters / session-import）默认 merge；显式删除某个键传
+      // platform / adapters）默认 merge；显式删除某个键传
       // null 值；确需整包替换传 metadataMode:"replace"。
       if (patch.metadata !== undefined) {
         if (patch.metadata === null || patch.metadataMode === "replace") {
@@ -1792,9 +1792,7 @@ export class LeafMem {
       // 原 slice(-60) 取最近 60 条恰好都不相似 ⇒ 阈值永不命中、链接层不增长。
       // 修法：①按实体 IDF 升序优先（稀有实体信息量高）②热门实体用**同 kind 过滤后再取样**
       // ③取样量随实体热度自适应（冷门全取，热门取 200）④阈值分级：稀有实体 0.68／热门 0.78。
-      const withIdf = links
-        .map((l) => ({ l }))
-        .sort((a, b) => 0); // 保持原序，下面按 peers 数动态处理
+      const withIdf = links.map((l) => ({ l })); // 保持原序，下面按 peers 数动态处理
       for (const { l } of withIdf.slice(0, 6)) {
         const peers = await this.entityStore.getLinkedMemories(l.entityId);
         const hot = peers.length > 200;

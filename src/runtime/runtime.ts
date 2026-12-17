@@ -1,5 +1,5 @@
 import { type LeafMem } from "../core/memory.js";
-import type { MemoryInput, MemoryRecord, MemoryScope } from "../core/types.js";
+import type { MemoryRecord, MemoryScope } from "../core/types.js";
 import type { MemoryInferencer } from "../system/types.js";
 import { isOperationalInstruction } from "../system/sanitize.js";
 import type { TaskContextEntry } from "../task/types.js";

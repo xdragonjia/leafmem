@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createLeafMem, type LeafMem, type LeafMemOptions } from "../core/index.js";

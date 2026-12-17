@@ -226,7 +226,7 @@ export async function installAgent(
       const env = asObject(asObject(asObject(cfg.mcpServers).leafmem).env);
       const hookScopeId = stringValue(env.LEAFMEM_SCOPE_ID) ?? AGENTS[agent].scopeId;
       const { installHostHooks, leafmemCliPath } = await import("./hooks.js");
-      const hookResult = await installHostHooks(agent, { home: options.home, scopeId: hookScopeId });
+      await installHostHooks(agent, { home: options.home, scopeId: hookScopeId });
       // 安装结果不能只靠上游 try/catch：CLI 是自动化主通道，部署文件必须在位。
       // 读路径存在性与权限；内容一致校验由 installLeafmemCli 在复制时完成。
       const { stat, readFile: readCli } = await import("node:fs/promises");
@@ -571,14 +571,6 @@ async function readText(path: string): Promise<string> {
 async function writeText(path: string, content: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, content, "utf8");
-}
-
-async function writeTextIfChanged(path: string, content: string): Promise<boolean> {
-  if (await readText(path) === content) {
-    return false;
-  }
-  await writeText(path, content);
-  return true;
 }
 
 async function readJsonObject(path: string): Promise<Record<string, unknown>> {

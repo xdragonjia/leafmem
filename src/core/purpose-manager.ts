@@ -15,10 +15,8 @@ import {
   // 🔴 B129（评审 O1）：删 normalizeDrives/deriveDrives 死 import——工作 drives
   // 走 evolveDrives（按 WORK_NEEDS 遍历），不得过社交九维 normalizeDrives（会丢
   // audit 维，重演 11-30 bias 地板空转）。守卫测试见 s2-purpose-manager.test.ts。
+  // Phase 13（2026-12-17）：同族未用 import 清理——原另 8 个 engine 符号零消费，已删。
   analyzePersona, textSimilarity,
-  createPurposeState, normalizePurposeState,
-  applyPurposeOutcome, planNextFire, evaluatePurposeTick,
-  ensurePurposeSchedule, prunePurposeState, DEFAULT_PURPOSE_CONFIG,
 } from "../purpose/engine.js";
 import type { LeafMem } from "./memory.js";
 import type { MemoryRecord, MemoryScope } from "./types.js";
@@ -835,7 +833,7 @@ export class PurposeManager {
   // ── 驱动演化（deriveDrives 工作域包装） ─────────────────────────────────
 
   /** 演化驱动：时间衰减＋人格 bias 地板＋素材推高＋满足回落。 */
-  evolveDrives(state: PersonaState, materials: { text: string }[], hoursSinceOwner: number): Record<WorkNeed, number> {
+  evolveDrives(state: PersonaState, materials: { text: string }[], _hoursSinceOwner: number): Record<WorkNeed, number> {
     const now = Date.now();
     const hours = state.drivesAt > 0 ? Math.min(72, (now - state.drivesAt) / 3_600_000) : 0;
     const decay = Math.pow(0.5, hours / 8);

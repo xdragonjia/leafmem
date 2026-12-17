@@ -2,7 +2,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import type { LeafMem } from "../core/memory.js";
-import type { MemoryScope } from "../core/types.js";
 import type {
   BridgeAdapter,
   BridgeContext,

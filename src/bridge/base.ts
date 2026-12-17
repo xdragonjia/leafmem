@@ -1,4 +1,3 @@
-import type { MemoryRecord } from "../core/types.js";
 import type { MemoryContext } from "../platform/types.js";
 
 // ---------------------------------------------------------------------------
