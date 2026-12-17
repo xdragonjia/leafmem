@@ -1,3 +1,14 @@
+## [Unreleased] - 2026-12-17（Phase 13 存量代码简洁改造：净 −2,666 行，行为保持）
+
+### Changed
+- **存量简洁（净 −2,666 行，measured：+21/−2,687，17 文件）**：
+  ① 删 `src/bin/session-import.ts`（415 行，宿主收敛后遗留孤儿：`AGENTS` 表三宿主均无 `importBin`、无 `package.json#bin` 入口，全仓无引用）；
+  ② `src/purpose/engine.js` 2,302→100 行：只保留被 `src/core/purpose-manager.ts` 真实调用的 `analyzePersona`/`textSimilarity`（正向可达性实证：106 顶层声明仅 8 个可达），其余排程/素材/目标/提示词/回执解析未达函数删除（职责已在 purpose-manager 以工作域语义重写）；`engine.d.ts` 同步收窄到实际导出面；purpose-manager 8 个未用 import 清理；
+  ③ 13 文件未用 import/参数（tsc TS6133/6192/6196 25→0）＋`agents/manager.ts` 本地死函数 `writeTextIfChanged` ＋`bin/leafmem-mcp.ts` 已停用的 adapter 构造与注释接线（`LEAFMEM_WORKBUDDY_HOME` 解析面保留）＋`core/memory.ts` no-op sort 化简。
+### Verified
+- `npm run check`/`npm run build`（清 dist 重建）/`npm test`（tsx 511＋r1-dedup 14＋b258 22＋b264 24＝571）全绿；golden（`package.json#exports` 22 子路径导出名集合＋engine 行为样本）改前/改后逐字一致＋负例注入变红；`bash ops/publish-audit.sh` 全过；`node dist/bin/leafmem-agent.js --help`/`leafmem-mcp.js --help` exit 0；`tsc --noUnusedLocals --noUnusedParameters` 25→0。
+- 裁决保留不删：`src/bin/dev-server.ts`（手跑开发脚本）、`src/event/index.ts`（ops 经 dist 导入）、console 资产、`dsh-soul`/`dsh-outbox`（DSH 插件）、`benchmarks/lib`、全部 `package.json#exports` 公开面。
+
 ## [Unreleased] - 2026-12-14（launcher 双树解析：WorkBuddy 5.13.1 受管 node 迁 platforms 新布局）
 
 ### Fixed
