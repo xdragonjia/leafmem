@@ -10,7 +10,7 @@
  */
 
 // 截断不能把 emoji 之类的代理对劈开：孤立的高位代理一旦进了提示词，发给模型 API 就是 400
-// （src/safe-text.js 有同样的逻辑；本文件保持零 import，所以这里内联一份）。
+// （本文件保持零 import，所以这里内联一份）。
 function headSafe(s, max) {
   if (s.length <= max) return s;
   let cut = max;

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createLeafMem, InMemoryStore, PurposeManager, WORK_NEEDS, workNeedAffinity } from "../src/core/index.js";
+import { analyzePersona, textSimilarity } from "../src/purpose/engine.js";
 
 // S2（2026-11-29）：动机层——人格/驱动/惦记/目标假设/回执学习。
 // 机制出处：Mieksido/surfcore purpose-engine（MIT），工作域化。
@@ -23,8 +24,19 @@ test("persona core: write pinned, read back with bias", async () => {
   assert.ok(rec.tags.includes("pinned"));
   const p = await pm.getPersona();
   assert.match(p.core, /严谨/);
-  // analyzePersona 应产出 bias（技术/学习/查证特质）
-  assert.ok(Object.keys(p.bias).length >= 0);
+  // analyzePersona 应产出 bias（技术/学习/查证特质）—— Phase 13：原 `>= 0` 恒真断言改真判
+  assert.ok(Object.keys(p.bias).length > 0, "bias 须非空");
+  assert.ok((p.bias.learn ?? 0) > 0, `learn bias 应命中（严谨/技术/证据链）: ${JSON.stringify(p.bias)}`);
+});
+
+test("engine analyzePersona/textSimilarity: 独立真值样本（Phase 13 保留面回归）", () => {
+  const a = analyzePersona("喜欢研究技术原理，爱玩游戏");
+  assert.ok(a.bias.learn > 0 && a.bias.play > 0, JSON.stringify(a.bias));
+  assert.equal(a.hasText, true);
+  assert.equal(analyzePersona("").hasText, false);
+  assert.equal(textSimilarity("门禁脚本修复完成", "门禁脚本修复完成"), 1);
+  assert.equal(textSimilarity("", ""), 0);
+  assert.ok(textSimilarity("修复门禁门禁", "修复门禁") > 0.5 && textSimilarity("修复门禁", "完全无关文本") < 0.3);
 });
 
 test("persona growth: experience-backed trait entry", async () => {

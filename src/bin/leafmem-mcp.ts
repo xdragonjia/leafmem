@@ -84,8 +84,8 @@ async function main(): Promise<void> {
       entityExtractor: new RuleBasedEntityExtractor({ strict: true, annotate: true }),
     });
     // Phase 13（2026-12-17）：adapter 构造与 syncProjection/onMemoryChanged 早已停用
-    // （SOUL/USER/MEMORY 是用户权威文件，不作为 leafmem 投影，见上一行注释），
-    // 保留的空构造零消费已删。workbuddyHome/LEAFMEM_WORKBUDDY_HOME 解析面暂留（公开配置面）。
+    // （SOUL.md/USER.md/MEMORY.md 是用户权威文件，不作为 leafmem 投影），保留的空构造
+    // 零消费已删。workbuddyHome/LEAFMEM_WORKBUDDY_HOME 解析面暂留（公开配置面）。
     await runMemoryMcpStdioServer({ ...config, memory });
     return;
   }
