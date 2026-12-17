@@ -408,7 +408,17 @@ export function selectRelevantBeliefs(persona, message, { limit = 2 } = {}) {
  * 只用于 tick 建议素材；pre-step 注入面（selectRelevantThoughts）语义不同不动。 */
 export function filterThoughtsForTick(thoughts, now = Date.now()) {
   const MAX_AGE = 7 * 86400 * 1000
-  const RECEIPT_WORDS = /(下一步|接下来|回报|评审|验收|wb_wake|账本|PASS|READY|close|回执|排队|唤醒)/
+  // 🔴 F1 修（评审 dlg_43b76e40，2026-12-17）：13 词宽词表误杀真承诺（「答应小龙…评审材料」
+  // 碰撞业务词即杀，与 B259 写入闸刻意保护的「下一步要修X」口径矛盾）。改结构判据：
+  // 回执＝流程步骤结构（下一步/接下来起句＋流程词，或 →/箭头链，或 wb_wake/PASS/READY/close
+  // 等纯机器词）；真承诺＝承诺标记（答应|承诺|说好|给小龙）且无步骤结构 → 放行。
+  const MACHINE_WORDS = /(wb_wake|PASS|READY|close|回执|排队|唤醒)/
+  // 步骤头容忍 markdown 粗体前缀＋「安排/计划」名词尾（真实池「**下一步安排**（BACKLOG…」实证）
+  const STEP_HEAD = /^\*{0,2}(下一步|接下来|后续)(安排|计划)?[：:，,\s*（(]/
+  const STEP_WORDS = /(回报|评审|验收|账本|回归|补丁|闸|BACKLOG|owner=|due=|活项)/
+  // 箭头链＝≥2 个箭头（单箭头「先提炼原则→落到技能」是正常表述非流程链，评审 C7 实证）
+  const ARROW_CHAIN = /→[^→]*→/
+  const COMMITMENT = /(答应|承诺|说好|给小龙)/
   const QUESTION = /(吗|要不要|是否|是不是|[？?])/
   const out = []
   for (const t of thoughts ?? []) {
@@ -418,7 +428,12 @@ export function filterThoughtsForTick(thoughts, now = Date.now()) {
     const created = Number(t.createdAt) || 0
     if (created <= 0 || now - created > MAX_AGE) continue // 闸②年龄（无时间戳保守不入，B154 同口径）
     if (/^待办\s*\*\*B\d+/.test(text)) continue // 闸③BACKLOG 登记行回声
-    if (t.motivation === 'promise' && RECEIPT_WORDS.test(text) && !QUESTION.test(text)) continue // 闸①回执
+    if (t.motivation === 'promise' && !QUESTION.test(text)) {
+      const isReceipt = MACHINE_WORDS.test(text) || ARROW_CHAIN.test(text)
+        || (STEP_HEAD.test(text) && STEP_WORDS.test(text))
+      const isCommitment = COMMITMENT.test(text) && !ARROW_CHAIN.test(text) && !MACHINE_WORDS.test(text)
+      if (isReceipt && !isCommitment) continue // 闸①回执（结构判据，真承诺保护）
+    }
     out.push(t)
   }
   out.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0) || (Number(b.hits) || 0) - (Number(a.hits) || 0))
@@ -430,8 +445,12 @@ export function filterThoughtsForTick(thoughts, now = Date.now()) {
  * 完成态标记＋无开放问句 → closed=true。词表＝已知形态（B268 概率边界，新变体同族扩）。 */
 export function isClosedLesson(content) {
   const s = String(content ?? '')
-  const DONE = /(已修正|已修复|已闭环|已固化|已落地|已迁|二跑全绿|全绿|实测通过|验证通过|已建成)/
-  const OPEN = /(待补|待验|未修|未闭环|尚未|是否|能否|如何|为什么|TODO|待办)/
+  // 🔴 F2 修（评审 dlg_43b76e40）：回归设计口径——DONE 含裸「已修」前缀（已修改也命中）；
+  // OPEN 恢复宽前缀 待|未（C5「已修复但生产环境未验证」/C6「已落地效果待观察」＝假闭环，
+  // 开放教训被降权＋过早问边界）。全文匹配（设计「标题句」口径显式裁定放宽：
+  // lesson content 无稳定标题结构，全文更保守＝宁可多判开放少降权，落账设计§四）。
+  const DONE = /(已修|已闭环|已固化|已落地|已迁|全绿|实测通过|验证通过|已建成)/
+  const OPEN = /(待|未|是否|能否|如何|为什么|TODO)/
   return DONE.test(s) && !OPEN.test(s)
 }
 
