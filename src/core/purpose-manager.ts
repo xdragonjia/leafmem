@@ -201,6 +201,19 @@ export function thoughtIntegrityCheck(text: string): { ok: boolean; reason: stri
   if (/这条是我主动单列的|不做脚注处理|按纪律登记/.test(t)) {
     return { ok: false, reason: "meta-discourse" };
   }
+  // 🔴 2026-12-17 B259 性质闸扩两形态（12-15 实证 t-g-ihl8ay/t-g-abkz92 助手回执入池）：
+  //    ①测试声明＝句首系词＋「测试性/用于测试」（声明形态标记，非裸「测试」前缀——
+  //      s6 推演抓出「这是测试环境的生产数据吗」真问句会被裸前缀误杀，收窄为声明标记）。
+  //      负例「测试覆盖率怎么算」不以 这是/这条是 起句，不误杀。
+  if (/^这(是|条是|次是)(一[个条次])?(用于测试|测试性)/.test(t)) {
+    return { ok: false, reason: "meta-test-declaration" };
+  }
+  //    ②等待回执＝「等＋回报名词＋到达后/后按」三要素同现的流程回执结构；
+  //      纯「下一步要修 X」无等待结构不拦（既有正例「下一步裁定」回归保绿）。
+  if (/^(下一步|接下来|后续)?(就)?等[^。？]{0,60}(回报|回执|复审|评审结果|结果到达|完成)/.test(t)
+      && /(到达后|完成后|回报后|后按|再按|按其结论)/.test(t)) {
+    return { ok: false, reason: "meta-await-receipt" };
+  }
   return { ok: true, reason: "" };
 }
 

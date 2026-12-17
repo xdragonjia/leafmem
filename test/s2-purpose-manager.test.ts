@@ -219,6 +219,37 @@ test("thoughtIntegrityCheck: identifier/filename/single-capital truncated heads 
   assert.equal(thoughtIntegrityCheck("Graphiti API 需要重建，下一步裁定。").ok, true);
 });
 
+// B259（2026-12-17）：性质闸扩测试声明/等待回执两形态——助手回执不是惦记。
+test("thoughtIntegrityCheck: meta test-declaration & await-receipt rejected (B259)", () => {
+  // 负例：12-15 实证污染原句＋登记回执，须 FAIL 且 reason 可审计分流
+  const metas: Array<[string, string]> = [
+    ["这是测试性 confirm，须回滚保持生产诚实态。", "meta-test-declaration"],
+    ["这是一个用于测试的临时条目，稍后删除保持池纯净。", "meta-test-declaration"],
+    ["下一步等 r2 复审完成回报到达后按其结论接续推进本批剩余项。", "meta-await-receipt"],
+    ["接下来等复审回报到达后再按结论处置剩余观察项。", "meta-await-receipt"],
+  ];
+  for (const [t, reason] of metas) {
+    const r = thoughtIntegrityCheck(t);
+    assert.equal(r.ok, false, `should reject: ${t.slice(0, 30)} got ${r.reason}`);
+    assert.equal(r.reason, reason, `reason mismatch for: ${t.slice(0, 30)}`);
+  }
+  // 裸「等」起句先被结构闸 truncated-head-particle 拒（前序判据），仍须 ok=false
+  assert.equal(thoughtIntegrityCheck("等评审结果到达后再按结论处置剩余观察项。").ok, false);
+  // 正例：合法问句/真惦记不得误杀（独立真值＝既有 B104 正例＋真问句）
+  const legit = [
+    "测试覆盖率怎么算才不骗自己？想弄明白这个问题。",
+    "这是测试环境的生产数据吗？想确认巡检对象没搞错。", // s6 推演负例：裸「测试」前缀会误杀真问句
+    "要不要等 canary 跑完再裁 decay？下周复盘时定。",
+    "Graphiti API 需要重建，下一步裁定。",
+    "这个门禁判据回头要补，下次记得验证消费侧。",
+    "我突然想到一个改进点：晨间回合应该加战略对齐素材。",
+  ];
+  for (const t of legit) {
+    const r = thoughtIntegrityCheck(t);
+    assert.equal(r.ok, true, `should pass: ${t.slice(0, 30)} got ${r.reason}`);
+  }
+});
+
 test("selectGoal: learning insight outranks backlog restatement; evidence persists", async () => {
   const memory = createLeafMem({ store: new InMemoryStore() });
   const pm = new PurposeManager(memory, scope);
