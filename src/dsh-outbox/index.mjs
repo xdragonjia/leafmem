@@ -80,8 +80,25 @@ function _extractDelegationDlg(txt) {
 function lastDelegationTarget(session) {
   try {
     const events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : []
+    // 🔴 2026-12-18 16:4x 并发修（小龙「两个或更多 WB 会话同时派 DSH 干活会不会乱」）：
+    // 旧版「全会话倒扫最后一个 dlg」在**复用会话**下必错——同一 DSH 会话被多个 WB 会话
+    // 先后/交替派活（实证 session-3c187aa4 被 d8a38024＋cf9a7d5e 两 WB 会话复用，49 轮），
+    // 倒扫取的是「全历史最后一个 dlg」而非「刚刚结束这一轮的发起委托」→ 通知投错 WB 会话
+    // （真跑对照：近 15 轮 9 轮分歧）。
+    // 修＝**按轮作用域**：只取刚结束这一轮（上一个 turn/end 之后 → 本 turn/end 为止）内
+    // 第一条非召回注入的委托 dlg（正向扫描＝轮发起者；轮中后段 splice 的是下一轮排队，
+    // 不算本轮）。轮内没有 dlg（定时/用户裸触发）→ 返回 null 走 active-main 回落。
+    let E = -1
+    for (let i = events.length - 1; i >= 0; i--) {
+      if (events[i]?.type === 'turn/end') { E = i; break }
+    }
+    if (E < 0) E = events.length - 1
+    let Eprev = -1
+    for (let i = E - 1; i >= 0; i--) {
+      if (events[i]?.type === 'turn/end') { Eprev = i; break }
+    }
     let dlg = null
-    for (let i = events.length - 1; i >= 0 && !dlg; i--) {
+    for (let i = Eprev + 1; i <= E && !dlg; i++) {
       const e = events[i]
       if (e?.type !== 'user/message' && e?.type !== 'agent/inbox/spliced') continue
       if (_isRecallInjection(e)) continue
