@@ -1,3 +1,20 @@
+## [Unreleased] - 2026-12-18 16:1x（dsh-outbox 通知定向反击修：双重白名单防「召回块历史 dlg」误命中致 UI 被切走）
+
+### Fixed
+- **受击修（小龙「下午几次打开 workbuddy 都停在前天会话界面」实证）**：首版 lastDelegationTarget 无来源过滤，把记忆召回注入块（`source.kind=leafbrain-semantic`，【LeafBrain 语义层只读参考】/【记忆层召回】）里**顺带提及的历史委托号** `dlg_0fc632d7…`（12-14 旧契约，workbuddy.conversation_id=cf9a7d5e 旧会话）误当「本会话承接委托」→ 14:04:58 / 14:09:42 会话 0be9a066 的 outbox 通知走 `deeplink workbuddy://chat/cf9a7d5e`（emitted:true, waitError=deeplink_switch_timeout, cardsTried:0）把 WorkBuddy UI 切到前天会话（小龙下午数次打开都是该界面）。根因＝识别模式太宽（任何 dlg_ 字样都算）。修＝**双重白名单**：①来源过滤 `_isRecallInjection`（排除 source.form=recall / kind 含 leafbrain-semantic|leafmem|recall / 文本含【LeafBrain 语义层只读参考】【记忆层召回】【小虾此刻状态】）②形态过滤 `_extractDelegationDlg`（只认 `--delegation <dlg>` / `--contract <dlg>` / 「委托编号：<dlg>」真实命令形态，纯文本提及不算）。
+### Verified
+- 真实会话事件正反例：反例 0be9a066（召回误命中）→ lastDelegationTarget=null PASS；正例 9ecac8e6（真实任务 `--send --delegation dlg_9c7e…`）→ {dlg, cid:73890b8a} PASS；形态单测 2/2；`node --check` SYNTAX_OK；硬链 inode 65740185 一致。
+- DSH 已重启（16:16:04，pid 16989，带 --debug-port=9233 --inspect-port=9231）加载新插件；三端口归属 9229 空（WB 未激活）/9231 by USR1 后 16989/9233 16989。
+
+## [Unreleased] - 2026-12-18（dsh-outbox 通知定向修复：委托会话优先，指标过期不再投错会话）
+
+### Fixed
+- **通知投错会话根治（`src/dsh-outbox/index.mjs`，小龙 12:2x 纠正「应该要投递回原发任务的会话呀」）**：原 `apply()` 的通知恒走 `wb_wake --send --active-main`（读 `~/.workbuddy/memory/active-main-session.json` 指针）——指针停留在 12-16 19:55 的旧主脑会话 `f6d44149`，12-18 12:14 DSH 检查点会话 `9ecac8e6` 完成后自动通知按旧指针投到 `f6d44149`（notify.log 实证 `targetId=f6d44149`），本会话（发起方 `73890b8a`，契约 `dlg_9c7e214415c5c181b185b863` 的 `workbuddy.conversation_id` 正确指向它）未收到。
+  修法＝新增 `lastDelegationTarget(session)`：从会话事件最后一条 `user/message` / `agent/inbox/spliced` 中提取 `dlg_<24hex>`（任务书/调度提醒必带 `--delegation <id>`），读 `~/.dsh/delegations/contracts/<dlg>.json` 的 `workbuddy.conversation_id` 作 `--target`；**优先级＝`config.wbTarget` 显式配置 ＞ 委托契约目标 ＞ `--active-main` 回落**（非委托会话如 R1 巡检哨仍走指针，零影响）。`notify.log` 增 `route`（`delegation`/`active-main`/`config.wbTarget`）与 `delegation` 字段可审计。
+  同时纠偏：`active-main-session.json` 指针已改指向当前主脑会话 `73890b8a`（`supersedes=f6d44149`，备份 backups/02mem/active-main-session.json.bak-20261218-1227）——即使回落分支也投到正确会话。
+### Verified
+- `node --check src/dsh-outbox/index.mjs` SYNTAX_OK；硬链 inode 65740185 一致（`~/.dsh/profiles/desktop/node_modules/@local/dsh-outbox/index.mjs` 同一 inode，DSH 重启/重载后加载即生效）。
+- 待运行态复核：12:29/12:32 DSH 检查点回投后 `notify.log` 新行 `route=delegation`＋`targetId=73890b8a`（若检查点用 `--delegation` 显式回投成功则首投即达；插件通知为同目标双保险）。
 ## [Unreleased] - 2026-12-17（Phase 13 存量代码简洁改造：净 −2,666 行，行为保持）
 
 ### Changed

@@ -31,6 +31,71 @@ export const inject = ['tools']
 const OUTBOX = join(homedir(), '.dsh', 'outbox', 'completions.jsonl')
 const WB_WAKE = join(homedir(), '.workbuddy', 'skills', 'workbuddy-dsh-bridge', 'scripts', 'wb_wake.mjs')
 
+// 🔴 2026-12-18 小龙纠正「应该要投递回原发任务的会话呀」：原通知恒走 --active-main（读指针），
+// 指针过期/主脑换会话未更新时 → 通知投到旧会话（12-18 12:14 实证 targetId=f6d44149 旧主脑）。
+// 修＝**先按「本 DSH 会话承接的委托」定向**：从会话事件里取最后一条 user/message 或
+// agent/inbox/spliced 中出现的 dlg_<24hex>（任务书/调度提醒必带 --delegation <id>），
+// 读 ~/.dsh/delegations/contracts/<id>.json 的 workbuddy.conversation_id 作 --target；
+// 找不到（非委托会话）才回落 --active-main。契约缺失/字段非法一律回落，不阻塞通知。
+// 🔴 2026-12-18 16:0x 反击修（小龙「下午几次打开都停在前天会话界面」）：首版无来源过滤＝
+//   记忆召回注入块（source.kind=leafbrain-semantic）里出现的历史 dlg 被误当「本会话委托」——
+//   14:04/14:09 会话 0be9a066 命中召回里的 dlg_0fc632d7（12-14 旧契约→cf9a7d5e 旧会话）
+//   → wb_wake 走 deeplink workbuddy://chat/cf9a7d5e 把 UI 切到前天会话。修＝双重白名单：
+//   ①来源过滤：只认真实用户输入（非 leafbrain-semantic/recall 注入块，排除 source.form==='recall'
+//     与 kind 含 'semantic'/'recall' 的）；②形态过滤：dlg 必须紧跟 `--delegation`/`--contract`
+//     标记（任务书回投命令行形态）或「委托编号：」行，纯文本顺带提及 dlg 不算。
+const DLG_RE = /dlg_[0-9a-f]{24}/g
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const RECALL_MARK = /【LeafBrain 语义层只读参考|【记忆层召回|source\.kind\s*[=:]\s*['"](leafbrain-semantic|leafmem)/
+
+function _textOfEvent(e) {
+  try {
+    const c = e?.data?.content
+    if (Array.isArray(c)) return c.map(x => x?.text || '').join('\n')
+    return JSON.stringify(e?.data ?? e)
+  } catch { return '' }
+}
+
+function _isRecallInjection(e) {
+  const src = e?.data?.source || {}
+  if (src.form === 'recall') return true
+  const k = String(src.kind || '')
+  if (/leafbrain-semantic|leafmem|recall/.test(k)) return true
+  const t = _textOfEvent(e)
+  return RECALL_MARK.test(t) || t.includes('【小虾此刻状态')
+}
+
+// 只认「委托指令形态」的 dlg：`--delegation <id>` / `--contract <id>` / 「委托编号：<id>」
+function _extractDelegationDlg(txt) {
+  const pats = [/--delegation\s+(dlg_[0-9a-f]{24})/g, /--contract\s+(dlg_[0-9a-f]{24})/g,
+                /委托编号[：:]\s*(dlg_[0-9a-f]{24})/g]
+  let hit = null
+  for (const re of pats) {
+    let m
+    while ((m = re.exec(txt)) !== null) hit = m[1]
+  }
+  return hit
+}
+
+function lastDelegationTarget(session) {
+  try {
+    const events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : []
+    let dlg = null
+    for (let i = events.length - 1; i >= 0 && !dlg; i--) {
+      const e = events[i]
+      if (e?.type !== 'user/message' && e?.type !== 'agent/inbox/spliced') continue
+      if (_isRecallInjection(e)) continue
+      dlg = _extractDelegationDlg(_textOfEvent(e))
+    }
+    if (!dlg) return null
+    const cpath = join(homedir(), '.dsh', 'delegations', 'contracts', dlg + '.json')
+    if (!existsSync(cpath)) return null
+    const c = JSON.parse(readFileSync(cpath, 'utf8'))
+    const cid = c?.workbuddy?.conversation_id || ''
+    return UUID_RE.test(cid) ? { dlg, cid } : null
+  } catch { return null }
+}
+
 function lastAssistantDigest(session) {
   // 🔴 F2 修复（DSH 评审）：真实 Session 类**无 events/history 属性**（事件在私有 log），
   // 公开 API＝snapshotEvents()（dsh-session/src/index.ts:759）。原写法恒 null → 防噪闸吞掉全部记录。
@@ -96,10 +161,16 @@ export function apply(ctx, config = {}) {
           // 🔴 2026-12-12 小龙令「指针应动态」：默认走 --active-main 读动态主脑指针
           // （~/.workbuddy/memory/active-main-session.json，主脑换会话只更新指针文件）；
           // config.wbTarget 显式配置时仍用固定 target（兼容旧任务），但默认不再写死旧会话。
+          // 🔴 2026-12-18 修正（小龙「应该要投递回原发任务的会话」）：**委托会话优先**——
+          // 先按本会话承接的委托契约定向（契约 workbuddy.conversation_id 即发起方会话，
+          // 不受指针过期影响）；契约不可得才回落 --active-main。显式 config.wbTarget 仍最高优先。
           const explicitTarget = config.wbTarget || ''
+          const dlgTarget = explicitTarget ? null : lastDelegationTarget(agent.session)
           const wakeArgs = explicitTarget
             ? [WB_WAKE, msg, '--send', '--target', explicitTarget]
-            : [WB_WAKE, msg, '--send', '--active-main']
+            : dlgTarget
+              ? [WB_WAKE, msg, '--send', '--target', dlgTarget.cid]
+              : [WB_WAKE, msg, '--send', '--active-main']
           const child = spawn(process.execPath, wakeArgs, {
             detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: process.env,
           })
@@ -111,7 +182,10 @@ export function apply(ctx, config = {}) {
             if (code !== 0) stats.notifyFailed++
             try {
               appendFileSync(outboxFile.replace(/completions\.jsonl$/, 'notify.log'),
-                JSON.stringify({ at: new Date().toISOString(), sessionId: sid, code, out: out.slice(0, 300) }) + '\n')
+                JSON.stringify({ at: new Date().toISOString(), sessionId: sid,
+                  route: explicitTarget ? 'config.wbTarget' : (dlgTarget ? 'delegation' : 'active-main'),
+                  ...(dlgTarget ? { delegation: dlgTarget.dlg } : {}),
+                  code, out: out.slice(0, 300) }) + '\n')
             } catch { /* fail-open */ }
           })
           child.unref()
