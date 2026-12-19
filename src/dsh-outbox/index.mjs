@@ -99,32 +99,14 @@ function _extractDelegationDlg(txt) {
 
 function lastDelegationTarget(session) {
   try {
-    // 🔴 2026-12-19 18:2x 确定化（小龙「修了半天怎么还是出错」）：此前三修都靠「从消息文案猜委托编号」
-    // （--delegation / --contract / 委托编号： / 委托dlg_），措辞一变就漏（18:18 第四形态实证）。
-    // 改为**优先读会话归属登记表**（dsh_send 发送成功时写入 session-owners.json：
-    // sessionId → 发起方 workbuddy_conversation，确定性映射，不依赖文案措辞）。
-    // 表里没有（旧会话/非 dsh_send 路径）才回落文案识别。
-    const sid = session?.id
-    if (sid) {
-      try {
-        const of = join(homedir(), '.dsh', 'delegations', 'session-owners.json')
-        if (existsSync(of)) {
-          const owners = JSON.parse(readFileSync(of, 'utf8'))
-          const o = owners[sid]
-          const oc = o?.workbuddy_conversation || ''
-          if (UUID_RE.test(oc)) return { dlg: null, cid: oc, via: 'session-owners' }
-        }
-      } catch { /* 表不可读→回落文案识别 */ }
-    }
+    // 🔴 2026-12-19 19:0x 次序纠偏（小龙「还会不会该发别的会话的发到这里」复查）：
+    // 之前 owners 表**先于**轮级 dlg：同一 DSH 会话被多 WB 会话复用时（实证 3c187aa4 被
+    // cf9a7d5e＋d8a38024 共用）owners[sid] 只有单值、后发覆盖，会把 A 发起的那一轮通知
+    // 投给 B。改回**轮级 dlg 最硬证据优先**（那一条 user/message 就是本轮发起者），
+    // owners 仅作会话级兜底且**必须唯一 owner** 才采信（多 owner＝歧义→不猜→回落 active-main）。
     const events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : []
-    // 🔴 2026-12-18 16:4x 并发修（小龙「两个或更多 WB 会话同时派 DSH 干活会不会乱」）：
-    // 旧版「全会话倒扫最后一个 dlg」在**复用会话**下必错——同一 DSH 会话被多个 WB 会话
-    // 先后/交替派活（实证 session-3c187aa4 被 d8a38024＋cf9a7d5e 两 WB 会话复用，49 轮），
-    // 倒扫取的是「全历史最后一个 dlg」而非「刚刚结束这一轮的发起委托」→ 通知投错 WB 会话
-    // （真跑对照：近 15 轮 9 轮分歧）。
-    // 修＝**按轮作用域**：只取刚结束这一轮（上一个 turn/end 之后 → 本 turn/end 为止）内
-    // 第一条非召回注入的委托 dlg（正向扫描＝轮发起者；轮中后段 splice 的是下一轮排队，
-    // 不算本轮）。轮内没有 dlg（定时/用户裸触发）→ 返回 null 走 active-main 回落。
+    // ① 轮级 dlg：只扫刚结束这一轮（上个 turn/end 之后 → 本 turn/end 为止）正向第一条
+    //    非召回注入的委托 dlg（轮发起者）；轮内无 dlg（定时/裸触发）→ 走 ②
     let E = -1
     for (let i = events.length - 1; i >= 0; i--) {
       if (events[i]?.type === 'turn/end') { E = i; break }
@@ -141,12 +123,35 @@ function lastDelegationTarget(session) {
       if (_isRecallInjection(e)) continue
       dlg = _extractDelegationDlg(_textOfEvent(e))
     }
-    if (!dlg) return null
-    const cpath = join(homedir(), '.dsh', 'delegations', 'contracts', dlg + '.json')
-    if (!existsSync(cpath)) return null
-    const c = JSON.parse(readFileSync(cpath, 'utf8'))
-    const cid = c?.workbuddy?.conversation_id || ''
-    return UUID_RE.test(cid) ? { dlg, cid } : null
+    if (dlg) {
+      const cpath = join(homedir(), '.dsh', 'delegations', 'contracts', dlg + '.json')
+      if (existsSync(cpath)) {
+        const c = JSON.parse(readFileSync(cpath, 'utf8'))
+        const cid = c?.workbuddy?.conversation_id || ''
+        if (UUID_RE.test(cid)) return { dlg, cid, via: 'turn-dlg' }
+      }
+    }
+    // ② 会话级归属（dsh_send 发送成功时登记）：仅**唯一 owner** 时采信；
+    //    多 owner（复用会话）＝歧义，不猜（回落 ③ active-main，--no-switch 不抢界面）
+    const sid = session?.id
+    if (sid) {
+      try {
+        const of = join(homedir(), '.dsh', 'delegations', 'session-owners.json')
+        if (existsSync(of)) {
+          const owners = JSON.parse(readFileSync(of, 'utf8'))
+          const o = owners[sid]
+          if (o) {
+            const raw = Array.isArray(o.workbuddy_conversations) && o.workbuddy_conversations.length
+              ? o.workbuddy_conversations
+              : (o.workbuddy_conversation ? [o.workbuddy_conversation] : [])
+            const uniq = [...new Set(raw)].filter(x => UUID_RE.test(x))
+            if (uniq.length === 1) return { dlg: null, cid: uniq[0], via: 'session-owners' }
+            // uniq>1 → 歧义：不猜；uniq=0 → 无归属：回落
+          }
+        }
+      } catch { /* 表不可读→回落 */ }
+    }
+    return null
   } catch { return null }
 }
 
@@ -230,7 +235,7 @@ export function apply(ctx, config = {}) {
             ? [WB_WAKE, msg, '--send', '--target', explicitTarget]
             : dlgTarget
               ? [WB_WAKE, msg, '--send', '--target', dlgTarget.cid]
-              : [WB_WAKE, msg, '--send', '--active-main', '--no-deeplink']
+              : [WB_WAKE, msg, '--send', '--active-main', '--no-deeplink', '--no-switch']
           const child = spawn(process.execPath, wakeArgs, {
             detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: process.env,
           })
