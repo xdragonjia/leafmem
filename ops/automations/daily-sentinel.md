@@ -12,7 +12,7 @@
 
 <task>
 依次只读检查：
-1. MCP 在线：确认 leafmem-mcp 进程存活，记录 PID。
+1. 服务在线：确认 `leafmem-agent.js serve` 进程存活（`pgrep -f "leafmem-agent.js serve"`；旧名 leafmem-mcp 已不匹配，2026-12-19 订正），记录 PID；或 HTTP 探活 3377/health（200/401＝在线）。
 2. 存储健康：~/.leafmem/memory.sqlite 存在且可读写，记录容量；统计记忆条数。
 3. canary 召回（🔴 2026-09-04 CLI-first）：自动化调度会话中 MCP 直连工具恒不可用
    （一次性自动化实测 direct=absent，5.5.1/5.5.3 一致——工具被塞进 deferred 索引且

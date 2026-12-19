@@ -71,7 +71,7 @@ daily md 曾被两个执行器回流：
 |---|---|
 | 保留 | **带 `chunk.span` 的 v3 版**（可溯源、可精确回定位）。反向保留会丢溯源能力 |
 | 删除 | legacy 版。`weekly_scan.py` 已算好 `keep_id` / `drop_ids`，照用 |
-| 前置 | 与步骤 2.0 同一硬门禁——**先存档（VERIFY=OK）再删**；删前 `archive_and_purge.py` 归档 |
+| 前置 | 与步骤 2.0 同一硬门禁——**先存档（VERIFY=OK）再删**；删前 `~/projects/leafmem/ops/archive_and_purge.py` 归档（2026-12-19 B291 归位产品 ops/） |
 | 判据 | `len(executor_dups) == 0`，必须写进周报 |
 
 ### 1.5 架构侧：统一写入口 > 兜底拦截

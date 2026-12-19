@@ -18,3 +18,4 @@ __pycache__/
 ops/skills/leafmem-maintenance/runs/
 ops/dsh-plugin/node_modules/
 .leafmem/
+ops/runs/

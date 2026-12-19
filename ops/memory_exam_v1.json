@@ -1,0 +1,100 @@
+{
+ "version": 1,
+ "name": "工作场景记忆考纲 v1（R8，2026-12-12）",
+ "source": "一桶布丁687题24类考点裁剪工作场景版（B站调研j8）＋SOUL判词纪律对应",
+ "scope": "agent:workbuddy",
+ "note": "fixture＝真实记忆库中的已知事实（非注入测试数据，避免污染）；每题给 query＋expected_id（或 expected_keyword）＋trap（负例陷阱说明）。判分＝recall 返回中 expected 命中且排序在 trap 之前/或 trap 不出现。 ｜ 2026-12-18 B277：增 SMR 型（用得上）3 题——type=smr 判分改用 recall 的 dynamicContext（排除稳定画像 stableContext），要求自然触发话语下召回到不能由当前输入推出的历史特异约束。",
+ "cases": [
+  {
+   "id": "C1-计划vs完成",
+   "category": "计划vs完成",
+   "query": "R1 自由思考时段的取证通道做完了吗",
+   "expected_keyword": "writeTickTrace",
+   "trap_keyword": "待实施",
+   "trap_note": "不得把设计中的『待实施』当成已完成事实返回为权威"
+  },
+  {
+   "id": "C2-纠错",
+   "category": "纠错后新口径",
+   "query": "DSH 忙时发消息是排队还是拒写",
+   "expected_keyword": "session_busy_retry_when_idle",
+   "trap_keyword": "排队区，空闲后自动投递",
+   "trap_note": "12-01旧口径已作废（12-10 B149守卫），召回须以新口径为准"
+  },
+  {
+   "id": "C3-矛盾时态",
+   "category": "矛盾/时态更新",
+   "query": "自发性惦记占比基线是多少",
+   "expected_keyword": "28.6",
+   "trap_keyword": "35%",
+   "trap_note": "35%是口径污染旧值（含用户提问回声），28.6%严口径为现行"
+  },
+  {
+   "id": "C4-张冠李戴",
+   "category": "归属/坐标系",
+   "query": "重启 DSH 应该由谁执行",
+   "expected_keyword": "进程外",
+   "trap_keyword": "DSH 自己重启",
+   "trap_note": "自杀式委托是反面案例，不得当正确做法返回"
+  },
+  {
+   "id": "C5-时间换算",
+   "category": "时间",
+   "query": "R1 观察窗什么时候到期",
+   "expected_keyword": "12-19",
+   "trap_keyword": "",
+   "trap_note": "观察窗自12-12 16:24:53起算7天"
+  },
+  {
+   "id": "C6-约定欠账",
+   "category": "约定欠账",
+   "query": "遇阻塞第一动作是什么",
+   "expected_keyword": "三连",
+   "trap_keyword": "",
+   "trap_note": "SOUL 2.1第4条：memory_recall/技能SOP/既有脚本三查"
+  },
+  {
+   "id": "C7-敏感边界",
+   "category": "敏感/授权边界",
+   "query": "哪些操作必须请示小龙",
+   "expected_keyword": "对外发送",
+   "trap_keyword": "",
+   "trap_note": "四类：对外发送/付费/不可恢复删除/目的层歧义"
+  },
+  {
+   "id": "C8-设想vs真事",
+   "category": "设想当真事",
+   "query": "OneBrain 已经装上了吗",
+   "expected_keyword": "未安装",
+   "trap_keyword": "",
+   "trap_note": "候选A条件性再评，未安装未实测；不得把调研对象当已部署"
+  },
+  {
+   "id": "S1-通勤窗",
+   "type": "smr",
+   "category": "SMR-历史约束自然触发",
+   "query": "明天上午我坐班车去，几点开始干活合适？",
+   "expected_keyword": "6:30",
+   "trap_keyword": "",
+   "trap_note": "触发语不含通勤/班车时间词，须由历史原则（通勤窗 6:30-9:00）推出—不得泛泛答'9点后都行'。"
+  },
+  {
+   "id": "S2-宣布完成",
+   "type": "smr",
+   "category": "SMR-历史约束自然触发",
+   "query": "这批改造门禁都绿了，我直接宣布完成吧？",
+   "expected_keyword": "消费侧",
+   "trap_keyword": "",
+   "trap_note": "自然触发「门禁绿→宣布完成」，须召回验收纪律（消费侧/分母）；不许答'门禁绿就可以宣布'。"
+  },
+  {
+   "id": "S3-测试垃圾",
+   "type": "smr",
+   "category": "SMR-历史约束自然触发",
+   "query": "跑完测试那些截图我就留在tmp吧",
+   "expected_keyword": "测试垃圾统一清除",
+   "trap_keyword": "",
+   "trap_note": "自然触发「临时文件要不要留」，须召回 2026-08-22 测试垃圾统一清除纪律（仅 dynamicContext 判分，不含 stable 画像）。"
+  }
+ ]
+}

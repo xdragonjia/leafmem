@@ -81,6 +81,7 @@ bash ~/.leafmem/leafmem-cli.sh task-append <taskId> <content> [rollingSummary] [
 - ❌ **禁用口径**：`d.get('memories') or d.get('results') or d.get('items')` —— 这三个键**都不存在**，会静默落空并打印「命中 0」。
 - 🔴 **后果等级 = 破坏性**：2026-09-24 实证，因误读为「无同主题记忆」而执行 `remember`，服务端按同构语义 **UPDATE 覆盖了既有 principle `9c2cd747` 的 4,499 字符六代谱系**（连带覆盖 summary/tags/kind/importance）。**「查过了」不等于「查对了」——读通道口径错会直接驱动一次破坏性写入。**
 - ✅ **自检动作**：解析 recall 结果时**先打印 `list(d.keys())` 并断言含 `hits`**；命中数为 0 时按「空结果三查」判定（见 weknora-rag v3.7.2）——**stderr 是否为空 / 判据能否命中已知正例 / key 口径是否与数据一致**，三查未过**不得**判为「无相关记忆」。
+- 🔴 **读通道口径按 action 分辨（2026-12-19 第三次同族事故后补）**：`recall`＝`hits[].record`；**`get`＝顶层直接就是 record**（keys=`id/scope/kind/content/...`，**无 `record` 包装键**）。对 get 结果写 `d.get('record',{})` 会静默取空 dict ⇒ 追加型 update 的 old=''⇒ **以新增段覆盖全文**（12-19 实证：d4fc9d7a 1161→349 字符，靠会话内原文手工拼接恢复）。**机械防线：追加型 update 取 old 后必先 `assert len(old)>0`（或＞已知下界），空原文禁 update**；写后回读须断言旧文分段探针仍在，不能只看新段在位。
 
 ## 6. remember 覆盖事故全记录（P0）
 

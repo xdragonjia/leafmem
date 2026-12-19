@@ -1,6 +1,6 @@
 ---
 name: leafmem-maintenance
-version: "1.17.0"
+version: "1.17.1"
 agent_created: true
 author: xiaoxia
 description: >
@@ -60,7 +60,7 @@ description: >
 
 **检查项**：
 
-- pgrep -f leafmem-mcp 确认 MCP 在线
+- 确认服务在线：`pgrep -f "leafmem-agent.js serve"`（launchd `com.leafmem.agent`）或 HTTP 探活 `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3377/health`（200/401＝在线；🔴 旧名 leafmem-mcp 已不匹配现行进程，2026-12-19 B291 订正）
 - ls -lh ~/.leafmem/memory.sqlite 记录容量
 - sqlite3 统计 scope=agent:workbuddy 的 memory_items 总数与 FTS 行数，二者应一致
 - memory_recall(action="recall", message="leafmem scope 纪律") canary 验证应命中已知条目

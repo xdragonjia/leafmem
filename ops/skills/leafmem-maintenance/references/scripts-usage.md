@@ -116,3 +116,20 @@ SELECT (SELECT COUNT(*) FROM memory_items) = (SELECT COUNT(*) FROM memory_items_
 ```
 
 2026-11-23 周检按 id 口径复算：`fts_orphan_by_id=0`、`mi_missing_in_fts=0`、两侧 8190 一致。
+
+
+## ops/ 维护活体（2026-12-19 B291 归位，原 leafmem-productization/scripts/）
+
+🔴 以下工具属产品 ops/ 层（跨项目活体，周检 DB prompt＋0400 编排消费），非本技能 scripts/；用法摘要在此，完整判据在脚本内。
+
+| 工具 | 职责 | 消费方 |
+|---|---|---|
+| `ops/collect_canary_data.py` | 周检一次性采集（环境+库统计+FTS+observation+hygiene 合一，1 次调用防 80 次阈值） | leafmem-canary-weekly 步骤1 |
+| `ops/memory_hygiene_check.py` | 存放卫生守卫（superseded 累计/悬空指针/FTS 孤儿/归档缺失/quick_check），结果落 `ops/runs/hygiene-check.json`；exit 0 静默/1 推送 | 周检卫生守卫段＋collect_canary 内置 |
+| `ops/archive_and_purge.py` | 删除前强制归档（JSON.gz 全字段+sha256）＋三道前置门禁；结果落 `ops/runs/e5-purge-result.json`；删除须小龙确认 | 周检/step4bc 删除通道 |
+| `ops/restore_archive.py` | 归档回滚通道（`<archive.json.gz> [--apply]`，默认清失效标记） | archive_and_purge 配套 |
+| `ops/persona_convergence_gate.py` | 人格容量闸（growth≤40/belief 证据链/tentative 停滞>7天告警） | automation-0400 Phase4.8 ① |
+| `ops/memory_exam.py`（＋`memory_exam_v1.json` fixture 同目录） | 记忆考纲基线（DQA 8 题＋SMR 3 题，recall vs 朴素对照） | automation-0400 Phase4.8 ② |
+| `ops/belief_evidence_relay.py` | R3 信念递送（真实任务回执递给待验证判断，读 mission checkpoints/BACKLOG） | automation-0400 Phase4.8 ⑤ |
+| `ops/persona_cluster_map_v2.json` | R2 收敛聚类映射现势版（v1 已归 runs/legacy-scripts-20261022/） | 人工收敛回路参照 |
+| `ops/phase13-screen.mjs` | Phase13 候选筛选器（golden 沉淀版＝ops/phase13-golden.mjs） | 存量简洁改造复跑 |
