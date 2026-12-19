@@ -1,3 +1,11 @@
+## [Unreleased] - 2026-12-19（UPS 双钩子覆盖根治：安装器不再在聚合器已含 leafmem 时追加独立 UserPromptSubmit 条目）
+
+### Fixed
+- **开场注入被静默吞掉（12-19 会话现场取证）**：宿主 `aggregateSettledResults` 对多个 hook 的 `hookSpecificOutput` 做对象展开（`{...acc, ...cur}`），`additionalContext` 同名 key 后者覆盖前者。`~/.workbuddy/settings.json` 自 12-03 起 UserPromptSubmit 同时挂着聚合器 `user_prompt_hooks_agg.py`（开场双动作/资产地图/本体提醒/落地闸/LeafMem recall 五合一）与一条独立 `leafmem-hooks.mjs` 条目（安装器 `mergeHooks` 只剔除 `leafmem-hooks.mjs` 自身条目、不识别聚合器已打包它）→ 后者跑在后、整包覆盖聚合器输出，12-19 会话首轮「开场双动作」注入从未到达模型。
+  修复：`src/agents/hooks.ts` `mergeHooks` 改为 async 并新增 `entryBundlesLeafmem()`——遍历既有 UserPromptSubmit 条目引用脚本文件内容，若含 `leafmem-hooks.mjs` 标记（＝聚合器已含）则不再追加独立条目；其余事件（SessionStart/Stop）照常安装。宿主侧已手工移除 settings.json 中重复条目（备份 `backups/00system/ups-dualhook-fix-20261219/settings.json.before`），单条聚合器实跑输出 10,935 字符、开场双动作位于第 0 字符、五路注入齐全。
+### Verified
+- 安装器回归 `test/agent-install.test.ts` 新增「聚合器已含 leafmem 时不得追加独立 UPS」：回退修复态红（`not ok 8` 聚合器已含 leafmem 时不得再追加独立 UPS 条目）→修复态绿；全量 `npm test` 517 tsx pass（+14/22/24/10 mjs 全绿）；`npm run check`/`build`/`audit` 全 0。
+
 ## [Unreleased] - 2026-12-19（控制台「惦记」表排序修正：createdAt 降序，从近到远）
 
 ### Fixed

@@ -134,7 +134,7 @@ export async function installHostHooks(
   // 3. Merge into settings.json.
   const settings = await readJson(settingsPath);
   const existingHooks = isObject(settings.hooks) ? (settings.hooks as Record<string, unknown>) : {};
-  const nextHooks = mergeHooks(existingHooks, block);
+  const nextHooks = await mergeHooks(existingHooks, block, home);
   const changed = JSON.stringify(nextHooks) !== JSON.stringify(existingHooks);
   if (changed) {
     settings.hooks = nextHooks;
@@ -166,17 +166,47 @@ function buildHooksBlock(scriptPath: string, scopeId: string): Record<string, un
  * command references leafmem-hooks.mjs (stale / relocated), then append the
  * fresh one.
  */
-function mergeHooks(
+async function mergeHooks(
   existing: Record<string, unknown>,
   leafmemBlock: Record<string, unknown[]>,
-): Record<string, unknown> {
+  home = homedir(),
+): Promise<Record<string, unknown>> {
   const next: Record<string, unknown> = { ...existing };
   for (const [event, entries] of Object.entries(leafmemBlock)) {
     const prior = Array.isArray(next[event]) ? [...(next[event] as unknown[])] : [];
     const withoutLeafmem = prior.filter((entry) => !entryReferencesLeafmem(entry));
-    next[event] = [...withoutLeafmem, ...entries];
+    // 🔴 2026-12-19 覆盖事故根修：宿主的 aggregateSettledResults 对多个 hook 的
+    // hookSpecificOutput 做对象展开（{...acc, ...cur}），additionalContext 同名 key
+    // 后者覆盖前者。若现有配置已由聚合器（如 user_prompt_hooks_agg.py）把
+    // leafmem-hooks.mjs 作为子钩子统一输出，再单独追加一条 leafmem UPS 条目会
+    // 覆盖掉聚合器的「开场双动作＋资产地图＋本体提醒」整块注入（实证：12-03 起
+    // 双条并存，12-19 会话首轮开场注入被静默吞掉，模型从未收到）。
+    // 判据＝现存条目引用的脚本文件内容含 leafmem-hooks 标记 → 已聚合，不再加独立 UPS。
+    const aggregated = event === "UserPromptSubmit" && (await prior.some((entry) => entryBundlesLeafmem(entry, home)));
+    next[event] = aggregated ? prior : [...withoutLeafmem, ...entries];
   }
   return next;
+}
+
+/** 现存 hook 条目指向的脚本文件内容是否已包含 leafmem-hooks（＝聚合器模式）。 */
+async function entryBundlesLeafmem(entry: unknown, home = homedir()): Promise<boolean> {
+  if (!isObject(entry)) return false;
+  const hooks = Array.isArray(entry.hooks) ? entry.hooks : [];
+  for (const h of hooks) {
+    const cmd = isObject(h) ? h.command : undefined;
+    if (typeof cmd !== "string") continue;
+    for (const token of cmd.split(/\s+/)) {
+      if (!/\.(py|mjs|js|sh)$/.test(token)) continue;
+      const abs = token.startsWith("/") ? token : join(home, token);
+      try {
+        const body = await readFile(abs, "utf8");
+        if (body.includes(LEAFMEM_HOOK_MARKER)) return true;
+      } catch {
+        // 脚本不存在/不可读 → 该条目不算聚合器，按普通条目处理
+      }
+    }
+  }
+  return false;
 }
 
 function entryReferencesLeafmem(entry: unknown): boolean {

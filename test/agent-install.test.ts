@@ -325,3 +325,33 @@ function execFileAsync(file: string, args: string[]): Promise<string> {
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
+test("installer does not add standalone leafmem UPS hook when an aggregator already bundles it (2026-12-19 coverage incident)", async () => {
+  const root = await mkdtemp(join(tmpdir(), "leafmem-agent-agg-ups-"));
+  const storagePath = join(root, "memory.sqlite");
+  const mcpPath = join(root, "leafmem-mcp.js");
+  try {
+    await mkdir(join(root, ".workbuddy"), { recursive: true });
+    await writeFile(join(root, ".workbuddy", "SOUL.md"), "- Soul.\n", "utf8");
+    // 模拟：宿主的 UPS 已有聚合器脚本（内容引用 leafmem-hooks.mjs 作为子钩子）
+    const aggPath = join(root, "agg.py");
+    await writeFile(aggPath, "# aggregator\nSUBHOOKS = ['leafmem-hooks.mjs', 'assets_map_hook.py']\n", "utf8");
+    await writeFile(
+      join(root, ".workbuddy", "settings.json"),
+      JSON.stringify({
+        hooks: {
+          UserPromptSubmit: [{ hooks: [{ type: "command", command: `/usr/bin/python3 ${aggPath}`, timeout: 30 }] }],
+        },
+      }, null, 2),
+      "utf8",
+    );
+    await runInstaller("workbuddy", root, storagePath, mcpPath);
+    const settings = JSON.parse(await readFile(join(root, ".workbuddy", "settings.json"), "utf8"));
+    const ups = settings.hooks.UserPromptSubmit as unknown[];
+    assert.equal(ups.length, 1, "聚合器已含 leafmem 时不得再追加独立 UPS 条目（否则覆盖聚合器整包注入）");
+    assert.match(JSON.stringify(ups), /agg\.py/);
+    assert.ok(settings.hooks.SessionStart.length === 1 && settings.hooks.Stop.length >= 1, "其余事件照常安装");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
