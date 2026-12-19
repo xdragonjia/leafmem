@@ -464,6 +464,22 @@ export function isClosedLesson(content) {
   return DONE.test(s) && !OPEN.test(s)
 }
 
+// 🔴 2026-12-19 22:4x 根因修（小龙「还会不会…」后 22:00 R1 检查点报告 §7.2 冲突：
+// 回声 g-zx5b7i 12-19 14:35/15:05 两轮 seat=deepen 证伪 §三「回声不触发 deepen」）：
+// 触发链＝tick 把「占位 nextOpening」当成了真实的深化信号——
+//  ①hasDeepenSignal: t.nextOpening && text.includes(intent[:30]) ← 占位也算
+//  ②rotation hint: rel.nextOpening → deepenHint 下轮再进 ③deepen-hint 素材
+// 占位文案（purpose-manager.ts:546 `[待补开口线索] 本条惦记写入时未给下次开口线索…`）
+// 按 B236 R5 语义＝「结构化缺口标记（未给线索）」不是「线索」。
+// 修＝isRealOpening 判据一处定义三处用（hasDeepenSignal/rotation/deepenHint 读取/展示），
+// 占位不算信号 → 回声 goal 不再靠占位撑 deepen 座；真实 nextOpening 的 goal 深化不受影响。
+export function isRealOpening(opening) {
+  const s = String(opening ?? '').trim()
+  if (!s) return false
+  if (s.startsWith('[待补开口线索]')) return false
+  return true
+}
+
 export function selectRelevantThoughts(thoughts, message, { limit = 3 } = {}) {
   const query = lexicalTokens(message)
   if (!query.size) return []
@@ -509,7 +525,7 @@ export function renderSoulBlock(persona, thoughts, budget = 420, message = '') {
     for (const t of ts) {
       // 🔴 B140 评审 Y6：nextOpening 源头放宽到 240 后，展示层必须同步 slice，
       // 否则单行数百字→预算判断 break→整个惦记段静默消失（守卫外缝隙）。
-      const line = `- ${String(t.text ?? '').slice(0, 60)}${t.nextOpening ? `（下次：${String(t.nextOpening).slice(0, 60)}）` : ''}`
+      const line = `- ${String(t.text ?? '').slice(0, 60)}${isRealOpening(t.nextOpening) ? `（下次：${String(t.nextOpening).slice(0, 60)}）` : ''}`
       if (text.length + dailyLines.join('\n').length + line.length + 1 <= budget) dailyLines.push(line)
       else break
     }
@@ -623,7 +639,7 @@ export function apply(ctx, config) {
           for (let i = tl.length - 1; i >= 0; i--) {
             try {
               const r = JSON.parse(tl[i])
-              if (r.rotation && r.rotation.reason === 'deepen' && r.rotation.hint) { deepenHint = r.rotation.hint; break }
+              if (r.rotation && r.rotation.reason === 'deepen' && isRealOpening(r.rotation.hint)) { deepenHint = r.rotation.hint; break }
               if (r.outcome === 'selected' || r.outcome === 'rotated') break // 只看最近一次思考轮
             } catch { /* 坏行跳过 */ }
           }
@@ -1287,7 +1303,7 @@ export function apply(ctx, config) {
         // ＋过程信号（deepenHint/nextOpening）即合格，静态首选非该 goal 时也能触发。
         // 🔴 H-B 修：空席沿优先序降级（深化→覆盖→探索→静态），非直跳 static。
         let pick = null, seat = 'static'
-        const hasDeepenSignal = (c) => deepenHint || thoughts.some(t => t.nextOpening && String(t.text ?? '').includes(String(c.g.intent ?? '').slice(0, 30)))
+        const hasDeepenSignal = (c) => deepenHint || thoughts.some(t => isRealOpening(t.nextOpening) && String(t.text ?? '').includes(String(c.g.intent ?? '').slice(0, 30)))
         const deepenCand = scoredCandidates.find(c => {
           const st = readTickStreak(cfg, c.g.id)
           return st >= 1 && st < 3 && hasDeepenSignal(c)
@@ -1318,7 +1334,7 @@ export function apply(ctx, config) {
           } else if (streak >= 1) {
             // 深化通道（反打转层②）：卫冕第 2-3 轮注入 nextOpening 供下轮素材偏置
             const rel = thoughts.find(t => String(t.text ?? '').includes(String(pick.g.intent ?? '').slice(0, 30)))
-            if (rel && rel.nextOpening) rotation = { from: pick.g.id, to: pick.g.id, streak, reason: 'deepen', hint: String(rel.nextOpening).slice(0, 200) }
+            if (rel && isRealOpening(rel.nextOpening)) rotation = { from: pick.g.id, to: pick.g.id, streak, reason: 'deepen', hint: String(rel.nextOpening).slice(0, 200) }
           }
         }
         if (pick) sel.selected = pick.g
