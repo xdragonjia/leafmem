@@ -30,6 +30,21 @@ export const inject = ['tools']
 
 const OUTBOX = join(homedir(), '.dsh', 'outbox', 'completions.jsonl')
 const WB_WAKE = join(homedir(), '.workbuddy', 'skills', 'workbuddy-dsh-bridge', 'scripts', 'wb_wake.mjs')
+const PENDING_NOTIFY = join(homedir(), '.dsh', 'outbox', 'pending-notify.jsonl')
+const NOTIFY_RETRY = join(homedir(), '.workbuddy', 'skills', 'workbuddy-dsh-bridge', 'scripts', 'notify_retry.mjs')
+
+// 🔴 2026-12-19 18:4x 送达补漏（小龙「我要的是彻底解决问题」）：路由已对，但目标会话「忙」时
+// wb_wake 返回 session_busy_retry_when_idle（code 3）后**直接丢弃无重试**（当日 10:28:43、
+// 10:33:15 实证两条通知就这么丢了——12-19 扫描：41 条近期通知 11 条 busy 丢单）。
+// 修＝busy/并发锁这类**瞬时失败**写 pending-notify.jsonl（append-only 队列）并拉起
+// notify_retry.mjs（独立进程，30min TTL 内退避重试；成功/永久失败/超时记 notify.log）。
+function spawnNotifyRetry() {
+  try {
+    if (!existsSync(NOTIFY_RETRY)) return
+    const c = spawn(process.execPath, [NOTIFY_RETRY], { detached: true, stdio: 'ignore', env: process.env })
+    c.unref()
+  } catch { /* fail-open */ }
+}
 
 // 🔴 2026-12-18 小龙纠正「应该要投递回原发任务的会话呀」：原通知恒走 --active-main（读指针），
 // 指针过期/主脑换会话未更新时 → 通知投到旧会话（12-18 12:14 实证 targetId=f6d44149 旧主脑）。
@@ -153,6 +168,8 @@ function lastAssistantDigest(session) {
 
 export function apply(ctx, config = {}) {
   const outboxFile = config.outboxFile || OUTBOX
+  // 重启后续送：上次残留的 pending 队列由重试器接管
+  try { if (existsSync(PENDING_NOTIFY) && readFileSync(PENDING_NOTIFY, 'utf8').trim()) spawnNotifyRetry() } catch { /* fail-open */ }
   const debounceMs = config.debounceMs ?? 60_000
   const notify = config.notify !== false // 默认尽力通知；可关
   const lastStatus = new Map()   // agentId -> 'running'|'idle'
@@ -227,9 +244,21 @@ export function apply(ctx, config = {}) {
               appendFileSync(outboxFile.replace(/completions\.jsonl$/, 'notify.log'),
                 JSON.stringify({ at: new Date().toISOString(), sessionId: sid,
                   route: explicitTarget ? 'config.wbTarget' : (dlgTarget ? 'delegation' : 'active-main'),
-                  ...(dlgTarget ? { delegation: dlgTarget.dlg } : {}),
+                  ...(dlgTarget ? { delegation: dlgTarget.dlg, via: dlgTarget.via || undefined } : {}),
                   code, out: out.slice(0, 300) }) + '\n')
             } catch { /* fail-open */ }
+            // 🔴 瞬时失败入重试队列（busy＝目标会话正在跑 turn / 并发锁超时）；永久失败不重试
+            if (code !== 0 && /session_busy_retry_when_idle|wake_lock_timeout/.test(out)) {
+              try {
+                appendFileSync(PENDING_NOTIFY, JSON.stringify({
+                  at: new Date().toISOString(), sessionId: sid, argv: wakeArgs,
+                  route: explicitTarget ? 'config.wbTarget' : (dlgTarget ? 'delegation' : 'active-main'),
+                  ...(dlgTarget ? { delegation: dlgTarget.dlg } : {}),
+                  attempts: 0, nextAt: Date.now() + 15000, ttlAt: Date.now() + 30 * 60 * 1000,
+                }) + '\n', 'utf8')
+                spawnNotifyRetry()
+              } catch { /* fail-open */ }
+            }
           })
           child.unref()
         } catch { stats.notifyFailed++ }
