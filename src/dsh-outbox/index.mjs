@@ -65,10 +65,15 @@ function _isRecallInjection(e) {
   return RECALL_MARK.test(t) || t.includes('【小虾此刻状态')
 }
 
-// 只认「委托指令形态」的 dlg：`--delegation <id>` / `--contract <id>` / 「委托编号：<id>」
+// 只认「委托指令形态」的 dlg：
+// ①--delegation <id> ②--contract <id> ③「委托编号：<id>」
+// ④自然中文写法「委托dlg_<id>」「委托编号dlg_<id>」「委托契约 dlg_<id>」（2026-12-19 18:18 实证：
+//   c190cf79 收到的建点指令写「核验委托dlg_1766fa…评审完成」，前三形都不中 → 回落主脑指针误投）
+// 仍以非召回注入为前置（_isRecallInjection 过滤 recall/semantic 块，防历史提及误命中）。
 function _extractDelegationDlg(txt) {
   const pats = [/--delegation\s+(dlg_[0-9a-f]{24})/g, /--contract\s+(dlg_[0-9a-f]{24})/g,
-                /委托编号[：:]\s*(dlg_[0-9a-f]{24})/g]
+                /委托编号[：:]\s*(dlg_[0-9a-f]{24})/g,
+                /委托(?:编号|契约)?\s*[：:]?\s*(dlg_[0-9a-f]{24})/g]
   let hit = null
   for (const re of pats) {
     let m
