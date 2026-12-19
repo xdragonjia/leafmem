@@ -321,7 +321,7 @@ Single-scope state (persona / drives / thoughts / goals). Reads accept GET (`?sc
 | `/v1/purpose/persona/growth` | `POST` | Append persona growth (trait + evidence) |
 | `/v1/purpose/persona/belief` | `POST` | Add/revise a persona belief（见下） |
 | `/v1/purpose/persona/verify` | `POST` | Verify belief revision-chain integrity → `{ok,total,errors}` |
-| `/v1/purpose/thoughts` | `GET`/`POST` | List pending thoughts |
+| `/v1/purpose/thoughts` | `GET`/`POST` | List pending thoughts（排序：`createdAt` 降序，从近到远；同刻按 `hits` 降序 tiebreak） |
 | `/v1/purpose/thought` | `POST` | Add thought（fragment → 422） |
 | `/v1/purpose/goals` | `GET`/`POST` | List goal pool |
 | `/v1/purpose/select` | `POST` | Score & select goal from materials; response `goals` sorted by score desc (B130 rankGoals, fallback takes 2nd-best); audit-source goals ×1.5 (> learning ×1.35) |

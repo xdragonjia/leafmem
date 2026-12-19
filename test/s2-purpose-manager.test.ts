@@ -663,3 +663,25 @@ test("purpose state enumeration survives >5000 newer records (2026-12-14)", asyn
   const thoughts = await pm.listThoughts();
   assert.ok(thoughts.some((x) => x.id === t!.id), "旧 thought 跌出 5000 窗口后仍须可枚举（修前静默丢失）");
 });
+
+// 2026-12-19 小龙截图：控制台「惦记」表顺序乱（后端按 hits 降序，时间列不单调）。
+// 裁定：列表按 createdAt 降序（从近到远），hits 仅同刻 tiebreak（B154「热度≠有效性」同口径）。
+test("listThoughts: createdAt desc (newest first), hits only breaks ties", async () => {
+  const base = Date.now();
+  let clock = base - 3 * 86_400_000;
+  const memory = createLeafMem({ store: new InMemoryStore(), now: () => new Date(clock) });
+  const pm = new PurposeManager(memory, scope);
+  const expiresAt = base + 7 * 86_400_000;
+  const mk = async (thoughtId: string, content: string, hits: number, atMs: number) => {
+    clock = atMs;
+    await memory.remember({
+      scope, kind: "thought", content, summary: `惦记｜${content.slice(0, 20)}`, tags: ["thought"],
+      metadata: { thoughtId, thoughtHits: hits, expiresAt }, dedupe: false,
+    });
+  };
+  await mk("t-old-high-hits", "旧惦记但被反复提及 hits 最高，不得因此排第一。", 9, base - 3 * 86_400_000);
+  await mk("t-mid", "中间时间写入的惦记。", 1, base - 2 * 86_400_000);
+  await mk("t-new", "最新写入的惦记 hits 最低，排最前。", 1, base - 60_000);
+  const list = await pm.listThoughts();
+  assert.deepEqual(list.map((x) => x.id), ["t-new", "t-mid", "t-old-high-hits"], "须 createdAt 降序（从近到远），禁 hits 抢序");
+});

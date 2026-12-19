@@ -1,3 +1,10 @@
+## [Unreleased] - 2026-12-19（控制台「惦记」表排序修正：createdAt 降序，从近到远）
+
+### Fixed
+- **小龙截图反馈：动机层「惦记」表顺序乱、未按时间从近到远**。根因：`listThoughts` 按 `hits` 降序（重复提及次数），与页面「时间」列的语义不一致；`hits=9` 的 12-13 旧条目排在 `hits=1` 的 12-19 条目之前。修复：`src/core/purpose-manager.ts` `listThoughts` 改 `createdAt` 降序（从近到远），`hits` 仅同刻 tiebreak——与 B154「热度≠有效性」同口径；`selectRelevantThoughts` / `filterThoughtsForTick` / `morning_purpose._thought_fresh` / `render_soul_daily` 各消费方均按相关度或 createdAt 自行排序，不依赖本顺序（已 grep 全消费方核实）。B264 设计里「hits-desc 排序保留——pre-step 注入语义仍要热度」的前提经实证不成立（pre-step 排序只按 score＋createdAt，不看 hits），一并订正。
+### Verified
+- 回归测试 `test/s2-purpose-manager.test.ts` 新增「createdAt desc (newest first), hits only breaks ties」：修前红（旧代码 actual: old-high-hits 第一）→修后绿；全量 `npm test` 516 tsx tests pass（含 b258/b264/b282 等 mjs 套件 24/24、10/10）；`npm run check` 0；`npm run build` 0；`launchctl kickstart -k` 重启服务后生产 `GET /v1/purpose/thoughts?scope=agent:workbuddy` 回读 145 条全部 `createdAt` 降序（monotonic desc: True），首条为 12-19 19:44 条目。
+
 ## [Unreleased] - 2026-12-18 16:1x（dsh-outbox 通知定向反击修：双重白名单防「召回块历史 dlg」误命中致 UI 被切走）
 
 ### Fixed

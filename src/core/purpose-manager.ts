@@ -577,7 +577,10 @@ export class PurposeManager {
         createdAt: Date.parse(r.createdAt), expiresAt,
       });
     }
-    return out.sort((a, b) => b.hits - a.hits || b.createdAt - a.createdAt);
+    // 2026-12-19 控制台「惦记」表顺序乱（小龙截图）：原 hits 降序 → 时间列不单调。
+    // 列表按 createdAt 降序（从近到远），hits 仅同刻 tiebreak（B154「热度≠有效性」同口径）；
+    // pre-step 注入按相关度自行排序不看本顺序，消费者各取所需。
+    return out.sort((a, b) => b.createdAt - a.createdAt || b.hits - a.hits);
   }
 
   private async findThoughtRecord(thoughtId: string): Promise<MemoryRecord | undefined> {
