@@ -1193,7 +1193,7 @@ export function apply(ctx, config) {
         // 映射断链。formGoals:556 已收 id/evidence:605 已落/listGoals 已回读，仅缺此处。
         const materials = picked.map(t => ({ id: t.id, text: t.text, source: t.motivation === 'knowledge' || t.motivation === 'knowledge-gap' || t.motivation === 'memory-layer' || t.motivation === 'knowledge-search' ? 'learning' : 'thought', owner: 'self' }))
         // §5.4 记录面①：素材来源与构成（含 need/motivation，供素材偏斜分析 Y6）
-        const materialMeta = picked.map(t => ({ id: t.id, need: t.need ?? '', motivation: t.motivation ?? '', hasNextOpening: !!t.nextOpening, text: String(t.text ?? '').slice(0, 200), score: typeof t.score === 'number' ? Number(t.score.toFixed(4)) : null }))
+        const materialMeta = picked.map(t => ({ id: t.id, need: t.need ?? '', motivation: t.motivation ?? '', hasNextOpening: isRealOpening(t.nextOpening), text: String(t.text ?? '').slice(0, 200), score: typeof t.score === 'number' ? Number(t.score.toFixed(4)) : null }))
         if (materials.length < 2) {
           stats.tickSkipped++
           if (!writeTickTrace(cfg, { ...base, outcome: 'skipped', reason: 'materials<2', materialCount: materials.length, materials: materialMeta })) stats.traceFailures++
