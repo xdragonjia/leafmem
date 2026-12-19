@@ -44,5 +44,16 @@ check('rotation hint 生成用 isRealOpening', /if \(rel && isRealOpening\(rel\.
 const oldWay = (o) => !!o
 check('旧写法对占位误判 true（负例分辨力）', oldWay(PLACEHOLDER) === true && isRealOpening(PLACEHOLDER) === false)
 
+// 🔴 评审重大-2 修（2026-12-19 23:3x）：跨文件字符串契约钉死——
+// isRealOpening 前缀（index.mjs）与占位生成文案（purpose-manager.ts:546）是两处硬编码同一标记，
+// 若日后改占位文案（全角括号/换标记词）isRealOpening 会静默 fail-open＝本次事故镜像复发。
+// 断言两侧源码都含同一标记，漂移即红。
+const PM = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'core', 'purpose-manager.ts')
+const pmSrc = fs.readFileSync(PM, 'utf8')
+const MARK = '[待补开口线索]'
+check('契约：purpose-manager 占位生成含标记', pmSrc.includes(MARK))
+check('契约：isRealOpening 判据含同一标记', src.includes(MARK))
+check('契约：本测试 PLACEHOLDER 与生成文案前缀一致', PLACEHOLDER.startsWith(MARK))
+
 console.log(`\n${pass}/${pass + fail} PASS` + (fail ? ` (${fail} FAIL)` : ''))
 process.exit(fail ? 1 : 0)

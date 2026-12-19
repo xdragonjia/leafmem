@@ -471,7 +471,7 @@ export function isClosedLesson(content) {
 //  ②rotation hint: rel.nextOpening → deepenHint 下轮再进 ③deepen-hint 素材
 // 占位文案（purpose-manager.ts:546 `[待补开口线索] 本条惦记写入时未给下次开口线索…`）
 // 按 B236 R5 语义＝「结构化缺口标记（未给线索）」不是「线索」。
-// 修＝isRealOpening 判据一处定义三处用（hasDeepenSignal/rotation/deepenHint 读取/展示），
+// 修＝isRealOpening 判据一处定义四处消费（hasDeepenSignal/rotation/deepenHint 读取/展示；另记录面 hasNextOpening 同族，0d10750），
 // 占位不算信号 → 回声 goal 不再靠占位撑 deepen 座；真实 nextOpening 的 goal 深化不受影响。
 export function isRealOpening(opening) {
   const s = String(opening ?? '').trim()
