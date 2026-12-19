@@ -238,7 +238,8 @@ export function apply(ctx, config = {}) {
           child.stdout?.on('data', d => { out += String(d).slice(0, 400) })
           child.stderr?.on('data', d => { out += String(d).slice(0, 400) })
           child.on('error', () => { stats.notifyFailed++ })
-          child.on('exit', (code) => {
+          // 🔴 用 close 不用 exit：exit 可能在 stdout 尚未读完时触发（out 为空→busy 判定漏）
+          child.on('close', (code) => {
             if (code !== 0) stats.notifyFailed++
             try {
               appendFileSync(outboxFile.replace(/completions\.jsonl$/, 'notify.log'),
