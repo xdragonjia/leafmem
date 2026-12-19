@@ -84,6 +84,23 @@ function _extractDelegationDlg(txt) {
 
 function lastDelegationTarget(session) {
   try {
+    // 🔴 2026-12-19 18:2x 确定化（小龙「修了半天怎么还是出错」）：此前三修都靠「从消息文案猜委托编号」
+    // （--delegation / --contract / 委托编号： / 委托dlg_），措辞一变就漏（18:18 第四形态实证）。
+    // 改为**优先读会话归属登记表**（dsh_send 发送成功时写入 session-owners.json：
+    // sessionId → 发起方 workbuddy_conversation，确定性映射，不依赖文案措辞）。
+    // 表里没有（旧会话/非 dsh_send 路径）才回落文案识别。
+    const sid = session?.id
+    if (sid) {
+      try {
+        const of = join(homedir(), '.dsh', 'delegations', 'session-owners.json')
+        if (existsSync(of)) {
+          const owners = JSON.parse(readFileSync(of, 'utf8'))
+          const o = owners[sid]
+          const oc = o?.workbuddy_conversation || ''
+          if (UUID_RE.test(oc)) return { dlg: null, cid: oc, via: 'session-owners' }
+        }
+      } catch { /* 表不可读→回落文案识别 */ }
+    }
     const events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : []
     // 🔴 2026-12-18 16:4x 并发修（小龙「两个或更多 WB 会话同时派 DSH 干活会不会乱」）：
     // 旧版「全会话倒扫最后一个 dlg」在**复用会话**下必错——同一 DSH 会话被多个 WB 会话
