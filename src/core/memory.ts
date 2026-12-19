@@ -171,6 +171,15 @@ const TIME_PRIOR_BOOST = 0.06;
 
 export const MAX_MEMORY_CONTENT_CHARS = 6000;
 
+/** 🔴 B273（2026-12-19）缩水守卫：incoming 长度 < existing×此比例时，模糊合并分支
+ *  拒绝整段替换（改新建＋告警）。根因＝ef1b582d 事故：822 字评审稿经 threshold-dedupe
+ *  覆盖 5,788 字原文（14.2%），previousContent 不落盘＝静默丢知识。
+ *  适用面＝threshold-dedupe＋evaluator-update 两个「整段替换 content」分支；
+ *  evaluator-contradict 已有 previousContent 保全（不在此守卫面）；
+ *  evaluator-ignore 不改 content（不在此守卫面）。
+ *  负例边界：合法更新（incoming≥50%）照常合并；缩水合并改新建后原文完整保留。 */
+export const MERGE_SHRINK_GUARD_RATIO = 0.5;
+
 /** 🔴 2026-12-13 空内容守卫·真汇聚点判据（追问 A1/A3 补丁，B75 黑名单二次失败换维度）。
  *  历史：routes 层黑名单剥离表（200B-200F/2060/FEFF/00AD）两次被绕过（零宽→扩表→bidi），
  *  且只覆盖 HTTP——MCP/SDK 直连 core 不经过。本 helper 下沉 core 供 remember/update/routes
@@ -499,7 +508,35 @@ export class LeafMem {
             if (decision.action === "update") {
               const target = records.find((r) => r.id === decision.targetId);
               if (target) {
-                target.content = (decision.merged || input.content).trim();
+                // 🔴 B273 缩水守卫（evaluator-update 同构）：merged/incoming 不足
+                // existing 一半时拒绝整段替换，改新建＋shrinkGuard 标记（原文保全）。
+                const mergedContent = (decision.merged || input.content).trim();
+                const existingLen = target.content.length;
+                if (existingLen > 0 && mergedContent.length < existingLen * MERGE_SHRINK_GUARD_RATIO) {
+                  // eslint-disable-next-line no-console
+                  console.warn(
+                    `[leafmem] SHRINK GUARD: remember() refused evaluator-update merge into id=${target.id} ` +
+                      `(existing=${existingLen} chars, incoming=${mergedContent.length} chars < ${MERGE_SHRINK_GUARD_RATIO * 100}%). ` +
+                      `Creating separate record instead; original content preserved.`,
+                  );
+                  input = {
+                    ...input,
+                    content: mergedContent,
+                    metadata: {
+                      ...(input.metadata ?? {}),
+                      shrinkGuard: {
+                        refusedMergeInto: target.id,
+                        existingLen,
+                        incomingLen: mergedContent.length,
+                        ratio: MERGE_SHRINK_GUARD_RATIO,
+                        mode: "evaluator-update",
+                        at: nowIso,
+                      },
+                    },
+                  };
+                  // falls through to create-new below
+                } else {
+                target.content = mergedContent;
                 target.summary = summarizeContent(target.content);
                 target.confidence = clamp(Math.max(target.confidence, input.confidence ?? 0.7), 0.05, 1);
                 target.importance = clamp(Math.max(target.importance, input.importance ?? 0.5), 0, 1);
@@ -509,6 +546,7 @@ export class LeafMem {
                 await this.persistRecord(records, target);
                 await this.syncDerivedState(target);
                 return { ...target, scope: { ...target.scope }, tags: [...target.tags] };
+                }
               }
             }
 
@@ -549,6 +587,33 @@ export class LeafMem {
             const best = candidates[0]!;
             if (best.similarity >= this.dedupeThreshold) {
               const existing = best.record;
+              // 🔴 B273 缩水守卫：incoming 不足 existing 一半时拒绝整段替换——
+              // 模糊相似≠授权覆盖（ef1b582d 822字覆盖5788字事故）。改走下方新建分支，
+              // 原文完整保留；新记录带 shrinkGuard 标记供审计。
+              const incomingLen = input.content.trim().length;
+              const existingLen = existing.content.length;
+              if (existingLen > 0 && incomingLen < existingLen * MERGE_SHRINK_GUARD_RATIO) {
+                // eslint-disable-next-line no-console
+                console.warn(
+                  `[leafmem] SHRINK GUARD: remember() refused threshold-dedupe merge into id=${existing.id} ` +
+                    `(existing=${existingLen} chars, incoming=${incomingLen} chars < ${MERGE_SHRINK_GUARD_RATIO * 100}%). ` +
+                    `Creating separate record instead; original content preserved.`,
+                );
+                input = {
+                  ...input,
+                  metadata: {
+                    ...(input.metadata ?? {}),
+                    shrinkGuard: {
+                      refusedMergeInto: existing.id,
+                      existingLen,
+                      incomingLen,
+                      ratio: MERGE_SHRINK_GUARD_RATIO,
+                      at: nowIso,
+                    },
+                  },
+                };
+                // falls through to create-new below
+              } else {
               existing.content = input.content.trim();
               existing.summary = input.summary?.trim() || summarizeContent(input.content);
               existing.confidence = clamp(Math.max(existing.confidence, input.confidence ?? 0.7), 0.05, 1);
@@ -559,6 +624,7 @@ export class LeafMem {
               await this.persistRecord(records, existing);
               await this.syncDerivedState(existing);
               return { ...existing, scope: { ...existing.scope }, tags: [...existing.tags] };
+              }
             }
           }
         }

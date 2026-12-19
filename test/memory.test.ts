@@ -1105,3 +1105,72 @@ test("empty guard: throw does not poison mutation queue (enqueue throw-safe)", a
   const upd = await memory.update(rec.id, { content: "throw 后正常更新须成功。" });
   assert.equal(upd?.content, "throw 后正常更新须成功。");
 });
+
+// 🔴 B273（2026-12-19）缩水守卫：incoming < existing×0.5 时拒绝整段替换改新建。
+// 根因＝ef1b582d 事故（822 字评审稿 threshold-dedupe 覆盖 5,788 字原文，静默丢知识）。
+test("B273 shrink guard: short incoming creates new record instead of overwriting long original", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore(), dedupeThreshold: 0.85 });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const longOriginal = "巡察整改监督闭环机制。".repeat(300); // ~3300 chars
+  const first = await memory.remember({ scope, kind: "lesson", content: longOriginal, source: "automation" });
+  // 短摘要（<50%）且高度相似（共享前缀词汇）——旧行为会整段覆盖
+  const shortSummary = "巡察整改监督闭环机制。评审稿摘要。";
+  const warnings: string[] = [];
+  const origWarn = console.warn;
+  console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(" ")); };
+  let second;
+  try {
+    second = await memory.remember({ scope, kind: "lesson", content: shortSummary, source: "manual" });
+  } finally { console.warn = origWarn; }
+  // 若触发合并（相似度过阈）：守卫须拒覆盖→新建；若未过阈：本来就新建。两种路径原文都须完整。
+  const all = await memory.list({ scopes: [scope] });
+  const original = all.find((r) => r.id === first.id);
+  assert.ok(original, "原记录必须仍存在");
+  assert.equal(original!.content, longOriginal, "原文必须逐字完整保留（禁缩水覆盖）");
+  if (second.id !== first.id) {
+    // 新建路径：shrinkGuard 标记或普通新建均可，但内容须是短摘要
+    assert.equal(second.content, shortSummary.trim());
+    const guard = (second.metadata as Record<string, unknown> | undefined)?.shrinkGuard as Record<string, unknown> | undefined;
+    if (guard) {
+      assert.equal(guard.refusedMergeInto, first.id);
+      assert.equal(guard.existingLen, longOriginal.length);
+      assert.ok(warnings.some((w) => /SHRINK GUARD/.test(w)), "守卫触发须有 stderr 告警");
+    }
+  } else {
+    // 若仍合并（不应发生）：内容不得缩水
+    assert.equal(second.content.length, longOriginal.length);
+  }
+});
+
+test("B273 shrink guard: legitimate update (>=50%) still merges normally", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore(), dedupeThreshold: 0.85 });
+  const scope = { type: "user" as const, id: "alice" };
+  const base = "Alice prefers concise Chinese replies.";
+  const first = await memory.remember({ scope, kind: "preference", content: base, importance: 0.5 });
+  // 等长更新（100%≥50%）——正常合并路径不受守卫影响
+  const second = await memory.remember({ scope, kind: "preference", content: base, importance: 0.9 });
+  assert.equal(first.id, second.id, "合法等长更新须照常合并（守卫不误伤）");
+  assert.equal(second.importance, 0.9);
+  const mergedOver = (second.metadata as Record<string, unknown>).mergedOver as Record<string, unknown>;
+  assert.equal(mergedOver.mode, "threshold-dedupe");
+  assert.equal((second.metadata as Record<string, unknown>).shrinkGuard, undefined, "合法合并无 shrinkGuard 标记");
+});
+
+test("B273 shrink guard: evaluator-update branch also refuses shrink overwrite", async () => {
+  const { RuleBasedEvaluator } = await import("../src/core/evaluator.js");
+  const memory = createLeafMem({ store: new InMemoryStore(), evaluator: new RuleBasedEvaluator() });
+  const scope = { type: "user" as const, id: "test" };
+  const longOriginal = "User prefers dark mode with detailed configuration. ".repeat(60).trim(); // ~3000 chars（trim 与 remember 入口同构）
+  const first = await memory.remember({ scope, kind: "preference", content: longOriginal });
+  // 短更新（<50%）走 evaluator-update 分支
+  const shortUpdate = "User prefers dark mode.";
+  const second = await memory.remember({ scope, kind: "preference", content: shortUpdate });
+  const all = await memory.list({ scopes: [scope] });
+  const original = all.find((r) => r.id === first.id);
+  assert.ok(original, "evaluator 路径原记录必须仍存在");
+  assert.equal(original!.content, longOriginal, "evaluator-update 原文须完整保留");
+  if (second.id !== first.id) {
+    const guard = (second.metadata as Record<string, unknown> | undefined)?.shrinkGuard as Record<string, unknown> | undefined;
+    if (guard) assert.equal(guard.mode, "evaluator-update");
+  }
+});
