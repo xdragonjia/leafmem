@@ -183,11 +183,15 @@ export function apply(ctx, config = {}) {
           // 不受指针过期影响）；契约不可得才回落 --active-main。显式 config.wbTarget 仍最高优先。
           const explicitTarget = config.wbTarget || ''
           const dlgTarget = explicitTarget ? null : lastDelegationTarget(agent.session)
+          // 🔴 2026-12-19 11:2x 防抢界面（小龙「在微信文章会话给 DSH 派任务，怎么突然跳到这个会话」）：
+          // 回落 --active-main 是「猜」（按主脑指针），不是用户正在用的会话——这种通知不允许
+          // 通过 deep link 把用户从别的会话切走（wb_wake 支持 --no-deeplink：目标不可见时
+          // 结构化失败，文件通道仍权威）。只有契约明确的委托目标才允许深链切到发起会话。
           const wakeArgs = explicitTarget
             ? [WB_WAKE, msg, '--send', '--target', explicitTarget]
             : dlgTarget
               ? [WB_WAKE, msg, '--send', '--target', dlgTarget.cid]
-              : [WB_WAKE, msg, '--send', '--active-main']
+              : [WB_WAKE, msg, '--send', '--active-main', '--no-deeplink']
           const child = spawn(process.execPath, wakeArgs, {
             detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: process.env,
           })
