@@ -35,6 +35,16 @@ const NEED_LABELS = { learn: '弄明白', fix: '修复', improve: '改进', veri
 
 export const textOf = content => typeof content === 'string' ? content : (content ?? []).filter(b => b.type === 'text').map(b => b.text).join('\n')
 
+// 🔴 B282（2026-12-19）：结案账本消费缝单一真相源——直读 journal 原文的采集点
+// 须过滤 domain.resolved_questions（store._rebuild_domain 全链 union，精确全等
+// strip 归一），防已落地问题绕过投影重进 tick 候选（与晨间 _learning_materials
+// 同源同口径，双写点同步）。导出供 wiring 测试正负例。
+export function resolvedQuestionSet(domain) {
+  return new Set(((domain ?? {}).resolved_questions ?? [])
+    .filter(x => x && typeof x === 'object' && typeof x.question === 'string')
+    .map(x => x.question.trim()))
+}
+
 function hostConfig() {
   try {
     const cfg = JSON.parse(readFileSync(join(homedir(), '.dsh', 'leafmem.json'), 'utf8'))
@@ -853,12 +863,15 @@ export function apply(ctx, config) {
             try {
               const dp = join(lbRoot, 'wiki', 'learning-domains', entry.path)
               const domain = JSON.parse(readFileSync(dp, 'utf8'))
+              // 🔴 B282：结案账本消费缝（单一真相源 resolvedQuestionSet，双写点同步）
+              const resolvedSet = resolvedQuestionSet(domain)
               for (const jid of [...(domain.journal_ids ?? [])].reverse()) {
                 try {
                   if (String(jid).includes('..')) continue
                   const jr = JSON.parse(readFileSync(join(lbRoot, 'learning', 'journals', jid, 'current.json'), 'utf8'))
                   for (const q of ((jr.data ?? {}).open_questions ?? [])) {
                     const qt = String(q ?? '').trim()
+                    if (resolvedSet.has(qt)) continue
                     if (knIntegrity(qt)) {
                       knowledgeMaterials.push({ id: `learn:${jr.id}`, text: `学习 ${domain.domain}：${qt}`.slice(0, 200), need: 'learn', motivation: 'knowledge', nextOpening: '', knowledgeDomain: domain.domain })
                       learnDomainByJid[jr.id] = domain.domain
