@@ -2283,7 +2283,9 @@ async function renderThinking(el) {
   </div>`;
   const rowHtml = (arr) => arr.length ? arr.map(x => {
     const stTag = x.consumed
-      ? (x.status === 'killed' ? '<span class="th-tag muted">已否决</span>' : '<span class="th-tag ok">已取用</span>')
+      ? (x.status === 'killed' ? '<span class="th-tag muted">已否决</span>'
+        : x.consumedBy === 'reflection' ? '<span class="th-tag ok">已回答</span>'
+        : '<span class="th-tag ok">已取用</span>')
       : '<span class="th-tag info">排队中</span>';
     return `<div class="th-row" title="${esc(x.intent)}">
       <span class="th-cell-id mono-sm">${esc(x.goalId)}</span>
@@ -2342,7 +2344,7 @@ async function renderThinking(el) {
       <div id="thQueueBody">${rows}</div>
       <div id="thQueuePager">${tPager}</div>
     </div>
-    <div class="th-note">数字实时读取副脑思考记录，不写死。想法反哺（沉淀为人格判断 / 补知识缺口 / 推荐晶体）实施后在此页展示，没有就如实留空。思考产物经明早回合质检后才发卡或自主执行——「想」不等于「打扰」。</div>
+    <div class="th-note">数字实时读取副脑思考记录，不写死。认识产出＝反思步每日产 0-2 条带证据的判断（宁缺毋滥），经周运营裁定 confirmed 后成熟认识进工作手册；「已回答」＝问题被认识回答并结案，不再进素材池。思考产物经明早回合质检后才发卡或自主执行——「想」不等于「打扰」。</div>
   `;
 }
 

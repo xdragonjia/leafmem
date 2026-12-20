@@ -151,7 +151,15 @@ export async function handleConsoleRoutes(
             }
             out.push({
               jid, domain: dom,
-              revision: String(data.revision ?? "").slice(0, 200),
+              revision: (() => {
+                // 句界截断（用户视角：半句截在词中间不可读）——200 字内找最后句读，
+                // 找不到则 200 字＋省略号明示未完
+                const s = String(data.revision ?? "");
+                if (s.length <= 200) return s;
+                const cut = s.slice(0, 200);
+                const m = Math.max(cut.lastIndexOf("。"), cut.lastIndexOf("；"), cut.lastIndexOf("！"), cut.lastIndexOf("？"));
+                return m > 60 ? cut.slice(0, m + 1) : cut + "…";
+              })(),
               at: d.created ?? null,
               verification,
             });
@@ -226,6 +234,7 @@ export async function handleConsoleRoutes(
         key: d.key, goalId: d.goalId, domain: d.domain,
         intent: String(d.intent ?? "").slice(0, 160),
         consumed: !!d.consumed, status: d.status ?? (d.consumed ? "consumed" : "pending"),
+        consumedBy: d.consumed_by ?? null,
         at: d.at, backfill: !!d.backfill,
       })),
     });
