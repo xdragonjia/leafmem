@@ -352,6 +352,7 @@ export class LeafMemPlatformService implements PlatformMemoryService {
       metadata: input.patch.metadata,
       metadataMode: input.patch.metadataMode,
       preserveUpdatedAt: input.patch.preserveUpdatedAt,
+      forceProtected: input.patch.forceProtected,
     });
 
     if (this.events && result) {

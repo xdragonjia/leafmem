@@ -28,21 +28,28 @@ function normalizeDate(year: number, month: number, day: number): string | null 
 }
 
 // 正文/文件名里的日期形态：2026-10-21 / 2026/10/21 / 2026年10月21日 / 2026.10.21
+// 🔴 B300-L1（2026-12-20）：尾部 \b 改 (?!\d)——ISO datetime 头（2026-12-20T11:00）
+// 数字后接字母时 \b 不成立导致整串漏配（跨日合并守卫 fail-open 漏拦，评审 F1 实证）。
+// 头部 \b 保留：防 x2026-12-20 类标识符误配；CJK 粘连（截至2026-12-20日）实测可配。
 const DATE_PATTERNS: RegExp[] = [
-  /\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b/,
+  /\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})(?!\d)/,
   /(20\d{2})年(\d{1,2})月(\d{1,2})日/,
-  /\b(20\d{2})\.(\d{1,2})\.(\d{1,2})\b/,
+  /\b(20\d{2})\.(\d{1,2})\.(\d{1,2})(?!\d)/,
 ];
 
 function firstDate(text: string): string | null {
+  // 🔴 B300-L1（评审 F1）：按文本位置取最早命中，而非按 pattern 数组顺序——
+  // 混排文本（"2026年12月20日周报（对比 2026-12-13 数据）"）原实现取到引用日期。
+  let best: { index: number; date: string } | null = null;
   for (const pattern of DATE_PATTERNS) {
     const match = pattern.exec(text);
-    if (match) {
-      const normalized = normalizeDate(Number(match[1]), Number(match[2]), Number(match[3]));
-      if (normalized) return normalized;
+    if (!match) continue;
+    const normalized = normalizeDate(Number(match[1]), Number(match[2]), Number(match[3]));
+    if (normalized && (!best || match.index < best.index)) {
+      best = { index: match.index, date: normalized };
     }
   }
-  return null;
+  return best?.date ?? null;
 }
 
 function filenameDate(name: string): string | null {

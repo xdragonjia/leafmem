@@ -1174,3 +1174,125 @@ test("B273 shrink guard: evaluator-update branch also refuses shrink overwrite",
     if (guard) assert.equal(guard.mode, "evaluator-update");
   }
 });
+
+// 🔴 B300-L1（2026-12-20）跨日事件守卫：同任务跨日跑次记录（同 kind＋同模板）相似度必然过阈，
+// 但事件日期不同＝不同事实，threshold-dedupe 整段替换＝静默数据损坏（事故谱系 09-07/11-06/
+// 11-14/11-25/12-20 共 8+ 次）。守卫下沉 core 汇聚点，四通道全覆盖，不依赖调用方传 dedupe:false。
+// 负例注入：删掉 crossDayGuard 分支后「cross-day」用例必红（先以同日合并用例证明 fixture 过阈）。
+test("B300-L1 cross-day guard: same-template run records on different dates must NOT merge", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore(), dedupeThreshold: 0.85 });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const tpl = (d: string, n: number) =>
+    `${d} 11:00 归并巡检 status=OK（台账4572/判定4338/对4338/边4338/孤儿${n}/偏差0.0%，零漂移无自愈）；架构对账 PASS 20任务91脚本；快照归档7个幂等`;
+  const warnings: string[] = [];
+  const origWarn = console.warn;
+  console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(" ")); };
+  let first, second;
+  try {
+    first = await memory.remember({ scope, kind: "note", content: tpl("2026-12-06", 0), tags: ["ontology-merge", "health-weekly"], source: "automation" });
+    second = await memory.remember({ scope, kind: "note", content: tpl("2026-12-20", 0), tags: ["ontology-merge", "health-weekly"], source: "automation" });
+  } finally { console.warn = origWarn; }
+  // 无条件断言（评审 F4）：必须新建，且守卫标记指向旧 id
+  assert.notEqual(second.id, first.id, "跨日同模板必须新建（禁止覆盖）");
+  const guard = (second.metadata as Record<string, unknown>)?.crossDayGuard as Record<string, unknown>;
+  assert.ok(guard, "必须带 crossDayGuard 标记（证明走守卫而非普通过阈新建）");
+  assert.equal(guard.refusedMergeInto, first.id);
+  assert.equal(guard.existingDate, "2026-12-06");
+  assert.equal(guard.incomingDate, "2026-12-20");
+  assert.ok(warnings.some((w) => /CROSS-DAY GUARD/.test(w)), "守卫触发须有 stderr 告警");
+  const all = await memory.list({ scopes: [scope] });
+  const original = all.find((r) => r.id === first.id);
+  assert.equal(original!.content, tpl("2026-12-06", 0), "旧记录原文逐字完整保留");
+  assert.equal(all.length, 2);
+});
+
+test("B300-L1 cross-day guard: fixture similarity proven by same-day merge (non-tautological)", async () => {
+  // 评审 F4：先证同模板同日确实过阈合并——否则「跨日新建」可能只是相似度不足的假绿。
+  const memory = createLeafMem({ store: new InMemoryStore(), dedupeThreshold: 0.85 });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const tpl = (d: string, n: number) =>
+    `${d} 11:00 归并巡检 status=OK（台账4572/判定4338/对4338/边4338/孤儿${n}/偏差0.0%，零漂移无自愈）；架构对账 PASS 20任务91脚本；快照归档7个幂等`;
+  const first = await memory.remember({ scope, kind: "note", content: tpl("2026-12-20", 0), tags: ["ontology-merge", "health-weekly"] });
+  const second = await memory.remember({ scope, kind: "note", content: tpl("2026-12-20", 1), tags: ["ontology-merge", "health-weekly"] });
+  assert.equal(second.id, first.id, "同日同模板（仅数字差）必须照常合并——证明 fixture 相似度过阈且守卫不误伤同日");
+  assert.equal((second.metadata as Record<string, unknown>)?.crossDayGuard, undefined, "同日合并不得带 crossDayGuard");
+});
+
+test("B300-L1 cross-day guard: no-date / single-side-date records still merge (fail-open, no false positive)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore(), dedupeThreshold: 0.85 });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  // 双方无日期
+  const a1 = await memory.remember({ scope, kind: "note", content: "用户偏好：结论先行，不要寒暄，表格化呈现。" });
+  const a2 = await memory.remember({ scope, kind: "note", content: "用户偏好：结论先行，不要寒暄，表格化呈现。" });
+  assert.equal(a2.id, a1.id, "无日期记录照常合并（fail-open 不误伤）");
+  assert.equal((a2.metadata as Record<string, unknown>)?.crossDayGuard, undefined);
+  // 单边有日期（existing 无、incoming 有）
+  const b1 = await memory.remember({ scope, kind: "lesson", content: "写记忆后必须核对创建时间，防止静默覆盖既有条目。" });
+  const b2 = await memory.remember({ scope, kind: "lesson", content: "2026-12-20 写记忆后必须核对创建时间，防止静默覆盖既有条目。" });
+  assert.equal(b2.id, b1.id, "单边日期不构成跨日判据，照常合并");
+  assert.equal((b2.metadata as Record<string, unknown>)?.crossDayGuard, undefined);
+});
+
+test("B300-L1 cross-day guard: explicit ISO datetime eventTime normalized (same-day idempotency preserved)", async () => {
+  // 评审 F2：显式 datetime 与回填 date 字符串不等会误伤同日幂等——两侧须规范化到 YYYY-MM-DD。
+  const memory = createLeafMem({ store: new InMemoryStore(), dedupeThreshold: 0.85 });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const content = "每日哨兵基线核对完成，七项全绿，无新增异常，规模持平。";
+  const first = await memory.remember({ scope, kind: "note", content, metadata: { eventTime: "2026-12-20" } });
+  const second = await memory.remember({ scope, kind: "note", content, metadata: { eventTime: "2026-12-20T00:00:00Z" } });
+  assert.equal(second.id, first.id, "同日 datetime vs date 须判同日（规范化后相等）");
+  assert.equal((second.metadata as Record<string, unknown>)?.crossDayGuard, undefined);
+  // 跨日显式值仍须拦
+  const third = await memory.remember({ scope, kind: "note", content, metadata: { eventTime: "2026-12-21T08:00:00Z" } });
+  assert.notEqual(third.id, first.id, "显式跨日 datetime 必须新建");
+  assert.ok((third.metadata as Record<string, unknown>)?.crossDayGuard);
+});
+
+test("B300-L1 cross-day guard: metadata.day (openclaw daily blocks) is a date source", async () => {
+  // 评审 F3：daily 块正文常无日期，事件日期在 metadata.day——不认则整面漏保。
+  const memory = createLeafMem({ store: new InMemoryStore(), dedupeThreshold: 0.85 });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const block = "今日一览：raw 入库 17 | OCR 0 新增 | 门禁 4/4 PASS | 快照 14592(+29)";
+  const first = await memory.remember({ scope, kind: "note", content: block, metadata: { projectionTarget: "daily", day: "2026-12-19" } });
+  const second = await memory.remember({ scope, kind: "note", content: block, metadata: { projectionTarget: "daily", day: "2026-12-20" } });
+  assert.notEqual(second.id, first.id, "metadata.day 跨日必须新建");
+  assert.ok((second.metadata as Record<string, unknown>)?.crossDayGuard);
+  // 同日重导幂等保住
+  const third = await memory.remember({ scope, kind: "note", content: block, metadata: { projectionTarget: "daily", day: "2026-12-20" } });
+  assert.equal(third.id, second.id, "同日同文重导照常合并（bridge 幂等不误伤）");
+});
+
+test("B300-L1 cross-day guard: ISO datetime body header parsed (enrich boundary fix)", async () => {
+  // 评审 F1：尾部 \b 在数字后接 T 时不成立→整串漏配→fail-open 漏拦。
+  const memory = createLeafMem({ store: new InMemoryStore(), dedupeThreshold: 0.85 });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const tpl = (d: string) => `${d}T11:00:00Z 巡检 OK：台账4572/判定4338/边4338/孤儿0/偏差0.0%，零漂移无自愈，架构对账 PASS。`;
+  const first = await memory.remember({ scope, kind: "note", content: tpl("2026-12-06"), tags: ["health-weekly"] });
+  const second = await memory.remember({ scope, kind: "note", content: tpl("2026-12-20"), tags: ["health-weekly"] });
+  assert.notEqual(second.id, first.id, "ISO datetime 头跨日必须新建（日期可解析）");
+  assert.ok((second.metadata as Record<string, unknown>)?.crossDayGuard);
+});
+
+test("B300-L1 F6: non-equivalent same-day merge preserves previousContent (recoverable, not lost)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore(), dedupeThreshold: 0.85 });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const oldContent = "2026-12-20 巡检：台账4572/判定4338/孤儿0/偏差0.0%，架构对账 PASS，无自愈动作。";
+  const newContent = "2026-12-20 巡检：台账4572/判定4338/孤儿0/偏差0.0%，架构对账 PASS，快照归档7个。";
+  const first = await memory.remember({ scope, kind: "note", content: oldContent });
+  const second = await memory.remember({ scope, kind: "note", content: newContent });
+  assert.equal(second.id, first.id, "同日非等价更新照常合并");
+  assert.equal((second.metadata as Record<string, unknown>)?.previousContent, oldContent, "被替换原文必须保全（可恢复）");
+  // 等价重写不存 previousContent（幂等无损失）
+  const third = await memory.remember({ scope, kind: "note", content: newContent });
+  assert.equal(third.id, first.id);
+  assert.equal((third.metadata as Record<string, unknown>)?.previousContent, oldContent, "等价重写不得冲掉已保全的原文");
+});
+
+test("B300-L1: dedupe:false bypasses cross-day guard entirely (caller-owned idempotency untouched)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore(), dedupeThreshold: 0.85 });
+  const scope = { type: "agent" as const, id: "workbuddy" };
+  const first = await memory.remember({ scope, kind: "note", content: "2026-12-06 巡检记录甲，台账4572判定4338。", dedupe: false });
+  const second = await memory.remember({ scope, kind: "note", content: "2026-12-20 巡检记录甲，台账4572判定4338。", dedupe: false });
+  assert.notEqual(second.id, first.id);
+  assert.equal((second.metadata as Record<string, unknown>)?.crossDayGuard, undefined, "dedupe:false 通道不进守卫（无标记）");
+});

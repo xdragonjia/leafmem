@@ -1,3 +1,16 @@
+## [Unreleased] - 2026-12-20（B300 跨日合并守卫＋台账字段保护：remember 覆盖事故谱系第 8+ 次后引擎层根治）
+
+### Fixed
+- **B300-L1 remember 跨日事件守卫（threshold-dedupe 静默覆盖根治）**：同任务跨日跑次记录（同 kind＋同模板）相似度必然过阈，但事件日期不同＝不同事实，legacy threshold-dedupe 整段替换＝静默数据损坏（事故谱系 09-07/09-26×4/11-06/11-14/11-25/12-20 共 8+ 次；纪律层 --no-dedupe/日期锚/tags 差异化全部实证失效）。修法下沉 core 汇聚点（11-20 小龙「纪律下沉汇聚点」裁定同构）：①候选收集阶段跨日候选降权队尾（有同日候选永远轮不到跨日合并；无同日候选时跨日最佳候选进 legacy 分支由守卫拒绝留审计标记）；②legacy 分支整段替换前 crossDayGuard 判定——两侧事件日期（extractEventTime＋metadata.day）规范化 YYYY-MM-DD 后比较，不同→拒合并改新建＋metadata.crossDayGuard＋stderr CROSS-DAY GUARD；任一缺失 fail-open 照常合并（不误伤无日期 preference/lesson 合法更新与 bridge 幂等重导）。③enrich.ts 日期解析两处边界修（评审 F1）：尾部 \b 改 (?!\d)（ISO datetime 头 2026-12-20T11:00 原整串漏配）；firstDate 按文本位置取最早命中（混排文本原按 pattern 数组顺序取到引用日期）。④F6 非等价同日合并保全 previousContent（同日覆盖盲区从不可逆丢失降级为可恢复，与 evaluator-contradict 同构）。
+- **B300-L2 update 受保护台账键守卫（E-10 根治）**：11-19 模式三件套回填批整包 replace 抹掉 6/9 promoted_to 回标（11-20 默认浅合并修复后显式 replace/null 路径仍活，eb28e52f 11-30 再丢）。新增 PROTECTED_LEDGER_KEYS（promoted_to/mergedOver/shrinkGuard/crossDayGuard/supports/changelog/previousContent/contradicted/previousHash/hash/revision/verificationKeys/verifications/personaRole）：replace 路径旧保护键自动前滚（除非 patch 显式携带新值）；null-删除保护键拒绝（skip＋stderr LEDGER GUARD）；显式 forceProtected:true 才放行（审计出口）。四通道透传（core types/platform types＋service/http routes/mcp handler schema＋patch）。recallCount/eventTime 等可再生统计不入保护，legacy 非保护键语义逐字保持。
+
+### Verified
+- 全量 npm test 532/532 pass（新增 B300-L1 8 例＋B300-L2 6 例；3 个 legacy replace 断言按新语义更新）；负例注入双守卫各自可红（L1 守卫条件置 false→4 例红；L2 force 恒 true→7 例红）；tsc/build exit 0；dist 产物符号核验（crossDayGuard/PROTECTED_LEDGER_KEYS/forceProtected 四通道全在）。
+- 真实服务 E2E（launchctl kickstart 重启后，独立 scope agent:guard-e2e）：L1 跨日同模板新建＋guard 标记＋旧记录逐字完整／同日合并＋previousContent 保全／MCP 新起 stdio 进程跨日新建（F5 通道覆盖）；L2 replace 前滚 promoted_to＋supports／null 删拒／forceProtected 放行（HTTP 通道 6/6 断言 True）。测试数据全删回读 0。
+- 独立评审（P2 子 agent 0 fatal＋5 Should fix 全纳入；P2.5 内阁芒格/塔勒布；P2.6 直答外部经验对照）；设计＝outputs/项目/leafmem-productization/design/跨日合并守卫-根治设计-20261220.md。
+- 编排面同步（Layer0 双保险）：9 个技能编排/SKILL 的跨日跑次 remember 行补 --no-dedupe（sun1100/baseline_snapshot/DB prompt 已由审计 Layer0 闭环，本次补 klzl-jijian-news/0200/0230/0020/0330/0400/ai-weekly/ai-news×2）；全域复扫裸 remember 编排行 0。
+- 残余边界（如实披露）：同日覆盖不拦（previousContent 保全兜底）；无日期记录 fail-open；存量 MCP 进程（宿主按会话 spawn）须重启方加载新 dist；显式旧 eventTime 模板复制场景由 previousContent 兜底。
+
 ## [Unreleased] - 2026-12-19（UPS 双钩子覆盖根治：安装器不再在聚合器已含 leafmem 时追加独立 UserPromptSubmit 条目）
 
 ### Fixed

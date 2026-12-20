@@ -14,7 +14,7 @@ import { TaskContextManager } from "../task/manager.js";
 import { InMemoryTaskContextStore, SqliteTaskContextStore } from "../task/store.js";
 import type { MemoryInferencer, MemoryStorageBackend } from "../system/types.js";
 import { cosineSimilarity, embedTextHash } from "./hash-embedding.js";
-import { buildEnrichment } from "./enrich.js";
+import { buildEnrichment, extractEventTime } from "./enrich.js";
 import { tokenOverlapScoreNormalized, trigramCoverage, trigrams } from "./tokenize.js";
 import { leafmemEnv } from "../system/env-compat.js";
 import { isSearchable, temporalSortKey } from "./temporal.js";
@@ -179,6 +179,19 @@ export const MAX_MEMORY_CONTENT_CHARS = 6000;
  *  evaluator-ignore 不改 content（不在此守卫面）。
  *  负例边界：合法更新（incoming≥50%）照常合并；缩水合并改新建后原文完整保留。 */
 export const MERGE_SHRINK_GUARD_RATIO = 0.5;
+
+/** 🔴 B300-L2（2026-12-20，全系统审计 D 片裁定，E-10 根治）：不可再生审计/谱系台账键。
+ *  update() 的 replace 整包替换与 null-删除双路径默认保护这些键：
+ *  - replace：旧记录保护键自动前滚保留，除非 patch 显式携带该键新值；
+ *  - null-删除：保护键拒删（skip＋stderr 告警），显式 forceProtected:true 才放行。
+ *  事故背景：11-19 模式三件套回填批整包写入抹掉 6/9 promoted_to 回标（11-20 默认
+ *  浅合并修复后，显式 replace/null 路径仍活，eb28e52f 11-30 再丢）。
+ *  recallCount/eventTime 等可再生统计不入保护。名单与 D 片报告 §6.4 Layer2 一致。 */
+export const PROTECTED_LEDGER_KEYS = [
+  "promoted_to", "mergedOver", "shrinkGuard", "crossDayGuard", "supports", "changelog",
+  "previousContent", "contradicted", "previousHash", "hash", "revision",
+  "verificationKeys", "verifications", "personaRole",
+] as const;
 
 /** 🔴 2026-12-13 空内容守卫·真汇聚点判据（追问 A1/A3 补丁，B75 黑名单二次失败换维度）。
  *  历史：routes 层黑名单剥离表（200B-200F/2060/FEFF/00AD）两次被绕过（零宽→扩表→bidi），
@@ -464,6 +477,11 @@ export class LeafMem {
 
         // Collect candidates with similarity scores
         const candidates: Array<{ record: MemoryRecord; similarity: number }> = [];
+        // 🔴 B300-L1：incoming 事件日期只算一次。跨日候选不直接丢弃，而是降权到队尾——
+        // 有同日候选时永远轮不到跨日合并；无同日候选时跨日最佳候选仍进 legacy 分支，
+        // 由 crossDayGuard 拒绝并留下可审计标记＋stderr 告警（静默排除＝守卫死代码，评审 F4 同族）。
+        const incomingEventDate = mergeEventDate(input.content, input.metadata);
+        const crossDayCandidates: Array<{ record: MemoryRecord; similarity: number }> = [];
         for (const existing of records) {
           if (scopeKey(existing.scope) !== scopeK) continue;
           if (existing.kind !== input.kind) continue;
@@ -475,8 +493,19 @@ export class LeafMem {
           const similarity = tokenScore * 0.5 + hashScore * 0.5;
           const candidateThreshold = this.evaluator ? 0.7 : this.dedupeThreshold * 0.7;
           if (similarity >= candidateThreshold) {
-            candidates.push({ record: existing, similarity });
+            const existingEventDate = incomingEventDate
+              ? mergeEventDate(existing.content, existing.metadata)
+              : null;
+            if (incomingEventDate && existingEventDate && existingEventDate !== incomingEventDate) {
+              crossDayCandidates.push({ record: existing, similarity });
+            } else {
+              candidates.push({ record: existing, similarity });
+            }
           }
+        }
+        // 跨日候选降权追加（保持原相似度供 legacy 分支判定与审计）
+        if (candidates.length === 0 && crossDayCandidates.length > 0) {
+          candidates.push(...crossDayCandidates);
         }
 
         if (candidates.length > 0) {
@@ -614,7 +643,41 @@ export class LeafMem {
                 };
                 // falls through to create-new below
               } else {
-              existing.content = input.content.trim();
+              // 🔴 B300-L1 跨日事件守卫（2026-12-20，事故谱系第 8+ 次后下沉汇聚点）：
+              // 同任务跨日跑次记录相似度必然过阈，但事件日期不同＝不同事实，合并即静默损坏
+              // （09-07/11-06/11-14/11-25/12-20 全是此形态；纪律层 --no-dedupe 8 次复发证明靠自觉必失守）。
+              // 判据＝两侧事件日期（extractEventTime 既有基础设施＋metadata.day）规范化到 YYYY-MM-DD 后比较；
+              // 任一缺失 fail-open 照常合并（不误伤无日期 preference/lesson 的合法更新与 bridge 幂等重导）。
+              const incomingDate = mergeEventDate(input.content, input.metadata);
+              const existingDate = mergeEventDate(existing.content, existing.metadata);
+              if (incomingDate && existingDate && incomingDate !== existingDate) {
+                // eslint-disable-next-line no-console
+                console.warn(
+                  `[leafmem] CROSS-DAY GUARD: remember() refused threshold-dedupe merge into id=${existing.id} ` +
+                    `(existingDate=${existingDate}, incomingDate=${incomingDate}). ` +
+                    `Different event dates = different facts; creating separate record, original preserved.`,
+                );
+                input = {
+                  ...input,
+                  metadata: {
+                    ...(input.metadata ?? {}),
+                    crossDayGuard: {
+                      refusedMergeInto: existing.id,
+                      existingDate,
+                      incomingDate,
+                      at: nowIso,
+                    },
+                  },
+                };
+                // falls through to create-new below
+              } else {
+              // F6（评审采纳）：非等价替换保全原文——同日覆盖盲区从"不可逆丢失"降级为"可恢复"
+              // （与 evaluator-contradict 分支 previousContent 同构）。等价重写不存（幂等无损失）。
+              const incomingTrimmed = input.content.trim();
+              if (incomingTrimmed !== existing.content) {
+                existing.metadata = { ...(existing.metadata ?? {}), previousContent: existing.content };
+              }
+              existing.content = incomingTrimmed;
               existing.summary = input.summary?.trim() || summarizeContent(input.content);
               existing.confidence = clamp(Math.max(existing.confidence, input.confidence ?? 0.7), 0.05, 1);
               existing.importance = clamp(Math.max(existing.importance, input.importance ?? 0.5), 0, 1);
@@ -624,6 +687,7 @@ export class LeafMem {
               await this.persistRecord(records, existing);
               await this.syncDerivedState(existing);
               return { ...existing, scope: { ...existing.scope }, tags: [...existing.tags] };
+              }
               }
             }
           }
@@ -732,13 +796,38 @@ export class LeafMem {
       // platform / adapters）默认 merge；显式删除某个键传
       // null 值；确需整包替换传 metadataMode:"replace"。
       if (patch.metadata !== undefined) {
+        // 🔴 B300-L2：保护键双路径守卫（replace 前滚＋null 拒删），forceProtected 显式出口。
+        const prevMeta = (record.metadata ?? {}) as Record<string, unknown>;
+        const force = patch.forceProtected === true;
         if (patch.metadata === null || patch.metadataMode === "replace") {
-          record.metadata = patch.metadata ? { ...patch.metadata } : undefined;
+          const next = patch.metadata ? { ...patch.metadata } : {};
+          if (!force) {
+            for (const key of PROTECTED_LEDGER_KEYS) {
+              if (key in prevMeta && !(key in next)) {
+                next[key] = prevMeta[key]; // 自动前滚：replace 不得静默丢弃审计/谱系键
+                // eslint-disable-next-line no-console
+                console.warn(
+                  `[leafmem] LEDGER GUARD: update(replace) preserved protected key '${key}' on id=${id} ` +
+                    `(pass forceProtected:true to intentionally drop).`,
+                );
+              }
+            }
+          }
+          record.metadata = Object.keys(next).length > 0 ? next : undefined;
         } else {
-          const merged: Record<string, unknown> = { ...(record.metadata ?? {}) };
+          const merged: Record<string, unknown> = { ...prevMeta };
           for (const [key, value] of Object.entries(patch.metadata)) {
-            if (value === null) delete merged[key];
-            else merged[key] = value;
+            if (value === null) {
+              if (!force && (PROTECTED_LEDGER_KEYS as readonly string[]).includes(key) && key in merged) {
+                // eslint-disable-next-line no-console
+                console.warn(
+                  `[leafmem] LEDGER GUARD: update() refused null-delete of protected key '${key}' on id=${id} ` +
+                    `(pass forceProtected:true to intentionally delete).`,
+                );
+                continue; // 拒删：保护键保留
+              }
+              delete merged[key];
+            } else merged[key] = value;
           }
           record.metadata = Object.keys(merged).length > 0 ? merged : undefined;
         }
@@ -2262,6 +2351,26 @@ function looksStructuralChunk(metadata: Record<string, unknown> | undefined): bo
   if (typeof metadata.schema === "string" && metadata.schema.length > 0) return true;
   if (typeof metadata.source_file === "string" && typeof metadata.section === "string") return true;
   return false;
+}
+
+/**
+ * 🔴 B300-L1 跨日合并守卫的日期判据（2026-12-20，评审 F2/F3 纳入）：
+ * 复用 extractEventTime（explicit > 面包屑 > 正文 > docDate > 文件名），另认
+ * metadata.day（openclaw daily 块的事件日期，不在 enrich 公共来源内）；
+ * 统一规范化为 YYYY-MM-DD（ISO datetime 显式值截日期部分，防同日幂等被字符串差异误伤）。
+ * 取不到返回 null＝fail-open（守卫不拦无日期记录的合法合并）。
+ */
+function mergeEventDate(content: string, metadata: Record<string, unknown> | undefined): string | null {
+  const raw =
+    extractEventTime({ content, metadata })?.eventTime ??
+    (typeof metadata?.day === "string" ? metadata.day : null);
+  if (!raw) return null;
+  const m = /(20\d{2})[-/](\d{1,2})[-/](\d{1,2})/.exec(raw.trim());
+  if (!m) return null;
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return `${m[1]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
 function buildSearchText(record: MemoryRecord): string {

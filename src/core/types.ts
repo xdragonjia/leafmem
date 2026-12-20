@@ -67,6 +67,14 @@ export type MemoryInput = {
    * 冲掉 supports/eventTime/recallCount 事故，安全默认下沉到引擎层。
    */
   metadataMode?: "merge" | "replace";
+  /**
+   * 🔴 B300-L2（2026-12-20，全系统审计 D 片裁定）：update() 触及受保护台账键
+   * （PROTECTED_LEDGER_KEYS：promoted_to/supports/previousHash 等不可再生审计/谱系
+   * 字段）的删除或整包替换丢弃时，须显式传 true 才放行（留审计出口）。
+   * 默认拒绝＝把「维护禁 replace/禁删审计键」纪律下沉为引擎强制（E-10 事故：
+   * 模式三件套回填批整包写入抹掉 6/9 promoted_to 回标）。
+   */
+  forceProtected?: boolean;
 };
 
 export type MemorySearchOptions = {

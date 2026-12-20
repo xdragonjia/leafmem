@@ -675,6 +675,7 @@ export function createMemoryToolSet(params: {
           tags: { type: "array", items: { type: "string" } },
           metadata: { type: "object", additionalProperties: true },
           metadataMode: { type: "string", enum: ["merge", "replace"] },
+          forceProtected: { type: "boolean" },
           recordIds: { type: "array", items: { type: "string" }, maxItems: 20 },
           response: { type: "string" },
           outcome: { type: "string", enum: ["positive", "neutral", "negative"] },
@@ -729,6 +730,8 @@ export function createMemoryToolSet(params: {
             // 替换显式传 metadataMode:"replace"。asRecord() 返回 null 时不传。
             if (args.metadata !== undefined) patch.metadata = asRecord(args.metadata) ?? undefined;
             if (args.metadataMode === "replace") patch.metadataMode = "replace";
+            // B300-L2：受保护台账键（promoted_to/supports 等）删除/replace 丢弃须显式放行
+            if (args.forceProtected === true) patch.forceProtected = true;
           }
           const record = await params.memory.update(id, patch);
           if (record) {

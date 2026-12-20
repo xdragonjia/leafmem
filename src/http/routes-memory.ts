@@ -294,6 +294,8 @@ export async function handleMemoryRoutes(
           metadataMode: patch.metadataMode === "replace" ? "replace" : undefined,
           // 2026-10-22（B3）：回填/标记类更新传 true，保持 updatedAt 不变
           preserveUpdatedAt: patch.preserveUpdatedAt === true,
+          // B300-L2：受保护台账键删除/replace 丢弃须显式 forceProtected
+          forceProtected: patch.forceProtected === true,
         },
       });
     } catch (e) {

@@ -119,6 +119,8 @@ export type UpdateMemoryInput = {
   metadata?: Record<string, unknown>;
   /** 2026-11-20：默认 merge（防裸写冲掉既有键）；显式整包替换传 "replace" */
   metadataMode?: "merge" | "replace";
+  /** B300-L2：显式放行受保护台账键的删除/replace 丢弃（默认引擎拒绝） */
+  forceProtected?: boolean;
 };
 
 // ---------------------------------------------------------------------------
