@@ -91,6 +91,26 @@ def db_stats():
                     f"SELECT COUNT(*) FROM {tbl} WHERE {tcol} > datetime('now','-1 day')").fetchone()[0]
                 out["new_7d"] = c.execute(
                     f"SELECT COUNT(*) FROM {tbl} WHERE {tcol} > datetime('now','-7 day')").fetchone()[0]
+        # 🔴 D-02（2026-12-20 审计）：向量覆盖率指标——394 条无向量曾慢性累积 6 个月无人知
+        # （周检只核 DB=FTS=Mirror 行数不核向量）。缺向量>5% 或孤儿>0 须跑 ops/backfill-vectors.mjs。
+        if "memory_vectors" in tabs and tbl:
+            try:
+                vtotal = c.execute("SELECT COUNT(*) FROM memory_vectors").fetchone()[0]
+                missing = c.execute(
+                    f"SELECT COUNT(*) FROM {tbl} i WHERE i.scope_type='agent' AND i.scope_id='workbuddy' "
+                    "AND NOT EXISTS (SELECT 1 FROM memory_vectors v WHERE v.id=i.id "
+                    "AND v.model_id LIKE '%etv2%' AND v.updated_at=i.updated_at)").fetchone()[0]
+                scoped = c.execute(
+                    f"SELECT COUNT(*) FROM {tbl} WHERE scope_type='agent' AND scope_id='workbuddy'").fetchone()[0]
+                orphans = c.execute(
+                    f"SELECT COUNT(*) FROM memory_vectors v WHERE NOT EXISTS "
+                    f"(SELECT 1 FROM {tbl} i WHERE i.id=v.id)").fetchone()[0]
+                cov = round(1 - missing / scoped, 4) if scoped else 0
+                out["vector_coverage"] = {"coverage": cov, "missing": missing,
+                                          "orphans": orphans, "vectors_total": vtotal,
+                                          "ok": scoped > 10000 and cov >= 0.95 and orphans == 0}
+            except Exception as e:
+                out["vector_coverage"] = {"error": str(e)[:80]}
         # FTS 一致性（主表对应 memory_items_fts）
         fts = "memory_items_fts" if "memory_items_fts" in tabs else next(
             (t for t in tabs if t.endswith("_fts")), None)

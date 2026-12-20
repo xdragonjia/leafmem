@@ -186,6 +186,7 @@ description: >
   - b. 反思蒸馏：principle_count 增长；last_reflect_at 每周刷新（超 10 天未刷新 → 检查步骤 6 蒸馏是否执行）
   - c. 画像：profile_present 且 profile_updated_at 在近 14 天内
   - d. 数据一致性：fts_stale==0 且 fts_rows==memory_rows；principle_supports_missing==0
+  - d2. 🔴 向量覆盖率（D-02，2026-12-20 审计后立）：collect_canary_data.py 输出 `db.vector_coverage.ok` 须 true（coverage≥0.95 ∧ orphans==0 ∧ 人群守卫 scoped>10000）；false → 跑 `node ~/projects/leafmem/ops/backfill-vectors.mjs --prune-orphans`（生产同构回填，幂等）后复采。背景：394 条无向量慢性累积 6 个月（惰性回填只覆盖进过粗排池的记录），12-20 一次性回填 540 条＋清孤儿 5 条。
   - e. 治理时机：decay_candidates>0 → 建议执行/确认步骤 8 已覆盖
   - f. 实体词表活性：entity_count 周环比——记忆在增长但实体连续 2 周零增长 → 词表陈旧信号，转步骤 11 巡检
 - **分支**：若脚本输出 ALERT（FTS 回归/行数不一致/证据链断裂）→ 标记为需行动，在报告中最优先呈现，必要时提前单独告警
