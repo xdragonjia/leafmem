@@ -990,7 +990,7 @@ export function apply(ctx, config) {
                 // 🔴 验证闭环 M4（评审 dlg_ed9587a1）：node 守卫同步 note 级验证字段
                 // （R1 同构纪律，与 python validate_sidecar_schema 一致）
                 if (n && typeof n === 'object') {
-                  if ('verification' in n && (typeof n.verification !== 'string' || !['unverified', 'confirmed'].includes(n.verification))) return false
+                  if ('verification' in n && (typeof n.verification !== 'string' || !['unverified', 'confirmed', 'refuted', 'demoted'].includes(n.verification))) return false
                   if ('verification_keys' in n && (!Array.isArray(n.verification_keys) || !n.verification_keys.every(k => typeof k === 'string'))) return false
                   if ('verification_key_tiers' in n && (!Array.isArray(n.verification_key_tiers) || !n.verification_key_tiers.every(t => t === 'external' || t === 'self'))) return false
                   if ('confirmed_at' in n && typeof n.confirmed_at !== 'string') return false
@@ -1042,6 +1042,7 @@ export function apply(ctx, config) {
                     const invU = new Set((scU.invalidated_edges ?? []).filter(e => e && typeof e === 'object').map(e => e.edge))
                     for (const note of (scU.thinking_notes ?? [])) {
                       if (note && note.invalidated) continue // 失效 note 跳过
+                      if (note && (note.verification === 'refuted' || note.verification === 'demoted')) continue // B304 任务2：证伪/降级认识禁再作素材（内阁⑥）
                       for (const q of (note.open_questions ?? [])) {
                         const qt = String(q ?? '').trim()
                         if (resolvedU.has(qt)) continue // B304 任务5：sidecar oq 同过结案账本（原 1038-1041 缺口）
