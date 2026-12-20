@@ -254,7 +254,7 @@ export function apply(ctx, config = {}) {
                   code, out: out.slice(0, 300) }) + '\n')
             } catch { /* fail-open */ }
             // 🔴 瞬时失败入重试队列（busy＝目标会话正在跑 turn / 并发锁超时）；永久失败不重试
-            if (code !== 0 && /session_busy_retry_when_idle|wake_lock_timeout/.test(out)) {
+            if (code !== 0 && /session_busy_retry_when_idle|wake_lock_timeout|queued_not_sent_retry/.test(out)) {
               try {
                 appendFileSync(PENDING_NOTIFY, JSON.stringify({
                   at: new Date().toISOString(), sessionId: sid, argv: wakeArgs,
