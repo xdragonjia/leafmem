@@ -1004,11 +1004,17 @@ export function apply(ctx, config) {
           const wrapCu = (n, t) => `学习 这条认识${n}说『${sanitizeFragment(t, 60)}』——为什么成立？适用边界与验证判据是什么？`
           outerU: for (const { n } of orderedU) {
             let picked = null
+            // 🔴 B304 任务5（S2）：und 席两路 oq（域页 dp.open_questions＋sidecar
+            // note.open_questions）过 resolvedSet——B282 只缝了 learn 席 journal oq，
+            // 已答问题从 und 路继续入池＝问题→问题循环。域页读不到时 fail-open
+            // 空集（与改造前逐字一致，读不到≠已结案）。
+            let resolvedU = new Set()
             try {
               const liU2 = JSON.parse(readFileSync(join(lbRootU, 'wiki', 'learning-index.json'), 'utf8'))
               const entry = (liU2.domains ?? []).find(e => e.domain === n)
               if (entry && !String(entry.path ?? '').includes('..')) {
                 const dp = JSON.parse(readFileSync(join(lbRootU, 'wiki', 'learning-domains', entry.path), 'utf8'))
+                resolvedU = resolvedQuestionSet(dp)
                 const cu = String(dp.current_understanding ?? '').trim()
                 if (cu) {
                   const wrapped = wrapCu(n, cu)
@@ -1016,6 +1022,7 @@ export function apply(ctx, config) {
                 }
                 if (!picked) for (const q of (dp.open_questions ?? [])) {
                   const qt = String(q ?? '').trim()
+                  if (resolvedU.has(qt)) continue // B304：已结案问题不入池
                   const wrappedQ = `学习 ${n}：${qt}`.slice(0, 200)
                   if (knIntegrity(wrappedQ)) { picked = { id: `und:${n}:oq`, text: wrappedQ, need: 'learn', motivation: 'knowledge', nextOpening: '', knowledgeDomain: n }; break }
                 }
@@ -1037,6 +1044,7 @@ export function apply(ctx, config) {
                       if (note && note.invalidated) continue // 失效 note 跳过
                       for (const q of (note.open_questions ?? [])) {
                         const qt = String(q ?? '').trim()
+                        if (resolvedU.has(qt)) continue // B304 任务5：sidecar oq 同过结案账本（原 1038-1041 缺口）
                         const wrappedQ = `学习 ${n}：${qt}`.slice(0, 200)
                         if (knIntegrity(wrappedQ)) { picked = { id: `und:${n}:soq`, text: wrappedQ, need: 'learn', motivation: 'knowledge', nextOpening: '', knowledgeDomain: n }; break }
                       }

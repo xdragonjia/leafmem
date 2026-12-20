@@ -3,7 +3,8 @@ import type { RequestContext } from "./server.js";
 import { json, readBody } from "./server.js";
 import { memoryContextFromQuery, mergeBodyContext } from "./scope-context.js";
 import { openSqliteDatabase } from "../system/sqlite.js";
-import { readFileSync, existsSync, openSync, fstatSync, readSync, closeSync } from "node:fs";
+import { readFileSync, existsSync, openSync, fstatSync, readSync, closeSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
@@ -69,43 +70,129 @@ export async function handleConsoleRoutes(
     const ticks = tickRes.rows;
     const delivery = readJsonl(deliveryFile, 200).rows;
     const now = Date.now();
+    // B304 任务4④（M5）：节奏图双源合并——selected 轮以 selection-index 为准
+    //（每轮一行 <200B，引擎时钟，24h 无截断；trace 256KB 尾窗在高频日会少计），
+    // skipped/error（第三态「跑了未产出」）与 rotation 标记从 trace 尾窗补充。
+    // 🔴 不改 selection-index 写入语义（seq 是引擎席位时钟，补记全轮会改席位）。
+    const indexFile = join(home, ".leafmem", "soul-selection-index.jsonl");
+    const idxRes = readJsonl(indexFile, 2000); // ~200B/行，2000 行 ≈ 40 天，覆盖 24h 绰余
     const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
     const todayTicks = ticks.filter((t) => (t.atMs ?? 0) >= dayStart.getTime());
+    const todayIdx = idxRes.rows.filter((r) => (r.atMs ?? 0) >= dayStart.getTime());
     const selectedIds = new Set<string>();
     let rotations = 0, deepens = 0, errors = 0, skipped = 0;
     for (const t of todayTicks) {
       if (t.outcome === "error") errors++;
       if (t.outcome === "skipped") skipped++;
-      if (t.selected?.id) selectedIds.add(t.selected.id);
       if (t.rotation?.reason === "saturated_rotate") rotations++;
       if (t.rotation?.reason === "deepen") deepens++;
     }
+    for (const r of todayIdx) { if (r.id) selectedIds.add(r.id); }
+    // 今日轮次＝selected（index 全量）＋skipped/error（trace 尾窗）；index 不可读时降级 trace selected
+    const todaySelected = todayIdx.length || todayTicks.filter((t) => t.outcome === "selected").length;
     const last = ticks[ticks.length - 1] ?? null;
-    // 节奏：近24h按2h聚合（12柱），换向/深化轮标记
-    const buckets: { total: number; rotate: number; deepen: number }[] =
-      Array.from({ length: 12 }, () => ({ total: 0, rotate: 0, deepen: 0 }));
+    // 节奏：近24h按2h聚合（12柱）。selected 计 index；ran_no_output＝trace skipped/error；
+    // rotate/deepen 标记按 atMs join trace（两源时钟同源已实证对齐）。
+    const buckets: { total: number; rotate: number; deepen: number; ranNoOutput: number }[] =
+      Array.from({ length: 12 }, () => ({ total: 0, rotate: 0, deepen: 0, ranNoOutput: 0 }));
+    const bucketOf = (ms: number): number | null => {
+      const age = now - ms;
+      if (age < 0 || age > 24 * 3600 * 1000) return null;
+      return Math.min(11, Math.floor((24 * 3600 * 1000 - age) / (2 * 3600 * 1000)));
+    };
+    const idxAvailable = idxRes.rows.length > 0;
+    for (const r of idxRes.rows) {
+      const bi = bucketOf(r.atMs ?? 0);
+      if (bi !== null) buckets[bi].total++;
+    }
+    const traceRot = new Map<number, any>();
+    for (const t of ticks) { if (t.rotation?.reason) traceRot.set(t.atMs ?? 0, t.rotation); }
     for (const t of ticks) {
-      const age = now - (t.atMs ?? 0);
-      if (age < 0 || age > 24 * 3600 * 1000) continue;
-      const bi = Math.min(11, Math.floor((24 * 3600 * 1000 - age) / (2 * 3600 * 1000)));
-      buckets[bi].total++;
+      const bi = bucketOf(t.atMs ?? 0);
+      if (bi === null) continue;
+      if (!idxAvailable && t.outcome === "selected") buckets[bi].total++; // 降级：index 缺失回退 trace
+      if (t.outcome === "skipped" || t.outcome === "error") buckets[bi].ranNoOutput++;
       if (t.rotation?.reason === "saturated_rotate") buckets[bi].rotate++;
       if (t.rotation?.reason === "deepen") buckets[bi].deepen++;
     }
     const pending = delivery.filter((d) => !d.consumed);
+    // B304 任务4⑤：认识产出段——读 learning thinking 手账（all 判据与 is_thinking_journal 同口径）
+    // ＋wiki/understanding sidecar verification 状态。只读活源，诚实空态（当前仅 1 测试件）。
+    const insights = (() => {
+      const out: any[] = [];
+      try {
+        const jRoot = join(home, ".leafbrain", "learning", "journals");
+        for (const dir of readdirSync(jRoot)) {
+          if (!dir.startsWith("learn-")) continue;
+          const cur = join(jRoot, dir, "current.json");
+          if (!existsSync(cur)) continue;
+          try {
+            const d = JSON.parse(readFileSync(cur, "utf8"));
+            const data = d?.data ?? {};
+            // 与 is_thinking_journal 严格同口径：先滤非 dict 再 all（混入字符串源不整本误判）
+            const src = (Array.isArray(data.sources) ? data.sources : []).filter((s: any) => s && typeof s === "object");
+            if (!src.length || !src.every((s: any) => s.kind === "thinking")) continue;
+            const jid = d.id ?? dir;
+            // sidecar verification（单一真值）：wiki/understanding/<sha256(domain)[:16]>.json
+            // note 匹配＝provenance 含 jid（真实 schema 实证 12-20）
+            let verification = "unverified";
+            const dom = data.domain ?? "";
+            if (dom) {
+              const sp = join(home, ".leafbrain", "wiki", "understanding",
+                createHash("sha256").update(dom).digest("hex").slice(0, 16) + ".json");
+              if (existsSync(sp)) {
+                try {
+                  const sd = JSON.parse(readFileSync(sp, "utf8"));
+                  const note = (sd.thinking_notes ?? []).find((n: any) =>
+                    Array.isArray(n.provenance) && n.provenance.includes(jid));
+                  if (note?.verification) verification = note.verification;
+                } catch { /* sidecar 坏文件按 unverified */ }
+              }
+            }
+            out.push({
+              jid, domain: dom,
+              revision: String(data.revision ?? "").slice(0, 200),
+              at: d.created ?? null,
+              verification,
+            });
+          } catch { /* 坏手账跳过 */ }
+        }
+      } catch { /* learning 根不存在＝诚实空态 */ }
+      out.sort((a, b) => String(b.at ?? "").localeCompare(String(a.at ?? "")));
+      const weekAgo = now - 7 * 24 * 3600 * 1000;
+      const inWeek = out.filter((x) => x.at && Date.parse(x.at) >= weekAgo);
+      const cnt = (v: string, arr: any[]) => arr.filter((x) => x.verification === v).length;
+      // 连续零 insight 天数（自最近一条起算；全无则 null＝从未产出，供给检查承载在晨间脚本）
+      let zeroStreakDays: number | null = null;
+      if (out.length && out[0].at) {
+        zeroStreakDays = Math.floor((now - Date.parse(out[0].at)) / (24 * 3600 * 1000));
+      }
+      return {
+        weekTotal: inWeek.length,
+        weekConfirmed: cnt("confirmed", inWeek),
+        weekRefuted: cnt("refuted", inWeek) + cnt("demoted", inWeek),
+        weekObserving: inWeek.length - cnt("confirmed", inWeek) - cnt("refuted", inWeek) - cnt("demoted", inWeek),
+        total: out.length,
+        recent: out.slice(0, 3),
+        zeroStreakDays,
+      };
+    })();
     json(res, 200, {
       running: !!last && (now - (last.atMs ?? 0)) < 40 * 60 * 1000,
       lastTickAt: last?.at ?? null,
       serverNow: now,
       traceTruncated: tickRes.truncated,
       traceWindowBytes: tickRes.windowBytes,
+      rhythmSource: idxAvailable ? "selection-index" : "trace-fallback",
       metrics: {
-        todayRounds: todayTicks.length,
+        todayRounds: todaySelected + skipped + errors,
+        todaySelected,
         selectedCount: selectedIds.size,
         rotations, deepens, errors, skipped,
         pendingDelivery: pending.length,
         candidateCount: last?.candidateCount ?? 0,
       },
+      insights,
       lastFlow: last ? {
         at: last.at,
         materials: (last.materials ?? []).map((m: any) => ({ id: m.id, need: m.need, motivation: m.motivation })),
@@ -118,6 +205,22 @@ export async function handleConsoleRoutes(
       } : null,
       rhythm: buckets,
       rhythmMax: Math.max(1, ...buckets.map((b) => b.total)),
+      // B304 任务4⑤：素材供给数并列（reflect-materials 脚本产物，任务1 落地后生效；
+      // 文件不存在＝反思步未接线，诚实 null 区分「0 insight∧素材>0」与「0 insight∧素材=0」）
+      supply: (() => {
+        try {
+          const sp = join(home, ".leafmem", "reflect-materials.json");
+          if (!existsSync(sp)) return null;
+          const s = JSON.parse(readFileSync(sp, "utf8"));
+          return {
+            generatedAt: s.generatedAt ?? null,
+            itemCount: s.itemCount ?? (Array.isArray(s.items) ? s.items.length : 0),
+            freshCount: s.freshCount ?? 0,
+            staleCount: s.staleCount ?? 0,
+            supplyCheckDue: !!s.supplyCheckDue,
+          };
+        } catch { return null; }
+      })(),
       deliveryTotal: delivery.length,
       delivery: delivery.slice(-60).reverse().map((d) => ({
         key: d.key, goalId: d.goalId, domain: d.domain,

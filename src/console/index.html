@@ -314,6 +314,11 @@
   .th-bar.rot{background:var(--warn);opacity:.95}
   .th-bar.deep{background:var(--ok);opacity:.95}
   .th-bar.zero{background:var(--line);opacity:.6}
+  .th-bar.noout{background:var(--ink2);opacity:.45}
+  .th-insight-rev{font-size:13px;line-height:1.5;margin:2px 0}
+  .th-insight-meta{font-size:11px;color:var(--ink2)}
+  .th-supply{display:flex;gap:14px;font-size:12px;color:var(--ink2);margin-top:8px;flex-wrap:wrap}
+  .th-supply b{color:var(--ink1);font-size:14px}
   .th-tip{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;font-size:11px;line-height:1.5;padding:5px 9px;border-radius:7px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .15s;z-index:20;box-shadow:0 2px 8px rgba(30,41,59,.2)}
   .th-bar-wrap:hover .th-tip{opacity:1}
   .th-bar-wrap:hover .th-bar{opacity:1}
@@ -2207,10 +2212,10 @@ async function renderThinking(el) {
   // 指标行（结构同构等高：label+大数字+sub）
   const kpi = (label, num, sub) => `<div class="th-kpi"><div class="th-kpi-l">${label}</div><div class="th-kpi-n">${num}</div><div class="th-kpi-s">${sub}</div></div>`;
   const kpis = `<div class="th-kpis">
-    ${kpi('今日思考轮次', m.todayRounds ?? 0, d.traceTruncated ? `异常 ${m.errors ?? 0} · 跳过 ${m.skipped ?? 0} · 仅统计最近读取窗口` : `异常 ${m.errors ?? 0} · 跳过 ${m.skipped ?? 0}`)}
-    ${kpi('选中想法', m.selectedCount ?? 0, `每轮 ${m.candidateCount ?? 0} 选 1 · 排队送晨间回合`)}
+    ${kpi('今日思考轮次', m.todayRounds ?? 0, `产出 ${m.todaySelected ?? 0} · 跳过 ${m.skipped ?? 0} · 异常 ${m.errors ?? 0}${d.rhythmSource==='trace-fallback'?' · 索引缺失降级trace窗口':''}`)}
+    ${kpi('本周认识产出', (d.insights?.weekTotal ?? 0), `确认 ${d.insights?.weekConfirmed ?? 0} · 证伪 ${d.insights?.weekRefuted ?? 0} · 观察 ${d.insights?.weekObserving ?? 0}（价值主指标）`)}
     ${kpi('换方向 / 往深想', `${esc(String(m.rotations ?? 0))} / ${esc(String(m.deepens ?? 0))}`, '不原地打转 · 越想越深')}
-    ${kpi('排队待用', m.pendingDelivery ?? 0, '明早 09:10 回合取用')}
+    ${kpi('排队待用（过程量）', m.pendingDelivery ?? 0, '明早 09:10 回合取用 · 排队数≠价值')}
   </div>`;
   // 本轮思考流时间线
   const f = d.lastFlow;
@@ -2245,15 +2250,21 @@ async function renderThinking(el) {
   // Y轴刻度（0/半/满）＋每柱悬停显轮次（自定义tooltip，title在部分浏览器不显）
   const bars = rhythm.map((b, i) => {
     const h = Math.round(b.total / maxR * 100);
-    const cls = b.rotate ? 'rot' : (b.deepen ? 'deep' : (b.total === 0 ? 'zero' : ''));
-    const label = b.total === 0 ? '这个时段没思考（副脑休息/夜间）' : `思考 ${b.total} 轮${b.rotate?`，换方向 ${b.rotate} 次`:''}${b.deepen?`，往深想 ${b.deepen} 次`:''}`;
+    // B304 任务4④：第三态「跑了未产出」（skipped/error）与「没思考」（真缺轮）区分渲染；
+    // zero 桶文案不再写「副脑休息」误导（电脑可能开着，缺轮就是缺轮，如实显示）。
+    const noout = b.ranNoOutput ?? 0;
+    const cls = b.total > 0 ? (b.rotate ? 'rot' : (b.deepen ? 'deep' : '')) : (noout > 0 ? 'noout' : 'zero');
+    const label = b.total === 0
+      ? (noout > 0 ? `这个时段引擎跑了 ${noout} 轮但没产出（素材不足/异常跳过）` : '这个时段无思考记录（真缺轮——若电脑开着属异常，非「休息」）')
+      : `思考 ${b.total} 轮${b.rotate?`，换方向 ${b.rotate} 次`:''}${b.deepen?`，往深想 ${b.deepen} 次`:''}${noout?`；另 ${noout} 轮跑了未产出`:''}`;
     // A修（追问实证：原公式锚定午夜，一天~22h时段标错）——以 serverNow 锚定，
     // 与路由聚合公式同构：柱 i 窗口＝[now-(24-2i)h, now-(22-2i)h]，北京时区格式化。
     const anchor = d.serverNow || Date.now();
     const endMs = anchor - (11 - i) * 2 * 3600e3;
     const fmtH = (ms) => new Date(ms).toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false });
     const span = `${fmtH(endMs - 2 * 3600e3)}–${fmtH(endMs)}`;
-    return `<div class="th-bar-wrap"><div class="th-bar ${cls}" style="height:${b.total===0?4:Math.max(6,h)}%"></div><div class="th-tip">${span}<br>${label}</div></div>`;
+    const bh = b.total === 0 ? (noout > 0 ? Math.max(6, Math.round(noout / maxR * 100)) : 4) : Math.max(6, h);
+    return `<div class="th-bar-wrap"><div class="th-bar ${cls}" style="height:${bh}%"></div><div class="th-tip">${span}<br>${label}</div></div>`;
   }).join('');
   const yTicks = `<div class="th-yaxis"><span>${maxR}</span><span>${Math.round(maxR/2)}</span><span>0</span></div>`;
   // 投递队列表（降噪：相对时间+长文本提炼+状态色）
@@ -2306,9 +2317,26 @@ async function renderThinking(el) {
       <div class="card p-card th-rhythm-card"><h3>思考节奏 <span class="th-h-sub">近 24h · 每柱 = 2h 内思考轮数</span></h3>
         <div class="th-rhythm-body">${yTicks}<div class="th-rhythm">${bars}</div></div>
         <div class="th-rhythm-x"><span>24h 前</span><span>柱子越高 = 那段时间想得越多</span><span>现在</span></div>
-        <div class="th-legend"><span><i style="background:var(--brand)"></i>正常思考</span><span><i style="background:var(--warn)"></i>换方向</span><span><i style="background:var(--ok)"></i>往深想</span><span><i style="background:var(--line)"></i>没思考</span></div>
+        <div class="th-legend"><span><i style="background:var(--brand)"></i>正常思考</span><span><i style="background:var(--warn)"></i>换方向</span><span><i style="background:var(--ok)"></i>往深想</span><span><i style="background:var(--ink2);opacity:.45"></i>跑了未产出</span><span><i style="background:var(--line)"></i>真缺轮</span></div>
       </div>
     </div>
+    ${(() => {
+      // B304 任务4⑤：认识产出段——insight 结论句＋验证状态＋去向；供给数并列（火鸡分辨）
+      const ins = d.insights || {};
+      const sup = d.supply;
+      const VT = { confirmed:'<span class="th-tag ok">已确认</span>', refuted:'<span class="th-tag warn">已证伪</span>', demoted:'<span class="th-tag warn">已降级</span>', unverified:'<span class="th-tag info">待验证</span>' };
+      const recent = (ins.recent || []).map(x => `
+        <div class="th-insight-rev">${VT[x.verification]||VT.unverified} ${esc(x.revision || '（无结论句）')}
+          <div class="th-insight-meta">${esc(x.domain||'—')} · ${esc(x.jid)} · ${esc(x.at?fmtTime(x.at):'—')} · 去向：域页「来自主动思考」${x.verification==='confirmed'?' → 当前认识':''}</div>
+        </div>`).join('');
+      const zeroDays = ins.zeroStreakDays;
+      const supHtml = sup
+        ? `<div class="th-supply"><span>反思素材 <b>${sup.itemCount ?? 0}</b> 条</span><span>新鲜 <b>${sup.freshCount ?? 0}</b></span><span>陈旧 <b>${sup.staleCount ?? 0}</b></span>${sup.supplyCheckDue?'<span class="th-tag warn">连续零产出·供给检查触发</span>':''}<span>素材包 ${esc(sup.generatedAt?fmtTime(sup.generatedAt):'—')}</span></div>`
+        : `<div class="th-supply"><span>反思步未接线（素材包不存在）——${(ins.weekTotal??0)===0?'当前 0 认识＝生产者未落地，非「没得想」':'认识来自存量手账'}</span></div>`;
+      return `<div class="card p-card"><h3>认识产出 <span class="th-h-sub">思考的价值＝带证据的判断，不是问题数 · 全库 ${ins.total ?? 0} 条${zeroDays!=null?` · 距最近一条 ${zeroDays} 天`:''}</span></h3>
+        ${recent || '<div class="th-empty">本周无认识产出<br><small>反思步每日产 0-2 条带证据的判断（宁缺毋滥）；0 条＋素材>0 会触发供给检查</small></div>'}
+        ${supHtml}</div>`;
+    })()}
     <div class="card p-card th-table-card"><h3>想法排队 <span class="th-h-sub">等明早回合取用 · 悬停看全文</span></h3>
       <div class="th-row th-row-h"><span class="th-cell-id">编号</span><span class="th-cell-intent">想法内容</span><span class="th-cell-dom">类型</span><span class="th-cell-time">送出时间</span><span class="th-cell-st">状态</span></div>
       <div id="thQueueBody">${rows}</div>
