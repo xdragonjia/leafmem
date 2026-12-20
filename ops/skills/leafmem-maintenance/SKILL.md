@@ -48,7 +48,7 @@ description: >
 (b) **`remember` 后必须立刻 `get` 该 id 核对 `createdAt`** —— 早于今天＝命中并覆盖了既有条目（非幂等：**同 kind+同 tags+同模板**即触发，与「我认为主题不同」无关；`summary`/`tags`/`kind`/`importance`/`confidence` **一并被覆盖**），须立即恢复原文再决定拆分另建（core 自动打 `mergedOver` 告警，见 §6）；
 (c) `remember` 仅在**已用正确口径 recall 确认无同主题条目**时使用；
 (d) 恢复原文的前提是**手上有原文**：写记忆前先 `get` 留存，或确认该条目内容已在当前上下文中。
-(e) 🔴 **「必须新建」场景一律带 `--no-dedupe`**（2026-11-25 第4例后立）：跨日跑次记录／覆盖事故恢复后另立／同主题不同日期的经验条——CLI `remember … --no-dedupe` 透传 `dedupe:false`，core 跳过模糊合并必新建。**日期锚+tags+措辞差异化是预防辅助不是保证**（相似度只比 content embedding，11-25 实证三防线全在位仍二次命中同条）；(b) 写后核仍必做，二者不可互替。
+(e) 🔴 **「必须新建」场景一律带 `--no-dedupe`**（2026-11-25 第4例后立）：跨日跑次记录／覆盖事故恢复后另立／同主题不同日期的经验条——CLI `remember … --no-dedupe` 透传 `dedupe:false`，core 跳过模糊合并必新建。**日期锚+tags+措辞差异化是预防辅助不是保证**（相似度只比 content embedding，11-25 实证三防线全在位仍二次命中同条）；(b) 写后核仍必做，二者不可互替。**🔴 2026-12-20 B300 引擎根治后本条降为双保险**：core remember 已带 crossDayGuard（跨日事件日期不同自动拒合并改新建＋metadata.crossDayGuard 标记）＋非等价同日合并保全 previousContent＋update 保护台账键（PROTECTED_LEDGER_KEYS，forceProtected 显式出口）；同日覆盖/显式旧 eventTime 模板复制仍靠 (b)(e)。commit 205b889，设计＝outputs/项目/leafmem-productization/design/跨日合并守卫-根治设计-20261220.md。
 
 **🔴 读通道口径（name=recall_return_contract，severity=P0）**：条目在 **`hits[].record`**；❌ 禁用 `d.get('memories')/d.get('results')/d.get('items')`（三键都不存在，静默落空打印「命中 0」**进而驱动破坏性 `remember` 覆盖**，事故全记录见 §6）。**自检：先 `list(d.keys())` 断言含 `hits`；命中 0 走「空结果三查」，未过不得判「无相关记忆」。**
 
