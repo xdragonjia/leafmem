@@ -415,13 +415,27 @@ describe("SqliteEntityStore relation semantics", () => {
 });
 
 describe("annotate mode + type-family guard (B117 P3)", () => {
-  it("annotate keeps out-of-vocab asset candidates as provisional", async () => {
+  // 🔴 2026-12-20 B137：文件形态资产直接落 asset 终态（原 provisional→unverified
+  //    会被治理侧 NOISE_FILE_RE 判噪声删除、次日 annotate 重建 ⇒ 删-建振荡）。
+  it("annotate admits file-shaped assets as terminal asset (B137 anti-oscillation)", async () => {
     const { RuleBasedEntityExtractor } = await import("../src/entity/extractor.js");
     const ex = new RuleBasedEntityExtractor({ strict: true, annotate: true, vocabPath: "/nonexistent.json" });
     const got = await ex.extract("修复了 backfill_event_anchors.py 与 eval-event-layer.mjs 两个脚本");
-    const prov = got.filter((e) => e.provisional);
-    assert.ok(prov.length >= 1, "词表外工作资产须保留为 provisional（不阻断）");
-    assert.ok(prov.every((e) => e.kind === "asset"));
+    const assets = got.filter((e) => e.kind === "asset");
+    assert.ok(assets.length >= 1, "词表外文件形态资产须保留（不阻断）");
+    assert.ok(assets.every((e) => !e.provisional), "文件形态须落终态 asset，不走 provisional（B137）");
+  });
+
+  it("B137 negative control: governance noise regex must NOT match terminal asset extraction path", async () => {
+    // 治理侧 curate.NOISE_FILE_RE 只删 unverified/archived；本测试证明抽取产物
+    // 不再是 unverified ⇒ 振荡前提（同实体每日删-建）在源头消除。
+    const { RuleBasedEntityExtractor } = await import("../src/entity/extractor.js");
+    const ex = new RuleBasedEntityExtractor({ strict: true, annotate: true, vocabPath: "/nonexistent.json" });
+    const got = await ex.extract("更新了 routes.md 与 trusted-writers.json 两个文件");
+    const fileShaped = got.filter((e) => /\.(md|json)$/.test(e.name));
+    assert.ok(fileShaped.length >= 1);
+    assert.ok(fileShaped.every((e) => e.kind === "asset" && !e.provisional),
+      "文件形态不得落 unverified/provisional（否则次日被 purge_noise 删除重建）");
   });
 
   it("strict without annotate still drops them (negative control)", async () => {

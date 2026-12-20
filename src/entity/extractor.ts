@@ -265,13 +265,22 @@ export class RuleBasedEntityExtractor implements EntityExtractor {
       if (!this.annotate) return [...entities.values()];
       // annotate：词表外但形态可信的工作资产候选，标 provisional 保留（不阻断）。
       // 只收「像文件名/脚本名/技能名」的形态，不收泛词——防重蹈「越存越乱」。
+      // 🔴 2026-12-20 B137 根治（删-建振荡上游抑制）：文件名形态直接落 asset 终态，
+      //    不再走 provisional→unverified。根因＝治理侧 curate.NOISE_FILE_RE 把
+      //    .md/.json/.txt 等文件形态判噪声删除，而本通道次日 annotate 重建为
+      //    unverified ⇒ 每日删-建一轮（12-12/12-13 两次实证）。文件形态是强信号
+      //    （带扩展名+长度闸+噪声词表三重过滤），与 classify_unverified_llm 的
+      //    asset 定义同口径（「文档名、脚本名、配置文件名」），无需 LLM 复核。
+      //    asset 不在 BANNED_ENDPOINT_KINDS，可作语义边端点；治理侧 purge_noise
+      //    只动 unverified/archived，终态 asset 不再被删 ⇒ 振荡结构消除。
+      //    非文件形态的资产候选（若未来扩展）仍走 provisional 复核通道。
       for (const m of text.matchAll(ASSET_LIKE_RE)) {
         const name = m[1]!;
         const key = name.toLowerCase();
         if (entities.has(key) || KNOWN_TECH.has(key) || KNOWN_TOOLS.has(key)) continue;
         if (NOISE_MENTIONS.has(key) || isNoiseMention(name)) continue;
         if (name.length < 4 || name.length > 60) continue;
-        entities.set(key, { name, kind: "asset", provisional: true });
+        entities.set(key, { name, kind: "asset" });
       }
       return [...entities.values()];
     }
