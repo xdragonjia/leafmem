@@ -52,7 +52,9 @@ const PM = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 
 const pmSrc = fs.readFileSync(PM, 'utf8')
 const MARK = '[待补开口线索]'
 check('契约：purpose-manager 占位生成含标记', pmSrc.includes(MARK))
-check('契约：isRealOpening 判据含同一标记', src.includes(MARK))
+// SF1（r18 验收 self_fix）：锚定 isRealOpening 函数体而非整文件 includes——
+// index.mjs 注释亦含标记，整文件匹配在「只改判据前缀、注释保留」时假绿（注释影子）。
+check('契约：isRealOpening 判据含同一标记（函数体锚定）', m[0].includes(MARK))
 check('契约：本测试 PLACEHOLDER 与生成文案前缀一致', PLACEHOLDER.startsWith(MARK))
 
 console.log(`\n${pass}/${pass + fail} PASS` + (fail ? ` (${fail} FAIL)` : ''))
