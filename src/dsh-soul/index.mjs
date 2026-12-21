@@ -213,14 +213,24 @@ function pendingDeliveryGoals(cfg) {
     const file = cfg.deliveryFile || join(homedir(), '.leafmem', 'soul-delivery.jsonl')
     const cutoff = Date.now() - 7 * 86400 * 1000
     const raw = readFileSync(file, 'utf8')
+    // 🔴 S2 修（2026-12-21）：python 侧标记改 append-tombstone（免 truncate，根除跨语言
+    // 竞态）——同 goal/key 会有「原始未消费行＋后续 tombstone」多行。pd 须按 per-goal
+    // 最新 atMs 行判在途（与 python _by_goal/probe 读侧同口径），否则原始未消费行永在
+    // ⇒ 已消费 goal 仍被算在途、节流过度。先归并每 goal 最新行，再判 consumed/killed。
+    const latest = new Map()
     for (const line of raw.split('\n')) {
       if (!line.trim()) continue
       try {
         const e = JSON.parse(line)
         parsed++
-        if (e && e.consumed !== true && e.status !== 'killed' && e.goalId
-            && String(e.intent ?? '').trim() && (e.atMs ?? 0) > cutoff) out.add(e.goalId)
+        if (!e || !e.goalId) continue
+        const prev = latest.get(e.goalId)
+        if (!prev || (e.atMs ?? 0) >= (prev.atMs ?? 0)) latest.set(e.goalId, e)
       } catch { badLines++ }
+    }
+    for (const [gid, e] of latest) {
+      if (e.consumed !== true && e.status !== 'killed'
+          && String(e.intent ?? '').trim() && (e.atMs ?? 0) > cutoff) out.add(gid)
     }
     if (raw.trim() && parsed === 0) readError = true
   } catch { /* 文件不存在＝空集合（非 readError，首投前正常态） */ }
