@@ -1223,19 +1223,36 @@ export function apply(ctx, config) {
         // 指令型 fix/audit（B304 明文保留发卡通道）与陈述式真待办（生产 g-5uw1i8
         // 「没写 merge 前备份＋renames 映射落盘」实证）。改**正判据**：只剔正面命中
         // 回执/流程自述结构者，与 py 侧 _narrative_is_receipt 同源同口径（双侧同步落账）。
-        const NARR_MACHINE = /(wb_wake|PASS|READY|close|回执|排队|唤醒)/
-        const NARR_STEP_HEAD = /^\*{0,2}(下一步|接下来|后续)(安排|计划)?[：:，,\s*（(]/
-        const NARR_STEP_WORDS = /(回报|评审|验收|账本|回归|补丁|闸|BACKLOG|owner=|due=|活项)/
+        // 🔴 B313-N-M1（复审）：原搬 py 判据时丢了词界与好奇豁免，close⊂fail-closed
+        // 子串 bug 复活，生产 g-l81hx9/g-1cs35wf 两条真研究问被新闸误杀。此处与 py
+        // _NARR_* 逐条对齐（词界／好奇豁免／D4b 状态问句／A2 等待结构／流程语境／交付自述）。
+        const NARR_MACHINE = /(wb_wake|账本|\bPASS\b|\bREADY\b|\bBACKLOG\b|owner=|due=|(?<![a-zA-Z-])close(?![a-zA-Z-]))/
+        const NARR_FLOW_CTX = /(排队|唤醒|回执)/
+        const NARR_STEP_HEAD = /^\*{0,2}(下一步|接下来|后续|明日|明天)(安排|计划)?[：:，,\s*（(]/
+        const NARR_STEP_WORDS = /(回报|评审|验收|账本|回归|补丁|闸|活项|收工|销项)/
+        const NARR_STEP_ANY = /(下一步|接下来|后续)/
+        const NARR_WAIT = /(等回报|等评审|等验收|等回执|回报后|评审后|验收后)/
         const NARR_ARROW_CHAIN = /→[^→]*→/
+        const NARR_FLOW_ACTION = /(交付|推送|合并|部署|收工|提交|销项)/
+        const NARR_FLOW_TARGET = /(给主脑|给小龙|进主干|到主干|上线|入仓)/
         const NARR_CURIOSITY = /(为什么|为何|是不是|是否|吗|值得|想弄明白|想想|好奇|[？?])/
         const isReceiptNarrative = (s) => {
           const curiosity = NARR_CURIOSITY.test(s)
           if (/我曾经问你|你曾经问我|在(今天|昨天|本次|上次)的.{0,20}会话(中|里)/.test(s)) return true
           if (/^\d+[\.、．)]\s*/.test(s)) return true
           if (/你/.test(s) && !/我|自己/.test(s)) return true
-          if (NARR_MACHINE.test(s)) return true
+          // D4b 状态问句（py mp:932-935 同源）
+          if (/[？?]/.test(s) && !/我|自己/.test(s)
+              && (s.match(/[？?：:]/g) || []).length < 2
+              && /今天|昨天|刚才|刚刚|本次|这次|相关|造成|解决|应用|顺畅|变化|影响/.test(s)) return true
+          if (NARR_MACHINE.test(s) && !curiosity) return true
           if (NARR_ARROW_CHAIN.test(s) && !curiosity) return true
-          if (NARR_STEP_HEAD.test(s) && NARR_STEP_WORDS.test(s)) return true
+          if (NARR_STEP_HEAD.test(s) && (NARR_STEP_WORDS.test(s) || NARR_FLOW_CTX.test(s))) return true
+          // A2 等待结构（py mp:947 同源）
+          if (NARR_STEP_ANY.test(s) && (NARR_WAIT.test(s)
+              || (!curiosity && (NARR_STEP_WORDS.test(s) || NARR_FLOW_CTX.test(s))))) return true
+          if (/(等|收到?|发送?|补|催)(回执|排队)|等唤醒|唤醒后(回报|销项|close)/.test(s)) return true
+          if (NARR_FLOW_ACTION.test(s) && NARR_FLOW_TARGET.test(s) && !curiosity) return true
           return false
         }
         const ranked = (sel.goals ?? []).filter(g => {

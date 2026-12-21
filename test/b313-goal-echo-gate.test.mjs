@@ -37,6 +37,13 @@ if (seg) {
   check('② M1 陈述式真待办保留（g-5uw1i8 生产形态）', gate({ intent: '**但取证发现一个缺口**：周裁定条款没写「merge 前备份＋renames 映射落盘」——下周自动化跑未必记得。' }))
   check('② 真问句保留（能否）', gate({ intent: '我的 fail-open 通道能否给每条通道定义替代路径时长字段？' }))
   check('② 真问句保留（由谁…还是…选择问）', gate({ intent: '门禁语境下「恢复事件」由谁判定——下轮全绿、还是连续 N 次全绿。' }))
+  // 🔴 N-M1 回归：词界＋好奇豁免（close⊂fail-closed 子串 bug 与机器词硬杀）
+  check('② N-M1 fail-closed 不被 close 子串误杀（g-l81hx9 生产形态）', gate({ intent: '我的 fail-open 通道能否给每条通道定义替代路径时长字段，把它作为强制 fail-closed 的举证推翻条件？' }))
+  check('② N-M1 机器词＋好奇标记放行（g-29et5e 生产形态）', gate({ intent: '帮我确认一下：BACKLOG.md 里有没有 B777 这个待办？' }))
+  check('② N-M1 机器词无好奇仍剔', !gate({ intent: '验收 PASS，close 本项。' }))
+  // 两侧同源：py 有而 node 首版漏搬的判据
+  check('② 同源 A2 等待结构剔', !gate({ intent: '要不要现在销项？下一步等评审回报' }))
+  check('② 同源 明日步骤头剔', !gate({ intent: '明日把补丁交付给主脑，然后收工' }))
   check('② 空 intent 被剔', !gate({ intent: '' }))
   check('② null goal 被剔', !gate(null))
 }
