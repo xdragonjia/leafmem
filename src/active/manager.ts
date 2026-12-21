@@ -164,7 +164,10 @@ function clampChars(content: string, maxChars: number): string {
 // ── B125 画像按节注入（2026-12-06）──────────────────────────────────────────
 // 范式＝B121v2 结构化限额：整节收放（禁句中截断）/安全类硬保留/跳过非 break/
 // 全文指针。外部依据＝Letta memory blocks（每块 limit＋整理非截断）。
-const PROFILE_INJECTION_MAX_CHARS = 3800;
+// 🔴 B311（2026-12-21 小龙「不能稀里糊涂把章节截断」）：导出供写入侧治理告警
+// 对同一预算核（profileGovernanceWarnings injection_budget_exceeded）——
+// 写入侧与消费侧共用单一常量，禁两处各写数字（多写入方判据单一真相源）。
+export const PROFILE_INJECTION_MAX_CHARS = 3800;
 const PROFILE_FULLTEXT_POINTER =
   "（画像节选，全文：memory_recall / leafmem_memory_recall(action=active_get)）";
 // 节优先级：§3 铁律(0)＞§1 身份(1)＞§4 约定(2)＞§2 偏好(3)＞§5 环境(4)。

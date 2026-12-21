@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { ActiveMemoryManager } from "../active/manager.js";
+import { ActiveMemoryManager, formatProfileForInjection, PROFILE_INJECTION_MAX_CHARS } from "../active/manager.js";
 import { InMemoryActiveMemoryStore, SqliteActiveMemoryStore } from "../active/store.js";
 import type { EntityExtractor, EntityStore } from "../entity/types.js";
 import { BOOST_RELATIONS, SEMANTIC_RELATIONS, WEAK_RELATIONS, isSemanticRelation } from "../entity/types.js";
@@ -2509,7 +2509,7 @@ function renderProfileSections(preamble: string, sections: ProfileSection[]): st
 }
 
 // 🔴 B127-W2（2026-12-06）：画像写入侧治理告警（结构化，便于 maintenance 步骤7 机械分拣）。
-export type ProfileWarning = { code: "section_oversize" | "profile_oversize" | "section6_stale"; section: string; detail: string };
+export type ProfileWarning = { code: "section_oversize" | "profile_oversize" | "section6_stale" | "injection_budget_exceeded"; section: string; detail: string };
 
 export function profileGovernanceWarnings(
   sections: ProfileSection[],
@@ -2524,6 +2524,25 @@ export function profileGovernanceWarnings(
   }
   if (content.length > 6000) {
     warnings.push({ code: "profile_oversize", section: "(全文)", detail: `画像总长 ${content.length} 字符超 6000，建议剪枝` });
+  }
+  // 🔴 B311（2026-12-21）：注入预算告警——写入侧对着消费侧真实收放算法核。
+  // 根因＝原写入告警只查 2000/6000，与注入 cap 3800 脱节：内容增长后 §5 被
+  // 静默挤出，靠晨间审计才发现（写入侧与消费侧预算脱节）。本告警用真实
+  // formatProfileForInjection 模拟收放，任何优先级表内的节被挤出即报（§6
+  // 设计内不注入不算）。提醒非闸门，与既有告警同语义；处置＝压指针/瘦身到全收。
+  const injected = formatProfileForInjection(content);
+  const injectedTitles = new Set(
+    [...injected.matchAll(/^## ([^\n]+)/gm)].map((m) => m[1]!.trim()),
+  );
+  const squeezed = sections.filter(
+    (s) => /^§[1-5]\b/.test(s.title) && !injectedTitles.has(s.title.trim()),
+  );
+  if (squeezed.length > 0) {
+    warnings.push({
+      code: "injection_budget_exceeded",
+      section: squeezed.map((s) => s.title).join("、"),
+      detail: `注入预算 ${PROFILE_INJECTION_MAX_CHARS} 收放后 ${squeezed.length} 节被挤出（${squeezed.map((s) => s.title.slice(0, 14)).join("、")}）——把已在技能/ENV 有权威承载的细则压成指针或剪枝，直到五节全收；禁静默截节`,
+    });
   }
   // §6 剪枝提醒：只扫 §6 节 body，按行首日期（条目标记）；「剪枝日志」行是留档不算活跃条目。
   const s6 = sections.find((s) => s.title.startsWith("§6"));
