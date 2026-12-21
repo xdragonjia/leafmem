@@ -115,7 +115,18 @@ export async function handleConsoleRoutes(
       if (t.rotation?.reason === "saturated_rotate") buckets[bi].rotate++;
       if (t.rotation?.reason === "deepen") buckets[bi].deepen++;
     }
-    const pending = delivery.filter((d) => !d.consumed);
+    // B314 连带（12-21）：排队待用 KPI 与插件 pendingDeliveryGoals 完全同口径——
+    // ①killed 终态＝已否决非在途；②7 天窗（晨间读侧同窗，超窗条目永不被消费，
+    // 计入＝KPI 虚高）；③intent 空＝晨间永跳过；④按 goalId 去重（同 goal 跨日重投
+    // 只算一个在途）。原 !consumed 裸过滤三处口径漂移（12-21 实证 14 vs 真 12）。
+    const pendingCutoff = now - 7 * 24 * 3600 * 1000;
+    const pendingGoalIds = new Set(
+      delivery
+        .filter((d) => !d.consumed && d.status !== "killed" && d.goalId
+          && String(d.intent ?? "").trim() && (d.atMs ?? 0) > pendingCutoff)
+        .map((d) => d.goalId),
+    );
+    const pending = { length: pendingGoalIds.size };
     // B304 任务4⑤：认识产出段——读 learning thinking 手账（all 判据与 is_thinking_journal 同口径）
     // ＋wiki/understanding sidecar verification 状态。只读活源，诚实空态（当前仅 1 测试件）。
     const insights = (() => {

@@ -191,3 +191,22 @@ test("B304⑤ demoted 计入证伪侧（降级件不冒充观察）", async () =
   assert.equal(d.insights.weekRefuted, 1);
   assert.equal(d.insights.weekObserving, 0);
 });
+test("B314 排队待用口径＝插件 pendingDeliveryGoals 同源（killed/超7天窗/intent空/同goal去重）", async () => {
+  const now = Date.now();
+  const d = await seededFlow((home) => {
+    jl(join(home, ".leafmem", "soul-tick.jsonl"), []);
+    jl(join(home, ".leafmem", "soul-selection-index.jsonl"), []);
+    jl(join(home, ".leafmem", "soul-delivery.jsonl"), [
+      // 真在途 2 个 goal（g-a 跨日重投两条只算 1）
+      { key: "d1:g-a", goalId: "g-a", intent: "问题A？", atMs: now - 3600e3, consumed: false },
+      { key: "d0:g-a", goalId: "g-a", intent: "问题A？", atMs: now - 2 * 86400e3, consumed: false },
+      { key: "d1:g-b", goalId: "g-b", intent: "问题B？", atMs: now - 7200e3, consumed: false },
+      // 排除四类：killed 终态／超 7 天窗／intent 空／已消费
+      { key: "d1:g-k", goalId: "g-k", intent: "测试件？", atMs: now - 3600e3, consumed: true, status: "killed" },
+      { key: "old:g-o", goalId: "g-o", intent: "陈旧问题？", atMs: now - 8 * 86400e3, consumed: false },
+      { key: "d1:g-e", goalId: "g-e", intent: "  ", atMs: now - 3600e3, consumed: false },
+      { key: "d1:g-c", goalId: "g-c", intent: "已取用？", atMs: now - 3600e3, consumed: true },
+    ]);
+  });
+  assert.equal(d.metrics.pendingDelivery, 2, "7 条原始行→真在途 2 goal（killed/超窗/空intent/已消费/重投全排除）");
+});
