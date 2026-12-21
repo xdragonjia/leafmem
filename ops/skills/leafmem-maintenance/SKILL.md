@@ -1,6 +1,6 @@
 ---
 name: leafmem-maintenance
-version: "1.17.1"
+version: "1.19.0"
 agent_created: true
 author: xiaoxia
 description: >
@@ -31,6 +31,12 @@ description: >
 `ops/consolidation.js` 已退役（判据见表末「历史脚本」行）。本技能是现行替代：语义精修由宿主模型经 MCP 完成（免费）；supports 断链清理已由 memory.forget() 级联覆盖。
 
 ## 工作流（workflow）
+
+### 🔴 步骤 0：中断恢复与中间产物（2026-12-21 立，B310）
+
+- **中间产物落持久路径**：weekly_scan/dreaming/pattern 等 JSON 一律落 `automation-workspace/runs/leafmem-weekly/<名>-YYYYMMDD.json`，禁 `/tmp`（跨轮/跨会话被清，12-21 实证：/tmp 扫描件 5h 后丢失被迫重跑）。
+- **断点续跑**：会话被终止/换模型后重启，第一动作＝读任务 memory.md 尾部＋核当日存档是否存在（存在且 VERIFY=OK 可复用，免重导）＋核 runs/ 当日中间件，从最近完成步骤续跑；**禁重跑已完成的写入动作**（remember/update 非幂等）。
+- **工具参数防退化**：Bash 内嵌 Python heredoc 一次写对；同一命令连续 2 次语法/参数错＝停手写脚本文件再执行，禁第 3 次盲试（12-21 实证：heredoc 乱码＋多余参数各浪费一轮）。
 
 ### 步骤 1：召回历史教训
 
@@ -153,7 +159,7 @@ description: >
 - **动作**：🔴 scope 必须走查询串 `?scope=agent:workbuddy`（其他形态＝静默空快照，症状表→ `references/mcp-channels.md` §5）；principleCount 与步骤 2 不一致先怀疑 scope 形态。
 - **动作**：🔴 节奏：周度观察的 [WARN]「画像超过 14 天未刷新」即本步骤的触发信号（2026-09-14 实测命中）。周维护时先跑 observation（步骤 10），再据此决定是否刷新画像。
 
-**🔴 分节合并语义**：同名替换/新增追加/未提保留——**禁全文覆写**；content 必须以 `## ` 开头否则静默未写入（细则→ `references/mcp-channels.md`）。
+**🔴 分节合并语义**：同名替换/新增追加/未提保留——**禁全文覆写**；content 必须以 `## ` 开头否则静默未写入（细则→ `references/mcp-channels.md`）。🔴 **同名＝节标题全等**：改节标题一个字＝新建节非替换（旧节变墓碑）；画像瘦身/改节前必读 `references/profile-governance.md`「画像瘦身与节标题陷阱」节（标题陷阱＋注入预算第二截断面＋消费侧断言）。
 
 **🔴 B127-W2 写入治理告警**：刷新后必读 mergeProfile `warnings[]` 并处置（禁只写不读）——判据与处置细则→ `references/profile-governance.md`。
 
