@@ -2213,7 +2213,7 @@ async function renderThinking(el) {
   const kpi = (label, num, sub) => `<div class="th-kpi"><div class="th-kpi-l">${label}</div><div class="th-kpi-n">${num}</div><div class="th-kpi-s">${sub}</div></div>`;
   const kpis = `<div class="th-kpis">
     ${kpi('今日选题轮次', m.todayRounds ?? 0, `选中 ${m.todaySelected ?? 0} · 跳过 ${m.skipped ?? 0} · 异常 ${m.errors ?? 0} · 选题不调模型，真思考在晨间/晚间窗${d.rhythmSource==='trace-fallback'?' · 索引缺失降级trace窗口':''}`)}
-    ${kpi('本周认识产出', (d.insights?.weekTotal ?? 0), `确认 ${d.insights?.weekConfirmed ?? 0} · 证伪 ${d.insights?.weekRefuted ?? 0} · 观察 ${d.insights?.weekObserving ?? 0}（价值主指标）`)}
+    ${kpi('本周认识产出', (d.insights?.weekTotal ?? 0), `已确认 ${d.insights?.weekConfirmed ?? 0} · 证伪 ${d.insights?.weekRefuted ?? 0} · 待裁定/待回执 ${d.insights?.weekObserving ?? 0}｜确认=周日裁定+外部回执双闸（防自证），产出≠0 即有真判断`)}
     ${kpi('换方向 / 续选深化', `${esc(String(m.rotations ?? 0))} / ${esc(String(m.deepens ?? 0))}`, '选题不原地打转 · 深化留给执行窗')}
     ${kpi('排队待用（过程量）', m.pendingDelivery ?? 0, '晨间 09:10 / 晚间 20:00 回合取用 · 排队数≠价值')}
   </div>`;
@@ -2344,7 +2344,7 @@ async function renderThinking(el) {
       <div id="thQueueBody">${rows}</div>
       <div id="thQueuePager">${tPager}</div>
     </div>
-    <div class="th-note">数字实时读取副脑选题记录，不写死；选题零模型调用，真思考（读材料/查证/写判断）在晨间 09:10 与晚间 20:00 回合。认识产出＝反思步每日产 0-2 条带证据的判断（宁缺毋滥），经周运营裁定 confirmed 后成熟认识进工作手册；「已回答」＝问题被认识回答并结案，不再进素材池。思考产物由晨间/晚间回合取用：晚间只做认识生产与自主执行，发卡须经晨间回合质检——「想」不等于「打扰」。</div>
+    <div class="th-note">数字实时读取副脑选题记录，不写死；选题零模型调用，真思考（读材料/查证/写判断）在晨间 09:10 与晚间 20:00 回合。认识产出＝带证据的判断（域级≤2条/日，覆盖优先），经周日裁定＋外部回执双闸 confirmed 后成熟认识进工作手册——**确认 0 ≠ 无产出**：新产认识须等首个周日裁定＋小龙回执才转 confirmed（管线时滞，非价值为零）；「已回答」＝问题被认识回答并结案，不再进素材池。思考产物由晨间/晚间回合取用：晚间只做认识生产与自主执行，发卡须经晨间回合质检——「想」不等于「打扰」。</div>
   `;
 }
 
