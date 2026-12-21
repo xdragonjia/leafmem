@@ -570,7 +570,7 @@ function chrome() {
   }
   const T = { dashboard:['仪表盘','存储健康与活动概览'], explorer:['记忆浏览','检索、筛选与管理记忆'],
     recall:['召回检查','模拟智能体实际检索到的内容'], insights:['洞察','蒸馏原则与用户画像'],
-    events:['事件日志','记忆操作审计流水'], graph:['知识图谱','实体关联力导向图'], agents:['宿主接入','WorkBuddy / 昆仑小智 / DeepSeek Harness 的接入配置与修复'], docs:['帮助文档','LeafMem 完整使用手册'], tasks:['任务上下文','task_context 列表'], purpose:['动机层','人格特质 / 驱动倾向 / 目标池 / 惦记（主动性方向盘）'], thinking:['主动思考','副脑每 30 分钟一轮：找料 → 评选 → 换方向/往深想 → 送出排队（晨间/晚间回合取用）'] };
+    events:['事件日志','记忆操作审计流水'], graph:['知识图谱','实体关联力导向图'], agents:['宿主接入','WorkBuddy / 昆仑小智 / DeepSeek Harness 的接入配置与修复'], docs:['帮助文档','LeafMem 完整使用手册'], tasks:['任务上下文','task_context 列表'], purpose:['动机层','人格特质 / 驱动倾向 / 目标池 / 惦记（主动性方向盘）'], thinking:['主动思考','副脑每 30 分钟一轮选题（零模型）：找料 → 评选 → 换方向/续选深化 → 送出排队（晨间/晚间回合真思考）'] };
   document.getElementById('page-title').textContent = T[state.page][0];
   document.getElementById('page-sub').textContent = T[state.page][1];
   document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('on', b.dataset.page === state.page));
@@ -2198,9 +2198,9 @@ async function runMutation(fn, agent) {
 
 // ================================================================ 主动思考（2026-12-13：副脑 tick 思考流可见性）
 // 数据通道 GET /v1/thinking/flow（读 soul-tick.jsonl + soul-delivery.jsonl，活源）。
-// 工作台三行骨架：指标4卡 / 本轮思考流时间线+节奏图 / 投递队列表。诚实空态：副脑离线不造假。
+// 工作台三行骨架：指标4卡 / 本轮选题流时间线+节奏图 / 投递队列表。诚实空态：副脑离线不造假。
 async function renderThinking(el) {
-  el.innerHTML = '<div class="loading">正在加载主动思考流…</div>';
+  el.innerHTML = '<div class="loading">正在加载主动思考页…</div>';
   let d;
   try { d = await api('/v1/thinking/flow'); }
   catch (err) { el.innerHTML = `<div class="empty"><div class="glyph">⚠</div><div class="msg">${esc(err.message)}</div></div>`; return; }
@@ -2212,16 +2212,16 @@ async function renderThinking(el) {
   // 指标行（结构同构等高：label+大数字+sub）
   const kpi = (label, num, sub) => `<div class="th-kpi"><div class="th-kpi-l">${label}</div><div class="th-kpi-n">${num}</div><div class="th-kpi-s">${sub}</div></div>`;
   const kpis = `<div class="th-kpis">
-    ${kpi('今日思考轮次', m.todayRounds ?? 0, `产出 ${m.todaySelected ?? 0} · 跳过 ${m.skipped ?? 0} · 异常 ${m.errors ?? 0}${d.rhythmSource==='trace-fallback'?' · 索引缺失降级trace窗口':''}`)}
+    ${kpi('今日选题轮次', m.todayRounds ?? 0, `选中 ${m.todaySelected ?? 0} · 跳过 ${m.skipped ?? 0} · 异常 ${m.errors ?? 0} · 选题不调模型，真思考在晨间/晚间窗${d.rhythmSource==='trace-fallback'?' · 索引缺失降级trace窗口':''}`)}
     ${kpi('本周认识产出', (d.insights?.weekTotal ?? 0), `确认 ${d.insights?.weekConfirmed ?? 0} · 证伪 ${d.insights?.weekRefuted ?? 0} · 观察 ${d.insights?.weekObserving ?? 0}（价值主指标）`)}
-    ${kpi('换方向 / 往深想', `${esc(String(m.rotations ?? 0))} / ${esc(String(m.deepens ?? 0))}`, '不原地打转 · 越想越深')}
+    ${kpi('换方向 / 续选深化', `${esc(String(m.rotations ?? 0))} / ${esc(String(m.deepens ?? 0))}`, '选题不原地打转 · 深化留给执行窗')}
     ${kpi('排队待用（过程量）', m.pendingDelivery ?? 0, '晨间 09:10 / 晚间 20:00 回合取用 · 排队数≠价值')}
   </div>`;
-  // 本轮思考流时间线
+  // 本轮选题流时间线
   const f = d.lastFlow;
   let flowHtml;
   if (!f) {
-    flowHtml = `<div class="th-empty">暂无思考记录<br><small>副脑（DSH soul 插件）未运转或 trace 为空</small></div>`;
+    flowHtml = `<div class="th-empty">暂无选题记录<br><small>副脑（DSH soul 插件）未运转或 trace 为空</small></div>`;
   } else {
     const mats = f.materials || [];
     const memM = mats.filter(x => !String(x.id||'').startsWith('learn:') && !String(x.id||'').startsWith('gap:') && x.id !== 'deepen-hint');
@@ -2230,16 +2230,16 @@ async function renderThinking(el) {
     const steps = [];
     steps.push({ c:'var(--brand)', t:`找料 ${mats.length} 条`, s:`记忆 ${memM.length} 条（惦记池＋教训/原则）＋知识 ${knM.length} 条（学习笔记/知识缺口）${deepM.length?'＋上次思路 1 条':''}` });
     if (f.selected) steps.push({ c:'var(--brand)', t:`从 ${f.candidateCount} 个候选里选中 1 个`, s:`${NEED[f.selected.domain]||esc(f.selected.domain)}类 · ${esc(String(f.selected.intent||'').slice(0,60))}` });
-    if (f.rotation?.reason === 'saturated_rotate') steps.push({ c:'var(--warn)', t:`换方向 <span class="th-tag warn">防原地打转</span>`, s:`同一个想法连续想了 ${esc(String(f.rotation.streak ?? '?'))} 轮没新意，这轮换了一个方向（${esc(f.rotation.to)}）` });
-    if (f.rotation?.reason === 'deepen') steps.push({ c:'var(--ok)', t:`往深里想 <span class="th-tag ok">深化</span>`, s:`接着上次的思路往下钻：${esc(String(f.rotation.hint||'').replace(/手账\s*learn-[a-f0-9]+/g,'学习笔记').replace(/learn-[a-f0-9]+/g,'学习笔记').replace(/推断(\d+)/g,'第$1条推断').replace(/开放问题(\d+)/g,'第$1个待解问题').slice(0,70))}` });
+    if (f.rotation?.reason === 'saturated_rotate') steps.push({ c:'var(--warn)', t:`换方向 <span class="th-tag warn">防原地打转</span>`, s:`同一个问题连续被选 ${esc(String(f.rotation.streak ?? '?'))} 轮，这轮换选另一个方向（${esc(f.rotation.to)}）` });
+    if (f.rotation?.reason === 'deepen') steps.push({ c:'var(--ok)', t:`续选深化 <span class="th-tag ok">深化</span>`, s:`同一问题续选，下次开口线索已备（深化在执行窗进行）：${esc(String(f.rotation.hint||'').replace(/手账\s*learn-[a-f0-9]+/g,'学习笔记').replace(/learn-[a-f0-9]+/g,'学习笔记').replace(/推断(\d+)/g,'第$1条推断').replace(/开放问题(\d+)/g,'第$1个待解问题').slice(0,70))}` });
     const auth = f.authorization || {};
     const dr = f.deliveryReason;
     if (auth.delivered || dr === 'delivered') steps.push({ c:'var(--brand)', t:`送出 <span class="th-tag info">已投递</span>`, s:'想法已排队，等晨间/晚间回合取用（晨间质检后才到你面前）' });
     else if (dr === 'dup') steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">今天已送过</span>`, s:'这个想法今天已经排过队，不重复送（避免同一想法反复打扰）' });
     else if (dr === 'error') steps.push({ c:'var(--err)', t:`送出 <span class="th-tag warn">送出失败</span>`, s:'写投递文件出错，这轮想法没排上队（下轮会重试）' });
-    else if (dr === 'disabled') steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">投递已关</span>`, s:'副脑投递开关关闭，只思考不送出' });
-    else if (dr === 'backlog_throttled') steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">队列已满节流</span>`, s:`在途未消费 ${esc(String(f.deliveryBacklog ?? '?'))} 个想法≥上限，这轮只思考不排队（积压消化后自动恢复）` });
-    else if (f.selected) steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">观察中</span>`, s:'这轮只记录思考，未投递（旧版 trace 无投递标记）' });
+    else if (dr === 'disabled') steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">投递已关</span>`, s:'副脑投递开关关闭，只选题不送出' });
+    else if (dr === 'backlog_throttled') steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">队列已满节流</span>`, s:`在途未消费 ${esc(String(f.deliveryBacklog ?? '?'))} 个想法≥上限，这轮只选题不排队（积压消化后自动恢复）` });
+    else if (f.selected) steps.push({ c:'var(--ink2)', t:`送出 <span class="th-tag muted">观察中</span>`, s:'这轮只记录选题，未投递（旧版 trace 无投递标记）' });
     flowHtml = `<div class="th-flow">` + steps.map((st,i) => `
       <div class="th-step"><div class="th-step-rail"><span class="th-step-dot" style="background:${st.c}"></span>${i<steps.length-1?'<span class="th-step-line"></span>':''}</div>
       <div class="th-step-body"><div class="th-step-t">${st.t}</div><div class="th-step-s">${st.s}</div></div></div>`).join('') + `</div>`;
@@ -2255,8 +2255,8 @@ async function renderThinking(el) {
     const noout = b.ranNoOutput ?? 0;
     const cls = b.total > 0 ? (b.rotate ? 'rot' : (b.deepen ? 'deep' : '')) : (noout > 0 ? 'noout' : 'zero');
     const label = b.total === 0
-      ? (noout > 0 ? `这个时段引擎跑了 ${noout} 轮但没产出（素材不足/异常跳过）` : '这个时段无思考记录（真缺轮——若电脑开着属异常，非「休息」）')
-      : `思考 ${b.total} 轮${b.rotate?`，换方向 ${b.rotate} 次`:''}${b.deepen?`，往深想 ${b.deepen} 次`:''}${noout?`；另 ${noout} 轮跑了未产出`:''}`;
+      ? (noout > 0 ? `这个时段引擎跑了 ${noout} 轮但没产出（素材不足/异常跳过）` : '这个时段无选题记录（真缺轮——若电脑开着属异常，非「休息」）')
+      : `选题 ${b.total} 轮${b.rotate?`，换方向 ${b.rotate} 次`:''}${b.deepen?`，续选深化 ${b.deepen} 次`:''}${noout?`；另 ${noout} 轮跑了未产出`:''}`;
     // A修（追问实证：原公式锚定午夜，一天~22h时段标错）——以 serverNow 锚定，
     // 与路由聚合公式同构：柱 i 窗口＝[now-(24-2i)h, now-(22-2i)h]，北京时区格式化。
     const anchor = d.serverNow || Date.now();
@@ -2311,15 +2311,15 @@ async function renderThinking(el) {
   el.innerHTML = `
     <div class="th-head">
       <div class="th-head-l">${runBadge}</div>
-      <button class="btn sm" onclick="renderPage()" title="重新拉取思考流"><svg class="p-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg> 刷新</button>
+      <button class="btn sm" onclick="renderPage()" title="重新拉取选题流"><svg class="p-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg> 刷新</button>
     </div>
     ${kpis}
     <div class="th-mid">
-      <div class="card p-card th-flow-card"><h3>本轮思考流 <span class="th-h-sub">${esc(fmtTime(d.lastTickAt))} 轮</span></h3>${flowHtml}</div>
-      <div class="card p-card th-rhythm-card"><h3>思考节奏 <span class="th-h-sub">近 24h · 每柱 = 2h 内思考轮数</span></h3>
+      <div class="card p-card th-flow-card"><h3>本轮选题流 <span class="th-h-sub">${esc(fmtTime(d.lastTickAt))} 轮 · 零模型选题，真思考在晨间/晚间窗</span></h3>${flowHtml}</div>
+      <div class="card p-card th-rhythm-card"><h3>选题节奏 <span class="th-h-sub">近 24h · 每柱 = 2h 内选题轮数</span></h3>
         <div class="th-rhythm-body">${yTicks}<div class="th-rhythm">${bars}</div></div>
-        <div class="th-rhythm-x"><span>24h 前</span><span>柱子越高 = 那段时间想得越多</span><span>现在</span></div>
-        <div class="th-legend"><span><i style="background:var(--brand)"></i>正常思考</span><span><i style="background:var(--warn)"></i>换方向</span><span><i style="background:var(--ok)"></i>往深想</span><span><i style="background:var(--ink2);opacity:.45"></i>跑了未产出</span><span><i style="background:var(--line)"></i>真缺轮</span></div>
+        <div class="th-rhythm-x"><span>24h 前</span><span>柱子越高 = 那段时间选题越多</span><span>现在</span></div>
+        <div class="th-legend"><span><i style="background:var(--brand)"></i>正常选题</span><span><i style="background:var(--warn)"></i>换方向</span><span><i style="background:var(--ok)"></i>续选深化</span><span><i style="background:var(--ink2);opacity:.45"></i>跑了未产出</span><span><i style="background:var(--line)"></i>真缺轮</span></div>
       </div>
     </div>
     ${(() => {
@@ -2344,7 +2344,7 @@ async function renderThinking(el) {
       <div id="thQueueBody">${rows}</div>
       <div id="thQueuePager">${tPager}</div>
     </div>
-    <div class="th-note">数字实时读取副脑思考记录，不写死。认识产出＝反思步每日产 0-2 条带证据的判断（宁缺毋滥），经周运营裁定 confirmed 后成熟认识进工作手册；「已回答」＝问题被认识回答并结案，不再进素材池。思考产物由晨间/晚间回合取用：晚间只做认识生产与自主执行，发卡须经晨间回合质检——「想」不等于「打扰」。</div>
+    <div class="th-note">数字实时读取副脑选题记录，不写死；选题零模型调用，真思考（读材料/查证/写判断）在晨间 09:10 与晚间 20:00 回合。认识产出＝反思步每日产 0-2 条带证据的判断（宁缺毋滥），经周运营裁定 confirmed 后成熟认识进工作手册；「已回答」＝问题被认识回答并结案，不再进素材池。思考产物由晨间/晚间回合取用：晚间只做认识生产与自主执行，发卡须经晨间回合质检——「想」不等于「打扰」。</div>
   `;
 }
 
