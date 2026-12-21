@@ -1213,17 +1213,36 @@ export function apply(ctx, config) {
         // 🔴 B236 R1-O1（DSH 验证回执实证缺口）：原 slice(0,5) 只记 top-5，
         // 而 select 实测返回 12 goals——§5.4 要求记录**候选与未选原因**，
         // 截断即记录面不完整（7 个候选及其未选原因丢失）。改记全量。
-        // 🔴 B312（2026-12-21 小龙「排队6天还排队中」取证）：goal 级机械闸——
+        // 🔴 B313（2026-12-21 小龙「排队6天还排队中」取证）：goal 级机械闸——
         // ①BACKLOG 待办回声（`待办 **Bxxx**` 开头；晨间已有独立 BACKLOG 源，tick 再投＝双通道重复，
         //   B264 闸③只缝了 thought 素材路，goal 池存量回声漏网：B239/B241/B245 归档后仍排队 6 天实证）
         // ②非问句叙事回执（无 ？/吗/是否/能否/如何/为什么 等问标记＝报告体，不该作思考候选；
         //   g-leht9l「**最值得注意的发现**：…」6 天排队实证）。与 filterThoughtsForTick 闸③同口径。
         const isGoalEcho = (g) => /^待办\s*\*\*B\d+/.test(String(g?.intent ?? '').trim())
-        const hasQuestionMark = (s) => /[？?]|吗|是否|能否|如何|为什么|要不要|是不是|在哪|多大|哪些|什么|几/.test(s)
+        // 🔴 B313-M1/M2（评审 Must fix）：原「无问标记即剔」是**否定式黑名单**，会饿死
+        // 指令型 fix/audit（B304 明文保留发卡通道）与陈述式真待办（生产 g-5uw1i8
+        // 「没写 merge 前备份＋renames 映射落盘」实证）。改**正判据**：只剔正面命中
+        // 回执/流程自述结构者，与 py 侧 _narrative_is_receipt 同源同口径（双侧同步落账）。
+        const NARR_MACHINE = /(wb_wake|PASS|READY|close|回执|排队|唤醒)/
+        const NARR_STEP_HEAD = /^\*{0,2}(下一步|接下来|后续)(安排|计划)?[：:，,\s*（(]/
+        const NARR_STEP_WORDS = /(回报|评审|验收|账本|回归|补丁|闸|BACKLOG|owner=|due=|活项)/
+        const NARR_ARROW_CHAIN = /→[^→]*→/
+        const NARR_CURIOSITY = /(为什么|为何|是不是|是否|吗|值得|想弄明白|想想|好奇|[？?])/
+        const isReceiptNarrative = (s) => {
+          const curiosity = NARR_CURIOSITY.test(s)
+          if (/我曾经问你|你曾经问我|在(今天|昨天|本次|上次)的.{0,20}会话(中|里)/.test(s)) return true
+          if (/^\d+[\.、．)]\s*/.test(s)) return true
+          if (/你/.test(s) && !/我|自己/.test(s)) return true
+          if (NARR_MACHINE.test(s)) return true
+          if (NARR_ARROW_CHAIN.test(s) && !curiosity) return true
+          if (NARR_STEP_HEAD.test(s) && NARR_STEP_WORDS.test(s)) return true
+          return false
+        }
         const ranked = (sel.goals ?? []).filter(g => {
           const it = String(g?.intent ?? '').trim()
+          if (!it) return false
           if (isGoalEcho(g)) return false
-          if (!hasQuestionMark(it)) return false
+          if (isReceiptNarrative(it)) return false
           return true
         })
         // 🔴 批2（选取算法 v2.1）：机械多信号 selectionScore＝staticScore×LP×coverage×decay
