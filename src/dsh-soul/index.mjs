@@ -1213,7 +1213,19 @@ export function apply(ctx, config) {
         // 🔴 B236 R1-O1（DSH 验证回执实证缺口）：原 slice(0,5) 只记 top-5，
         // 而 select 实测返回 12 goals——§5.4 要求记录**候选与未选原因**，
         // 截断即记录面不完整（7 个候选及其未选原因丢失）。改记全量。
-        const ranked = (sel.goals ?? [])
+        // 🔴 B312（2026-12-21 小龙「排队6天还排队中」取证）：goal 级机械闸——
+        // ①BACKLOG 待办回声（`待办 **Bxxx**` 开头；晨间已有独立 BACKLOG 源，tick 再投＝双通道重复，
+        //   B264 闸③只缝了 thought 素材路，goal 池存量回声漏网：B239/B241/B245 归档后仍排队 6 天实证）
+        // ②非问句叙事回执（无 ？/吗/是否/能否/如何/为什么 等问标记＝报告体，不该作思考候选；
+        //   g-leht9l「**最值得注意的发现**：…」6 天排队实证）。与 filterThoughtsForTick 闸③同口径。
+        const isGoalEcho = (g) => /^待办\s*\*\*B\d+/.test(String(g?.intent ?? '').trim())
+        const hasQuestionMark = (s) => /[？?]|吗|是否|能否|如何|为什么|要不要|是不是|在哪|多大|哪些|什么|几/.test(s)
+        const ranked = (sel.goals ?? []).filter(g => {
+          const it = String(g?.intent ?? '').trim()
+          if (isGoalEcho(g)) return false
+          if (!hasQuestionMark(it)) return false
+          return true
+        })
         // 🔴 批2（选取算法 v2.1）：机械多信号 selectionScore＝staticScore×LP×coverage×decay
         // ＋轮次配额（4轮周期：深化1/探索2/覆盖1）＋滑窗降权治交替霸榜。零 LLM。
         // LP 批1 中性 1.0（F3 诚实降级：consumed 是晨间结算非思考产出，sidecar 批2
