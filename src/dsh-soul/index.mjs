@@ -1533,7 +1533,16 @@ export function apply(ctx, config) {
         // 连续 3 轮失败自动停＋告警；思考步任何失败不影响已完成的选题/投递）。
         if (sel.selected && cfg.localThinkEnabled !== false && !stats.localThinkHalted) {
           try {
-            const lt = await localThinkStep(cfg, sel.selected, selectionReason?.knowledgeDomain || '')
+            // 🔴 B320 第二轮核验后结构性修（2026-12-22 15:1x）：选中 goal 的 kd 近 30 轮
+            // 全空（learn 域候选被 B236 在途排除，剩 create/audit 无知识域锚）——只绑
+            // goal kd 会让思考步长期空转。目标书设计输入＝「已选 goal＋已取 8 席素材」，
+            // 知识席素材（knSlice：und/learn/gap）每轮照常取材且带中文域——kd 回落链＝
+            // goal kd → 本轮知识席胜者域（undWins?undPickedDomain:learnPickedDomain）
+            // → gap 素材域。tick 主体取材/评选/投递逻辑仍不改，只扩展思考步的域来源。
+            const knDomain = selectionReason?.knowledgeDomain
+              || (undWins ? undPickedDomain : learnPickedDomain)
+              || (knSlice.find(m => m.id.startsWith('gap:'))?.id.slice(4) ?? '')
+            const lt = await localThinkStep(cfg, sel.selected, knDomain)
             record.localThink = lt
             stats.localThinkRuns++
             if (lt.outcome === 'candidate') { stats.localThinkCandidates++; stats.localThinkConsecFails = 0 }
