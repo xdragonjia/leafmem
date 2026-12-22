@@ -350,11 +350,20 @@ function weknoraSearch(query, apiKey, timeoutMs = 10000) {
 // 复用既有 30min setInterval，不新建自动化任务/定时器。tick 主体逻辑不改，
 // 仅在选题后追加思考步；失败只记 trace.localThink.error，不中断选题/投递；
 // 连续 3 轮失败自动停（localThinkHalted），修复后重启 DSH 恢复。
-function localThinkStep(cfg, selected, timeoutMs = 120000) {
+function localThinkStep(cfg, selected, knowledgeDomain, timeoutMs = 120000) {
   const py = cfg.localThinkPython || join(homedir(), '.workbuddy', 'binaries', 'python', 'envs', 'default', 'bin', 'python3')
   const script = cfg.localThinkScript || join(homedir(), '.workbuddy', 'skills', 'daily-retrospective', 'scripts', 'local_think.py')
   const model = cfg.localThinkModel || 'Qwen4-35B-A3B-oQ8e-mtp'
-  const domain = String(selected.domain || '')
+  // 🔴 B320 首tick验证抓出的接线缺陷修（2026-12-22 14:3x）：selected.domain 是
+  // WorkNeed 动机命名空间（learn/verify/audit/fix/share/create），不是中文知识域——
+  // 直喂 local_think 会域域 no_materials 空转（首tick实证 audit 47ms 跳过）。
+  // 正解＝goalKnowledgeDomain 提取的 kd（selectionReason.knowledgeDomain 同源）；
+  // kd 为空（纯教训/任务型 goal 无知识域锚）＝诚实跳过并记 reason，禁硬造域。
+  const domain = String(knowledgeDomain || '')
+  if (!domain) {
+    return Promise.resolve({ outcome: 'no_knowledge_domain', elapsedMs: 0, model, domain: '',
+      reason: 'goal 无知识域锚（纯教训/任务型），诚实跳过禁硬造', needDomain: String(selected.domain || '') })
+  }
   const question = String(selected.intent || '').slice(0, 500)
   return new Promise((resolve) => {
     const t0 = Date.now()
@@ -1524,7 +1533,7 @@ export function apply(ctx, config) {
         // 连续 3 轮失败自动停＋告警；思考步任何失败不影响已完成的选题/投递）。
         if (sel.selected && cfg.localThinkEnabled !== false && !stats.localThinkHalted) {
           try {
-            const lt = await localThinkStep(cfg, sel.selected)
+            const lt = await localThinkStep(cfg, sel.selected, selectionReason?.knowledgeDomain || '')
             record.localThink = lt
             stats.localThinkRuns++
             if (lt.outcome === 'candidate') { stats.localThinkCandidates++; stats.localThinkConsecFails = 0 }
