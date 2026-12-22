@@ -11,9 +11,12 @@ const src = fs.readFileSync(SRC, 'utf8')
 const pdg = src.match(/function pendingDeliveryGoals[\s\S]*?\n}/)[0]
 const ttd = src.match(/function deliveryThrottleDecision[\s\S]*?\n}/)[0]
 // tick 节流块抽取（B258 修②注释起至 else 分支闭合；剥外层 disabled-else 的一个闭合括号）
+// 🔴 B320 tick 一体化后：锚点改用 B320 注释（writeTickTrace 前现在隔着 localThink 块，
+// 原 lastIndexOf('}') 会切进 localThink 块内部致 SyntaxError）——直接切到 B320 块前。
 const thStart = src.indexOf('// 🔴 B258 修②')
-const thAnchor = src.indexOf('if (!writeTickTrace(cfg, record))', thStart)
-const outer2 = src.lastIndexOf('}', thAnchor - 1)      // if(sel.selected) 闭合
+const thAnchor = src.indexOf('// 🔴 B320 tick 一体化：选题后本地模型接地短思考', thStart)
+const thEnd = thAnchor > -1 ? thAnchor : src.indexOf('if (!writeTickTrace(cfg, record))', thStart)
+const outer2 = src.lastIndexOf('}', thEnd - 1)      // if(sel.selected) 闭合
 const outer1 = src.lastIndexOf('}', outer2 - 1)        // disabled-else 闭合（须剥）
 const thBlock = src.slice(thStart, outer1).trimEnd()
 

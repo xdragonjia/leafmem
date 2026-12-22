@@ -346,6 +346,35 @@ function weknoraSearch(query, apiKey, timeoutMs = 10000) {
     signal: AbortSignal.timeout(timeoutMs),
   }).then(r => r.json())
 }
+// 🔴 B320 tick 一体化（小龙 2026-12-22 10:56 指令）：选题后本地模型接地短思考。
+// 复用既有 30min setInterval，不新建自动化任务/定时器。tick 主体逻辑不改，
+// 仅在选题后追加思考步；失败只记 trace.localThink.error，不中断选题/投递；
+// 连续 3 轮失败自动停（localThinkHalted），修复后重启 DSH 恢复。
+function localThinkStep(cfg, selected, timeoutMs = 120000) {
+  const py = cfg.localThinkPython || join(homedir(), '.workbuddy', 'binaries', 'python', 'envs', 'default', 'bin', 'python3')
+  const script = cfg.localThinkScript || join(homedir(), '.workbuddy', 'skills', 'daily-retrospective', 'scripts', 'local_think.py')
+  const model = cfg.localThinkModel || 'Qwen4-35B-A3B-oQ8e-mtp'
+  const domain = String(selected.domain || '')
+  const question = String(selected.intent || '').slice(0, 500)
+  return new Promise((resolve) => {
+    const t0 = Date.now()
+    execFile(py, [script, '--round', '0', '--domain', domain, ...(question ? ['--question', question] : [])],
+      { timeout: timeoutMs, env: { ...process.env, B315_MODEL: model } },
+      (err, stdout, stderr) => {
+        const out = String(stdout ?? '')
+        const outcome = /候选落盘/.test(out) ? 'candidate'
+          : /预检拒/.test(out) ? 'precheck_reject'
+          : /JSON 语法失败/.test(out) ? 'json_syntax_fail'
+          : /无素材/.test(out) ? 'no_materials'
+          : /弃答/.test(out) ? 'abstain'
+          : err ? 'error' : 'unknown'
+        resolve({ outcome, elapsedMs: Date.now() - t0, model, domain,
+          ...(err ? { error: String(err.message ?? err).slice(0, 200) } : {}),
+          tail: out.slice(-300) })
+      })
+  })
+}
+
 function semanticSearch(query, cfg, timeoutMs = 10000) {
   // F1：pinned 绝对解释器（cfg.semanticQueryPython 旋钮）——DSH 宿主 PATH 不保证 env。
   const py = cfg.semanticQueryPython || join(homedir(), '.workbuddy', 'binaries', 'python', 'envs', 'ontology-test', 'bin', 'python')
@@ -554,7 +583,7 @@ export function apply(ctx, config) {
   const scope = `agent:${scopeId}`
   // carrier: 'observe'（默认，只注入不主动投递）| 'workbuddy'（WorkBuddy侧主载体，soul只读）| 'dsh'（soul主动投递，需显式开）
   const carrier = config.carrier || 'observe'
-  const stats = { soulInjected: 0, soulFailures: 0, tickGenerated: 0, tickRuns: 0, tickSkipped: 0, tickErrors: 0, traceWrites: 0, traceFailures: 0, lastTickAt: 0, lastSelectedGoal: '' }
+  const stats = { soulInjected: 0, soulFailures: 0, tickGenerated: 0, tickRuns: 0, tickSkipped: 0, tickErrors: 0, traceWrites: 0, traceFailures: 0, lastTickAt: 0, lastSelectedGoal: '', localThinkRuns: 0, localThinkCandidates: 0, localThinkFails: 0, localThinkConsecFails: 0, localThinkHalted: false }
   const seen = new Set()
 
   // 1. pre-step 注入「此刻倾向」块（与 leafmem 记忆事实块分工不重叠）
@@ -1489,6 +1518,28 @@ export function apply(ctx, config) {
                 record.authorization = { mode: 'file-delivery', delivered: true, writeActions: 1, note: '落soul-delivery.jsonl供晨间消费；不直发用户；dryRun指select只读' }
               }
             }
+          }
+        }
+        // 🔴 B320 tick 一体化：选题后本地模型接地短思考（localThinkEnabled!==false 默认开；
+        // 连续 3 轮失败自动停＋告警；思考步任何失败不影响已完成的选题/投递）。
+        if (sel.selected && cfg.localThinkEnabled !== false && !stats.localThinkHalted) {
+          try {
+            const lt = await localThinkStep(cfg, sel.selected)
+            record.localThink = lt
+            stats.localThinkRuns++
+            if (lt.outcome === 'candidate') { stats.localThinkCandidates++; stats.localThinkConsecFails = 0 }
+            else if (lt.outcome === 'error' || lt.outcome === 'json_syntax_fail') {
+              stats.localThinkFails++; stats.localThinkConsecFails++
+              if (stats.localThinkConsecFails >= 3) {
+                stats.localThinkHalted = true
+                record.localThink.halted = true
+                process.stdout.write('SOUL_LOCAL_THINK_HALTED 连续3轮失败自动停思考步（选题不受影响）；修复后重启DSH恢复\n')
+              }
+            } else { stats.localThinkConsecFails = 0 }
+          } catch (e) {
+            record.localThink = { outcome: 'error', error: String(e?.message ?? e).slice(0, 200) }
+            stats.localThinkFails++; stats.localThinkConsecFails++
+            if (stats.localThinkConsecFails >= 3) stats.localThinkHalted = true
           }
         }
         if (!writeTickTrace(cfg, record)) stats.traceFailures++
