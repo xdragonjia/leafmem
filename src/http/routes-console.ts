@@ -120,9 +120,19 @@ export async function handleConsoleRoutes(
     // 计入＝KPI 虚高）；③intent 空＝晨间永跳过；④按 goalId 去重（同 goal 跨日重投
     // 只算一个在途）。原 !consumed 裸过滤三处口径漂移（12-21 实证 14 vs 真 12）。
     const pendingCutoff = now - 7 * 24 * 3600 * 1000;
+    // 🔴 B321 修（2026-12-22 小龙截图抓出 16 vs 真 7）：append-tombstone 后同 goal 有
+    // 「原始未消费行＋tombstone」多行——裸 !consumed 过滤物理行会把已结算 goal 的原始行
+    // 重复计入（KPI 虚高）。须与插件 pendingDeliveryGoals 完全同口径：**先归并 per-goal
+    // 最新 atMs 行，再判 consumed/killed**（index.mjs:220-234 同款）。
+    const latestByGoal = new Map<string, any>();
+    for (const d of delivery) {
+      if (!d.goalId) continue;
+      const prev = latestByGoal.get(d.goalId);
+      if (!prev || (d.atMs ?? 0) >= (prev.atMs ?? 0)) latestByGoal.set(d.goalId, d);
+    }
     const pendingGoalIds = new Set(
-      delivery
-        .filter((d) => !d.consumed && d.status !== "killed" && d.goalId
+      [...latestByGoal.values()]
+        .filter((d) => d.consumed !== true && d.status !== "killed"
           && String(d.intent ?? "").trim() && (d.atMs ?? 0) > pendingCutoff)
         .map((d) => d.goalId),
     );
@@ -241,7 +251,17 @@ export async function handleConsoleRoutes(
         } catch { return null; }
       })(),
       deliveryTotal: delivery.length,
-      delivery: delivery.slice(-60).reverse().map((d) => ({
+      // 🔴 B321 修：列表按 key 归并最新态（tombstone 覆盖原始行），防同 goal 双行误导
+      delivery: (() => {
+        const byKey = new Map<string, any>();
+        for (const d of delivery) {
+          const k = d.key ?? d.goalId;
+          if (!k) continue;
+          const prev = byKey.get(k);
+          if (!prev || (d.atMs ?? 0) >= (prev.atMs ?? 0)) byKey.set(k, d);
+        }
+        return [...byKey.values()].sort((a, b) => (b.atMs ?? 0) - (a.atMs ?? 0)).slice(0, 60);
+      })().map((d) => ({
         key: d.key, goalId: d.goalId, domain: d.domain,
         intent: String(d.intent ?? "").slice(0, 160),
         consumed: !!d.consumed, status: d.status ?? (d.consumed ? "consumed" : "pending"),
