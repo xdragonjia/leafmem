@@ -685,3 +685,32 @@ test("listThoughts: createdAt desc (newest first), hits only breaks ties", async
   const list = await pm.listThoughts();
   assert.deepEqual(list.map((x) => x.id), ["t-new", "t-mid", "t-old-high-hits"], "须 createdAt 降序（从近到远），禁 hits 抢序");
 });
+
+// 🔴 B326（2026-12-24）：显式闭环标记消费——closedAt 非空即剔（与 expiresAt 并列）。
+// 实证：小龙 12-22 已答复闭环的问题（t-g-196zwqu）expiresAt 2027-01-05 未到仍入池，
+// 被晨间 _pick_narrative 选中滞后重推＋人称错乱。listThoughts 是三消费方必经汇聚点。
+test("listThoughts: closedAt 非空即剔（B326 已闭环惦记不再当活惦记），记录保留可追索", async () => {
+  const base = Date.now();
+  let clock = base - 2 * 86_400_000;
+  const memory = createLeafMem({ store: new InMemoryStore(), now: () => new Date(clock) });
+  const pm = new PurposeManager(memory, scope);
+  const expiresAt = base + 7 * 86_400_000; // 全部未过期——排除只能由 closedAt 驱动
+  const mk = async (thoughtId: string, content: string, extra: Record<string, unknown>, atMs: number) => {
+    clock = atMs;
+    await memory.remember({
+      scope, kind: "thought", content, summary: `惦记｜${content.slice(0, 20)}`, tags: ["thought"],
+      metadata: { thoughtId, thoughtHits: 1, expiresAt, ...extra }, dedupe: false,
+    });
+  };
+  await mk("t-open", "仍开放的惦记，正常入池。", {}, base - 2 * 86_400_000);
+  await mk("t-closed", "小龙已答复闭环的问题，closedAt 已标，不得再入池。", { closedAt: base - 86_400_000, closedReason: "12-22 已复核闭环" }, base - 86_400_000);
+  await mk("t-closed-zero", "closedAt=0 视为未闭环（ falsy 边界），正常入池。", { closedAt: 0 }, base - 60_000);
+  const list = await pm.listThoughts();
+  const ids = list.map((x) => x.id);
+  assert.ok(!ids.includes("t-closed"), "closedAt>0 的 thought 不得入 listThoughts（B326）");
+  assert.ok(ids.includes("t-open"), "未闭环 thought 正常入池（正例对照）");
+  assert.ok(ids.includes("t-closed-zero"), "closedAt=0 falsy 不误剔（边界负例）");
+  // 记录保留可追索：listThoughts 剔除≠删除，底层记录仍在
+  const all = await memory.list({ scopes: [scope] });
+  assert.ok(all.some((r) => r.kind === "thought" && r.metadata?.thoughtId === "t-closed"), "closed 记录须保留可追索（禁删）");
+});

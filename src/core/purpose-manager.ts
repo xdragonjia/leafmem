@@ -570,6 +570,11 @@ export class PurposeManager {
       const m = r.metadata ?? {};
       const expiresAt = Number(m.expiresAt) || 0;
       if (expiresAt && expiresAt <= now) continue;
+      // 🔴 B326（2026-12-24）：显式闭环标记消费——closedAt 非空即剔（与 expiresAt 并列）。
+      // 实证：小龙 12-22 已答复闭环的问题（t-g-196zwqu）expiresAt 未到仍入池，被晨间
+      // _pick_narrative 选中滞后重推＋人称错乱。listThoughts 是晨间叙事/daily渲染/控制台
+      // 三消费方必经汇聚点，一处修全覆盖；记录保留可追索（禁删），只是不再当活惦记。
+      if (Number(m.closedAt) > 0) continue;
       out.push({
         id: (m.thoughtId as string) ?? r.id, text: r.content,
         need: (m.thoughtNeed as WorkNeed) ?? "", motivation: (m.thoughtMotivation as string) ?? "",

@@ -1383,12 +1383,17 @@ export function apply(ctx, config) {
           return { g, staticScore, lpFactor, coverageFactor, decayFactor, kd, selScore: staticScore * lpFactor * coverageFactor * decayFactor }
         })
         // 🔴 R1 在途排除（烧旧留新根因层修）：7 天窗内已投递未消费的 goal 不再参选
-        // （晨间还没消费，再投只是重复排队）。全被排除时回落原候选（宁缺毋滥但禁空转，
-        // trace 记 deliveryPendingFallback 可审计）。
+        // （晨间还没消费，再投只是重复排队）。
+        // 🔴 B315/B322 复发根治（2026-12-24，显式推翻 R1 s4「全排除回落原候选」子裁定）：
+        // 原回落为保选题连续性（当时 tick 不调模型，空转成本低）；B320 localThink 绑
+        // sel.selected 后，回落选在途 goal＝每 30min 对在途/已结案问题换域重思
+        // （12-23 g-l81hx9 跨16域21轮＋12-24 B116 跨13域16条同题变体两轮实证）。
+        // 修＝全被排除时本轮诚实跳过（scoredCandidates 置空→no_candidate），不回落；
+        // trace 记 deliveryAllPendingSkipped 可审计。readError/badLines 哨兵语义不变。
         const pd = pendingDeliveryGoals(cfg)
         const pendingDelivery = pd.goals
         let deliveryPendingExcluded = 0
-        let deliveryPendingFallback = false
+        let deliveryAllPendingSkipped = false
         const deliveryExcludedIds = new Set()
         if (pendingDelivery.size) {
           const filtered = scoredCandidates.filter(c => {
@@ -1396,11 +1401,8 @@ export function apply(ctx, config) {
             return true
           })
           deliveryPendingExcluded = scoredCandidates.length - filtered.length
-          if (filtered.length) scoredCandidates = filtered
-          else if (scoredCandidates.length) {
-            deliveryPendingFallback = true
-            deliveryExcludedIds.clear() // O2-new（r2 评审）：回落恢复原候选＝实际未排除，审计原因须回 ranked_below_selected
-          }
+          scoredCandidates = filtered
+          if (!filtered.length && deliveryPendingExcluded > 0) deliveryAllPendingSkipped = true
         }
         scoredCandidates.sort((a, b) => b.selScore - a.selScore)
         // 配额分层（Y5 轮次配额；深化>覆盖>探索>静态优先序）
@@ -1486,9 +1488,9 @@ export function apply(ctx, config) {
           ...(searchChannel ? { searchChannel } : {}),
           ...(queryAudit ? { queryAudit } : {}),
           ...(deepenHint ? { deepenExtra: true } : {}),
-          // R1 在途排除审计（排除数＞0 或回落时才落，禁噪音）＋M1 哨兵（读失败/坏行）
+          // R1 在途排除审计（排除数＞0 或全排除跳过时才落，禁噪音）＋M1 哨兵（读失败/坏行）
           ...(deliveryPendingExcluded ? { deliveryPendingExcluded } : {}),
-          ...(deliveryPendingFallback ? { deliveryPendingFallback: true } : {}),
+          ...(deliveryAllPendingSkipped ? { deliveryAllPendingSkipped: true } : {}),
           ...(pd.readError ? { deliveryReadError: true } : {}),
           ...(pd.badLines ? { deliveryBadLines: pd.badLines } : {}),
           candidateCount: ranked.length,

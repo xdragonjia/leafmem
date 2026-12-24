@@ -61,10 +61,13 @@ const pdEmpty = await fn({ deliveryFile: badFile }, fs.readFileSync, os.homedir,
 check('P9 intent 空不计在途（O3）', !pdEmpty.goals.has('g-empty'))
 
 // 排除块行为（注入 scoredCandidates/pendingDelivery）
+// 🔴 B315/B322 复发根治（2026-12-24）：E2 语义翻转——全排除不再回落（原回落致 localThink
+// 对在途 goal 每 30min 换域重思，12-23 g-l81hx9 21轮＋12-24 B116 16条两轮实证），
+// 改为本轮诚实跳过（候选置空→no_candidate＋deliveryAllPendingSkipped 审计）。
 function runExclude(cands, pend) {
   const f = new Function('scoredCandidates', 'pendingDelivery', `
     ${exBlock.replace('const pd = pendingDeliveryGoals(cfg)', '').replace('const pendingDelivery = pd.goals', '')}
-    return { scoredCandidates, deliveryPendingExcluded, deliveryPendingFallback }
+    return { scoredCandidates, deliveryPendingExcluded, deliveryAllPendingSkipped }
   `)
   return f(cands, pend)
 }
@@ -72,9 +75,13 @@ const cands = [{ g: { id: 'g-pending' }, selScore: 0.9 }, { g: { id: 'g-fresh' }
 const r1 = runExclude(cands.map(c => ({ ...c })), new Set(['g-pending']))
 check('E1 在途候选被排除', r1.scoredCandidates.length === 1 && r1.scoredCandidates[0].g.id === 'g-fresh' && r1.deliveryPendingExcluded === 1)
 const r2 = runExclude([{ g: { id: 'g-pending' }, selScore: 0.9 }], new Set(['g-pending']))
-check('E2 全排除回落原候选（禁空转）', r2.scoredCandidates.length === 1 && r2.deliveryPendingFallback === true)
+check('E2 全排除诚实跳过不回落（B315复发根治）', r2.scoredCandidates.length === 0 && r2.deliveryAllPendingSkipped === true && r2.deliveryPendingExcluded === 1)
+// E2b 负例对照：部分排除时不触发跳过标记（有活候选照常选）
+check('E2b 部分排除不标跳过', r1.deliveryAllPendingSkipped === false)
 const r3 = runExclude(cands.map(c => ({ ...c })), new Set())
-check('E3 空集合零影响', r3.scoredCandidates.length === 2 && r3.deliveryPendingExcluded === 0 && !r3.deliveryPendingFallback)
+check('E3 空集合零影响', r3.scoredCandidates.length === 2 && r3.deliveryPendingExcluded === 0 && !r3.deliveryAllPendingSkipped)
+// E4 源码层：旧回落字段不得残留（防消费面双语义）
+check('E4 旧 deliveryPendingFallback 字段已全清', !src.includes('deliveryPendingFallback'))
 
 // 读侧层：morning_purpose soul 遍历 atMs 降序（源码断言＋真跑 collect）
 const MP = path.join(os.homedir(), '.workbuddy', 'skills', 'daily-retrospective', 'scripts', 'morning_purpose.py')
