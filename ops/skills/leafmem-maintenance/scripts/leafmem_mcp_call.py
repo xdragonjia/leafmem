@@ -16,17 +16,21 @@ send({"jsonrpc":"2.0","method":"notifications/initialized"})
 proc.stdout.readline()
 send({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":tool,"arguments":args}})
 resp = proc.stdout.readline()
+rc = 0
 try:
     d = json.loads(resp)
     if "error" in d:
         print("RPC_ERROR:", json.dumps(d["error"], ensure_ascii=False)[:600])
+        rc = 1
     else:
         for b in (d.get("result",{}).get("content") or []):
-            print(b.get("text","")[:1500])
+            print(b.get("text",""))
 except Exception as e:
     print("PARSE_ERR", e, resp[:400])
+    rc = 1
 proc.terminate()
 try: proc.wait(timeout=10)
 except Exception: proc.kill()
 e = proc.stderr.read()
 if e.strip(): print("STDERR:", e[:400])
+sys.exit(rc)

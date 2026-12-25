@@ -91,3 +91,59 @@ test("topology: discipline block scope follows the topology switch", async () =>
     await rm(home, { recursive: true, force: true });
   }
 });
+
+test("B338: dsh installInstructions writes DSH-adapted block, not WorkBuddy template", async () => {
+  const home = await mkdtemp(join(tmpdir(), "leafmem-b338-dsh-"));
+  try {
+    const dshDir = join(home, ".dsh");
+    await mkdir(dshDir, { recursive: true });
+    await writeFile(
+      join(dshDir, "leafmem.json"),
+      JSON.stringify({
+        mcpServers: { leafmem: { command: "plugin:dsh-leafmem", args: [], env: { LEAFMEM_SCOPE_ID: "workbuddy", LEAFMEM_SCOPE_TYPE: "agent" } } },
+      }),
+    );
+    await writeFile(join(dshDir, "AGENTS.md"), "# AGENTS\n\n- Rule.\n");
+    const { installInstructions } = await import("../src/agents/manager.js");
+    await installInstructions("dsh", { home });
+    const block = await readFile(join(dshDir, "AGENTS.md"), "utf8");
+    // DSH 三工具名在位
+    assert.match(block, /leafmem_memory_recall/, "DSH recall tool name");
+    assert.match(block, /leafmem_memory_remember/, "DSH remember tool name");
+    assert.match(block, /leafmem_memory_update/, "DSH update tool name");
+    // 禁出现 WB 家族工具名（只检指令正文，排除 HTML 注释里的解释文字）
+    const body = block.replace(/<!--[\s\S]*?-->/g, "");
+    assert.doesNotMatch(body, /memory_write/, "DSH has no memory_write");
+    assert.doesNotMatch(body, /task_append/, "DSH has no task_append");
+    // scope 从 leafmem.json 读（agent:workbuddy 共享池），非 agent:dsh
+    assert.match(block, /agent:workbuddy/, "scope read from leafmem.json shared pool");
+    assert.doesNotMatch(block, /agent:dsh/, "must not use AGENTS.dsh.scopeId");
+    // 标记成对唯一
+    assert.equal(block.split("leafmem-agent-instructions:start").length - 1, 1);
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("B338: dsh block survives topology refresh (setMemoryTopology calls installInstructions)", async () => {
+  const home = await mkdtemp(join(tmpdir(), "leafmem-b338-topo-"));
+  try {
+    const dshDir = join(home, ".dsh");
+    await mkdir(dshDir, { recursive: true });
+    await writeFile(
+      join(dshDir, "leafmem.json"),
+      JSON.stringify({ mcpServers: { leafmem: { command: "plugin:dsh-leafmem", args: [], env: { LEAFMEM_SCOPE_ID: "workbuddy" } } } }),
+    );
+    await writeFile(join(dshDir, "AGENTS.md"), "# AGENTS\n");
+    // 配置一个 WB 宿主使 topology 有 shared 判定对象
+    await writeHostMcp(home, ".workbuddy", "workbuddy");
+    await writeFile(join(home, ".workbuddy", "SOUL.md"), "# Soul\n");
+    await setMemoryTopology(true, { home });
+    const block = await readFile(join(dshDir, "AGENTS.md"), "utf8");
+    assert.match(block, /leafmem_memory_recall/, "topology refresh must keep DSH-adapted block");
+    const body = block.replace(/<!--[\s\S]*?-->/g, "");
+    assert.doesNotMatch(body, /memory_write/, "topology refresh must not overwrite with WB template");
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});

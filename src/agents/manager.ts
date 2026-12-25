@@ -304,7 +304,45 @@ export async function installInstructions(
     await migrateInstructionsOutOfMemoryMd(agent, options.home);
     return changed;
   }
+  // B338（2026-12-25）：DSH 只有 leafmem_memory_{recall,remember,update} 三工具，
+  // 通用 instructionBlock 的 memory_write/task_append/commit 工具名＋agent:dsh scope
+  // 对 DSH 双错（插件按 ~/.dsh/leafmem.json 硬绑 agent:workbuddy）。此分支覆盖
+  // installAgent/update/repair/setMemoryTopology 全部调用方（它们都经 installInstructions）。
+  if (agent === "dsh") {
+    return (await writeMarkedBlock(path, await dshInstructionBlock(options.home))).changed;
+  }
   return (await writeMarkedBlock(path, instructionBlock(agent))).changed;
+}
+
+/**
+ * DSH-adapted discipline block (B338). Source of truth for wording = the hand-maintained
+ * AGENTS.dsh block (2026-12-03); this function makes every product refresh path write the
+ * SAME adapted content instead of the WorkBuddy-family template. Scope is read from
+ * ~/.dsh/leafmem.json (the plugin hard-binds it), never from AGENTS.dsh.scopeId.
+ */
+async function dshInstructionBlock(home: string): Promise<string> {
+  let scopeId = "workbuddy";
+  try {
+    const cfg = await readJsonObject(join(home, ".dsh", "leafmem.json"));
+    const env = asObject(asObject(asObject(cfg.mcpServers).leafmem).env);
+    scopeId = stringValue(env.LEAFMEM_SCOPE_ID) ?? scopeId;
+  } catch {
+    // leafmem.json unreadable: fall back to the shared-pool default the plugin uses.
+  }
+  return `<!-- leafmem-agent-instructions:start -->
+${versionLine()}
+<!-- 🔴 DSH 适配（B338 产品源承载，2026-12-25）：DSH 只有 leafmem_memory_{recall,remember,update}
+     三工具，无 memory_write/task_append/commit；scope 由插件按 ~/.dsh/leafmem.json 硬绑
+     （agent:${scopeId} 共享池），禁模型传 scope。本块由 installInstructions dsh 分支统一写入，
+     update/install/repair/topology 全调用方同源，禁手工另写。 -->
+Memory lookup（DSH 通道）:
+
+- 任务可能依赖用户偏好/既往决策/项目约定/排错史时，先 \`leafmem_memory_recall(action:"recall", message:<当前请求原话>)\`。插件已在 pre-step 注入记忆块时**直接用不重复召回**；琐碎自足请求可跳过。
+- 长任务关键子步完成或决策时，用 \`leafmem_memory_remember\` 写一条**自足原子记录**（结论先行＋上下文，100–6000 字符，kind 取 lesson/decision/experience/preference/principle/note，importance/confidence 传数字，tags 平铺数组）。**禁把过程流水当 durable**。
+- 🔴 **追加/纠正既有条目优先 \`leafmem_memory_update\`（先 recall 取 id）**；\`remember\` 可能破坏性合并同 kind+tags 高相似条目——响应含 \`merged=true\` 与原 \`createdAt\` 时立即核查，非预期合并则换 kind 另立。
+- 收尾把本次会话的可复用教训/决策写成 durable（不是会话摘要）；矛盾表述写「used X until <date>, now Y because …」。
+- **降级**：三工具不可用 → \`bash ~/.leafmem/leafmem-cli.sh\`（PRIMARY 降级通道，同库同 scope）→ conversation_search（只读）。禁直写 SQLite。
+<!-- leafmem-agent-instructions:end -->`;
 }
 
 /** Remove a legacy leafmem discipline block from MEMORY.md (pre-0.3.0 location). */
