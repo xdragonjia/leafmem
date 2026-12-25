@@ -1,6 +1,6 @@
 ---
 name: leafmem-maintenance
-version: "1.19.0"
+version: "1.22.0"
 agent_created: true
 author: xiaoxia
 description: >
@@ -159,9 +159,11 @@ description: >
 - **动作**：🔴 scope 必须走查询串 `?scope=agent:workbuddy`（其他形态＝静默空快照，症状表→ `references/mcp-channels.md` §5）；principleCount 与步骤 2 不一致先怀疑 scope 形态。
 - **动作**：🔴 节奏：周度观察的 [WARN]「画像超过 14 天未刷新」即本步骤的触发信号（2026-09-14 实测命中）。周维护时先跑 observation（步骤 10），再据此决定是否刷新画像。
 
-**🔴 分节合并语义**：同名替换/新增追加/未提保留——**禁全文覆写**；content 必须以 `## ` 开头否则静默未写入（细则→ `references/mcp-channels.md`）。🔴 **同名＝节标题全等**：改节标题一个字＝新建节非替换（旧节变墓碑）；画像瘦身/改节前必读 `references/profile-governance.md`「画像瘦身与节标题陷阱」节（标题陷阱＋注入预算第二截断面＋消费侧断言）。
+**🔴 分节合并语义**：同名替换/新增追加/未提保留——**禁全文覆写**；content 必须以 `## ` 开头否则静默未写入（细则→ `references/mcp-channels.md`）。🔴 **同名＝节标题全等**：改节标题一个字＝新建节非替换（旧节变墓碑）；画像瘦身/改节前必读 `references/profile-governance.md`「画像瘦身与节标题陷阱」节（标题陷阱＋注入预算第二截断面＋消费侧断言）。🔴 **准入哨兵（12-23 §6 退役后）**：画像只放 §1-§5 稳定内容，刷新时禁重建 §6/写入项目进度快照与治理叙事（episodic 违例；权威承载＝BACKLOG 台账索引＋项目 PROJECT.md＋日志）——细则→同 reference「§6 退役与准入违例判据」节。
 
 **🔴 B127-W2 写入治理告警**：刷新后必读 mergeProfile `warnings[]` 并处置（禁只写不读）——判据与处置细则→ `references/profile-governance.md`。
+
+**🔴 规则 4 归属判据＋双向同步＋过时扫描（12-25 小龙系统梳理后立）**：刷新时逐条问「加载对应技能后还会读到吗」——单技能细则归技能（画像留指针），跨技能/未加载技能前须知的留画像；技能侧裁定更新反查画像旧副本；§5 环境事实实测核对＋指针存在性抽查；改头部 preamble 走引擎 write 通道（mergeProfile 不动 preamble）——细则→同 reference「规则 4」节。
 
 **备注**：console「用户画像」卡片=profile 快照，govern(update) 改 preference **不自动反映**；`memory_organize(action=profile)` 需付费 inferencer（本机 no_inferencer）⇒「画像没更新」走本步骤宿主版 active_distill。
 

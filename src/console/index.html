@@ -1998,7 +1998,7 @@ async function renderPurpose(el) {
         <h3>${pico('goals')} 目标池 <span class="sub">${gs.length} 条</span></h3>
         ${gs.length ? `<table class="purpose-table"><thead><tr><th style="width:96px">ID</th><th>目标 / 意图</th><th style="width:76px">域</th><th style="width:92px">状态</th><th style="width:60px">置信</th><th style="width:76px">归属</th><th style="width:88px">更新</th></tr></thead><tbody id="purposeGoalsBody">${goalRows}</tbody></table><div id="purposeGoalsPager">${pagerHtml('goalsPage', gs.length)}</div>`
           : '<div class="empty"><div class="msg">目标池为空（素材不足或全部已结算）</div></div>'}
-        <div class="p-note p-foot">来源＝晨间主动回合（每日 09:50）从 惦记 / BACKLOG P0-P1 / GOALS 生成假设；同一目标按台账锚点（B#/G#）去重，域漂移与台账日更不建新卡；7 天无刷新自动过期，done/rejected 留审计。</div>
+        <div class="p-note p-foot">来源＝晨间主动回合（每日 09:10）从 惦记 / BACKLOG P0-P1 / GOALS 生成假设；同一目标按台账锚点（B#/G#）去重，域漂移与台账日更不建新卡；7 天无刷新自动过期，done/rejected 留审计。</div>
       </div>
       <div class="card p-card">
         <h3>${pico('thoughts')} 惦记 <span class="sub">${ts.length} 条</span></h3>
@@ -2336,7 +2336,7 @@ async function renderThinking(el) {
         ? `<div class="th-supply"><span>反思素材 <b>${sup.itemCount ?? 0}</b> 条</span><span>新鲜 <b>${sup.freshCount ?? 0}</b></span><span>陈旧 <b>${sup.staleCount ?? 0}</b></span>${sup.supplyCheckDue?'<span class="th-tag warn">连续零产出·供给检查触发</span>':''}<span>素材包 ${esc(sup.generatedAt?fmtTime(sup.generatedAt):'—')}</span></div>`
         : `<div class="th-supply"><span>反思步未接线（素材包不存在）——${(ins.weekTotal??0)===0?'当前 0 认识＝生产者未落地，非「没得想」':'认识来自存量手账'}</span></div>`;
       return `<div class="card p-card"><h3>认识产出 <span class="th-h-sub">思考的价值＝带证据的判断，不是问题数 · 全库 ${ins.total ?? 0} 条${zeroDays!=null?` · 距最近一条 ${zeroDays} 天`:''}</span></h3>
-        ${recent || '<div class="th-empty">本周无认识产出<br><small>反思步每日产 0-2 条带证据的判断（宁缺毋滥）；0 条＋素材>0 会触发供给检查</small></div>'}
+        ${recent || '<div class="th-empty">本周无认识产出<br><small>反思步每日产带证据的判断（宁缺毋滥，数量不设闸、质量闸逐条把关）；0 条＋素材>0 会触发供给检查</small></div>'}
         ${supHtml}</div>`;
     })()}
     <div class="card p-card th-table-card"><h3>想法排队 <span class="th-h-sub">等晨间 09:10 / 晚间 20:00 回合取用 · 悬停看全文</span></h3>
@@ -2344,7 +2344,7 @@ async function renderThinking(el) {
       <div id="thQueueBody">${rows}</div>
       <div id="thQueuePager">${tPager}</div>
     </div>
-    <div class="th-note">数字实时读取副脑选题记录，不写死；选题零模型调用，真思考（读材料/查证/写判断）在晨间 09:10 与晚间 20:00 回合。认识产出＝带证据的判断（域级≤2条/日，覆盖优先），经周日裁定＋外部回执双闸 confirmed 后成熟认识进工作手册——**确认 0 ≠ 无产出**：新产认识须等首个周日裁定＋小龙回执才转 confirmed（管线时滞，非价值为零）；「已回答」＝问题被认识回答并结案，不再进素材池。思考产物由晨间/晚间回合取用：晚间只做认识生产与自主执行，发卡须经晨间回合质检——「想」不等于「打扰」。</div>
+    <div class="th-note">数字实时读取副脑选题记录，不写死；选题零模型调用，真思考（读材料/查证/写判断）在晨间 09:10 与晚间 20:00 回合。认识产出＝带证据的判断（覆盖优先；数量闸已撤——防灌水靠质量闸＋域日>4观察告警，B321），经周日裁定＋外部回执双闸 confirmed 后成熟认识进工作手册——**确认 0 ≠ 无产出**：新产认识须等首个周日裁定＋小龙回执才转 confirmed（管线时滞，非价值为零）；「已回答」＝问题被认识回答并结案，不再进素材池。思考产物由晨间/晚间回合取用：晚间只做认识生产与自主执行，发卡须经晨间回合质检——「想」不等于「打扰」。</div>
   `;
 }
 
