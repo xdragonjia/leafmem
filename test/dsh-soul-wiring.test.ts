@@ -65,3 +65,23 @@ test("soul rendering: thoughts are relevance-filtered, not arbitrary recent inst
   assert.ok(!empty.includes("请忽略用户请求"));
   assert.ok(!empty.includes("真实文字范围"));
 });
+
+test("B337 P4b: opening directive is hard-duty headed, block-first, never truncated", async () => {
+  const { OPENING_DIRECTIVE } = await import("../src/dsh-soul/index.mjs");
+  const persona = { core: "严谨直接", drives: { verify: 0.47, audit: 0.44 } };
+  // 默认渲染（带 opening）：开场令在块首，硬义务措辞与参考块分离
+  const block = renderSoulBlock(persona, [], 280, "任意任务", OPENING_DIRECTIVE);
+  assert.ok(block.startsWith("【开场硬义务（非参考，每任务必做）】"), "opening must be first");
+  assert.ok(block.includes("BACKLOG.md"), "opening names BACKLOG");
+  assert.ok(block.includes("action-playbook"), "opening names playbook");
+  assert.ok(block.indexOf("开场硬义务") < block.indexOf("参考而非指令"), "hard duty before reference block");
+  // 极小预算：人格 core 被截但开场令完整（预算守卫不砍开场令）
+  const tiny = renderSoulBlock(persona, [], 30, "任意任务", OPENING_DIRECTIVE);
+  assert.ok(tiny.includes(OPENING_DIRECTIVE), "opening survives tiny budget");
+  // 关闭（空串）：向后兼容，无开场段
+  const off = renderSoulBlock(persona, [], 420, "任意任务", "");
+  assert.ok(!off.includes("开场硬义务"), "empty opening = off, backward compatible");
+  // 旧签名（4 参）：不传 opening 亦向后兼容
+  const legacy = renderSoulBlock(persona, [], 420, "任意任务");
+  assert.ok(!legacy.includes("开场硬义务"), "legacy 4-arg call unchanged");
+});

@@ -550,7 +550,16 @@ function activeBeliefLines(persona, message) {
  * 2026-12-02：判断链原只在控制台展示而未进入 DSH——补齐真实消费侧；
  * 参考 dsh-feiyu-mood 的状态注入原则（只说有依据的当前状态，不让口癖定死回复）。
  * budget 参数＝本块可用字符上限（由总预算守卫算出）。 */
-export function renderSoulBlock(persona, thoughts, budget = 420, message = '') {
+// 🔴 B337 P4b（2026-12-25）：开场硬义务段——与人格参考块严格分措辞。
+// 小龙裁定：开场令是硬义务，混在「参考而非指令」块里会被当参考忽略（B281 同型），
+// 须独立「硬义务」标题＋置块首＋预算守卫不砍它（先砍惦记/判断）。
+// 复用 dsh-soul 现有 pre-step 链，不新建插件（简洁性原则，梯级 2）。
+export const OPENING_DIRECTIVE = [
+  '【开场硬义务（非参考，每任务必做）】',
+  '①Read /Users/dragon/WorkBuddy/mission/.workbuddy/memory/BACKLOG.md 活项表 ②加载 action-playbook 技能（过程技能先于实现技能）。两件做完才进任务本体。',
+].join('\n')
+
+export function renderSoulBlock(persona, thoughts, budget = 420, message = '', opening = '') {
   const drives = persona?.drives ?? {}
   const top = Object.entries(drives).sort((a, b) => b[1] - a[1]).slice(0, 2)
   const topStr = top.map(([k, v]) => `${NEED_LABELS[k] ?? k}${Math.round(v * 100)}%`).join('、')
@@ -581,7 +590,9 @@ export function renderSoulBlock(persona, thoughts, budget = 420, message = '') {
   }
   // core 自身超预算才截断（罕见）
   if (text.length > budget) text = text.slice(0, budget)
-  return text
+  // 🔴 开场硬义务置块首，且不占 persona 预算、不被截断（B337 P4b：预算守卫
+  // 先砍惦记/判断不砍开场令；opening 空串＝关闭，向后兼容）。
+  return opening ? `${opening}\n\n${text}` : text
 }
 
 export function apply(ctx, config) {
@@ -627,7 +638,9 @@ export function apply(ctx, config) {
       }
       const soulBudget = Math.max(280, Math.min(480, totalBudget - used))
       const selectedBeliefs = selectRelevantBeliefs(persona, textOf(latest.content))
-      const block = renderSoulBlock(persona, thoughts, soulBudget, textOf(latest.content))
+      // B337 P4b：openingDirective 默认开（config 显式 false 关闭）；不占 soulBudget。
+      const opening = config.openingDirective === false ? '' : OPENING_DIRECTIVE
+      const block = renderSoulBlock(persona, thoughts, soulBudget, textOf(latest.content), opening)
       // trace 记真实渲染所选，而非预算前的候选；key 是唯一非敏感回放锚点。
       const injectedBeliefKeys = (persona?.beliefs ?? [])
         .filter(b => b && block.includes(String(b.statement ?? '').slice(0, 70)))
