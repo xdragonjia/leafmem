@@ -1,3 +1,19 @@
+## [Unreleased] - 2026-12-25（B337 身份注入面重构产品侧：B338 DSH 适配块覆写根治＋P4b 开场硬义务＋mcp_call 截断修复）
+
+### Fixed
+- **B338 installInstructions dsh 分支专属模板（DSH 记忆块覆写根治）**：任何 update/install/repair/topology 刷新经 installInstructions 非 WB 家族分支写通用 instructionBlock（memory_write/task_append/commit 工具名＋agent:dsh scope），对只有 leafmem_memory_{recall,remember,update} 三工具、插件硬绑 agent:workbuddy 的 DSH 双错。修法＝installInstructions 加 dsh 分支走 dshInstructionBlock（DSH 三工具名＋scope 从 ~/.dsh/leafmem.json 读），覆盖全部调用方（installAgent:205 直调＋setMemoryTopology:701＋HTTP /install /repair /topology）；--skip-instructions 只护 CLI 护不住 HTTP 面故不采用。三轮独立评审（6→2→1 fatal 收敛）＋xiaolong 主人卡视角 6 处补修。commit 78e192d。
+- **leafmem_mcp_call.py 去 1500 硬截断＋错误 exit 非 0**：active_get 输出 2,003B 被 [:1500] 截断致 profile 块整体丢失（B337 P4 画像取数通道前置）；RPC_ERROR/PARSE_ERR 原只 print 仍 exit 0。修后实跑取到画像全文 1,664 字符＋负例 exit 1×2。
+
+### Added
+- **P4b dsh-soul 开场硬义务（OPENING_DIRECTIVE）**：renderSoulBlock 第 5 参 opening（空串=关闭向后兼容），硬义务措辞「非参考，每任务必做」置块首＋预算豁免（先砍惦记/判断不砍开场令）；config.openingDirective 默认开。复用现有 pre-step 链不新建插件（小龙简洁性裁定）。commit e967994。
+
+### Verified
+- 全量 npm test：539 tsx pass（+B338 2 例＋P4b 1 例 4 断言）＋8 mjs 套件全绿；tsc/build exit 0。
+- B338 负例：测试断言首跑 2 失败＝注释解释词假阳性（剥 HTML 注释后检指令正文），修断言非改产品。
+- P4b 消费侧铁证：DSH 真实会话 session-5908c49d 注入在位＋tools.read BACKLOG＋tools.skill action-playbook 真实调用（回复报 B244/B336 活项）；pnpm file: 依赖是拷贝非软链（inode 实证），已同步 desktop+_bootrig 两 profile 副本＋重启。
+- 服务重启：launchctl kickstart com.leafmem.agent（PID 1361 health ok）；DSH dsh_ctl restart 带正确端口。
+- 关联：WorkBuddy 侧身份文件重构（SOUL 7816/USER 6620/uMEM 2758/AGENTS.dsh 42307B）＋生成器 render_dsh_agents.py＋观察窗 B341，见 outputs/项目/WorkBuddy能力体系/design/身份注入面全体系重构-设计-20261225.md。
+
 ## [Unreleased] - 2026-12-20（B300 跨日合并守卫＋台账字段保护：remember 覆盖事故谱系第 8+ 次后引擎层根治）
 
 ### Fixed
