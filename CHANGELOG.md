@@ -1,3 +1,9 @@
+## [Unreleased] - 2026-12-26（哨兵补跑双修：OPENING_DIRECTIVE 去硬编码路径＋B304 测试时钟冻结）
+
+### Fixed
+- **OPENING_DIRECTIVE 硬编码 /Users/dragon 被 publish-audit 拦截**：e967994（12-25）提交时未跑审计，pre-push 阻断 4 个积压提交。修＝`join(homedir(),…)` 运行时展开，本机渲染逐字一致（断言验证）；audit＋539 测试全绿后推送。commit 7f967c5。教训：**提交≠可推送，涉公开面改动 push 前必跑 `npm run audit`**（pre-push 是兜底不是首检）。
+- **B304 flow 测试墙钟耦合（CI run 51871393673 红）**：seed 用 Date.now()-N 分钟，隐含①与请求同本地日历日②本地时刻≥02:00 两前提，UTC runner 00:3x 全破（1!==3）。修＝测试进程内冻结 Date.now 到本地正午（finally 恢复＋恢复断言），产品代码零改动。验证＝4 时区（本地/UTC/New_York/Kiritimati）8/8 绿＋双向负例（撤冻结必红/注入 todayIdx 缺陷必红）＋全量 539 pass。commit 04ade5b。判据固化→action-playbook coding-minimalism §十一第六条。
+
 ## [Unreleased] - 2026-12-25（B337 身份注入面重构产品侧：B338 DSH 适配块覆写根治＋P4b 开场硬义务＋mcp_call 截断修复）
 
 ### Fixed
