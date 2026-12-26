@@ -37,37 +37,59 @@ function seedSidecar(home, domain, notes) {
 }
 
 // seed-先-请求（沙箱 HOME 隔离，assert 守卫禁触真实 home）
+// 🔴 2026-12-26 时区/时刻确定性修复（CI run 51871393673 红根因）：
+// 原 seed 用 Date.now()-N 分钟，隐含两条墙钟前提——①seed 与请求同处「本地今日」
+// （todaySelected 等指标按 setHours(0,0,0,0) 过滤）；②now-50min 恒落尾桶 11
+// （bucketOf 按滚动 24h 分桶，只有本地时刻 ≥2h 才成立）。UTC CI 在 00:3x 跑两条全破。
+// 修复＝冻结 Date.now 到「本地当日正午」：今日窗口确定性成立、正午-50min 年龄
+// 12h50m 恒落桶 11；7 天窗断言（2d 在窗/8d 出窗）在正午锚下同样确定。
+// 仅测试进程内 mock，finally 恢复真 Date.now；不改生产代码语义。
 async function seededFlow(seedFn) {
   const home = mkdtempSync(join(tmpdir(), "b304-home-"));
   assert.notEqual(home, REAL_HOME);
   process.env.HOME = home;
   mkdirSync(join(home, ".leafmem"), { recursive: true });
-  seedFn(home);
-  const memory = createLeafMem({ storage: { backend: "memory" } });
-  const events = new InMemoryInspectEventStore();
-  const platform = new LeafMemPlatformService({ memory, events });
-  const projects = new ProjectStore();
-  const { apiKey } = projects.create("B304 Test");
-  const server = createLeafMemServer({
-    platform, projects, events, port: 0, consolePath: "src/console",
-    agents: { home: join(home, "agents"), storagePath: join(home, "agents", "memory.sqlite"), mcpPath: join(home, "agents", "mcp.js") },
-  });
-  await server.listen();
+  const frozen = new Date(); frozen.setHours(12, 0, 0, 0);
+  const RealDate = Date;
+  const realNow = RealDate.now;
+  // eslint-disable-next-line no-global-assign
+  Date = class extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [frozen.getTime()])); }
+    static now() { return frozen.getTime(); }
+  };
   try {
-    const res = await fetch(`${server.address}/v1/thinking/flow`, { headers: { Authorization: `Bearer ${apiKey}` } });
-    assert.equal(res.status, 200);
-    return await res.json();
+    seedFn(home, frozen.getTime());
+    const memory = createLeafMem({ storage: { backend: "memory" } });
+    const events = new InMemoryInspectEventStore();
+    const platform = new LeafMemPlatformService({ memory, events });
+    const projects = new ProjectStore();
+    const { apiKey } = projects.create("B304 Test");
+    const server = createLeafMemServer({
+      platform, projects, events, port: 0, consolePath: "src/console",
+      agents: { home: join(home, "agents"), storagePath: join(home, "agents", "memory.sqlite"), mcpPath: join(home, "agents", "mcp.js") },
+    });
+    await server.listen();
+    try {
+      const res = await fetch(`${server.address}/v1/thinking/flow`, { headers: { Authorization: `Bearer ${apiKey}` } });
+      assert.equal(res.status, 200);
+      return await res.json();
+    } finally {
+      await server.close();
+    }
   } finally {
-    await server.close();
+    // eslint-disable-next-line no-global-assign
+    Date = RealDate;
+    assert.equal(Date.now, realNow, "Date.now 已恢复真实现");
     process.env.HOME = REAL_HOME;
     rmSync(home, { recursive: true, force: true });
   }
 }
 
 test("B304④ index 全量覆盖：trace 尾窗只见 1 轮 selected，index 有 3 轮 → total 按 index", async () => {
-  const now = Date.now();
-  const d = await seededFlow((home) => {
-    // index：近 1h 内 3 轮（同桶）；trace：只有最后 1 轮 selected＋1 轮 skipped
+  // 🔴 2026-12-26 时区确定性修复：seed 基准＝seededFlow 下发的 base（本地今日 02:00–06:00 窗），
+  // 相对偏移保留（50/40/30/20min 同桶语义不变）；今日指标断言在任意时区/时刻恒成立。
+  const d = await seededFlow((home, now) => {
+    // index：锚点前 1h 内 3 轮（同桶）；trace：只有最后 1 轮 selected＋1 轮 skipped
     jl(join(home, ".leafmem", "soul-selection-index.jsonl"), [
       { seq: 1, atMs: now - 50 * 60e3, id: "g-a", seat: "explore" },
       { seq: 2, atMs: now - 40 * 60e3, id: "g-b", seat: "learn" },
@@ -91,8 +113,7 @@ test("B304④ index 全量覆盖：trace 尾窗只见 1 轮 selected，index 有
 });
 
 test("B304④ 负例：index 缺失 → 降级 trace-fallback，selected 按 trace 计", async () => {
-  const now = Date.now();
-  const d = await seededFlow((home) => {
+  const d = await seededFlow((home, now) => {
     jl(join(home, ".leafmem", "soul-tick.jsonl"), [
       { atMs: now - 30 * 60e3, at: new Date(now - 30 * 60e3).toISOString(), outcome: "selected", selected: { id: "g-c" }, candidateCount: 5 },
     ]);
@@ -103,8 +124,7 @@ test("B304④ 负例：index 缺失 → 降级 trace-fallback，selected 按 tra
 });
 
 test("B304④ rotation 标记 join：saturated_rotate/deepen 计入对应桶", async () => {
-  const now = Date.now();
-  const d = await seededFlow((home) => {
+  const d = await seededFlow((home, now) => {
     jl(join(home, ".leafmem", "soul-selection-index.jsonl"), [
       { seq: 1, atMs: now - 50 * 60e3, id: "g-a" },
       { seq: 2, atMs: now - 40 * 60e3, id: "g-b" },
@@ -120,9 +140,8 @@ test("B304④ rotation 标记 join：saturated_rotate/deepen 计入对应桶", a
 });
 
 test("B304⑤ 认识产出段：confirmed/refuted/unverified 计数＋recent 结论句", async () => {
-  const now = Date.now();
-  const iso = (msAgo) => new Date(now - msAgo).toISOString();
-  const d = await seededFlow((home) => {
+  const d = await seededFlow((home, now) => {
+    const iso = (msAgo) => new Date(now - msAgo).toISOString();
     jl(join(home, ".leafmem", "soul-tick.jsonl"), []);
     jl(join(home, ".leafmem", "soul-delivery.jsonl"), []);
     seedJournals(home, [
@@ -179,8 +198,7 @@ test("B304⑤ supply 并列：reflect-materials.json 存在时如实下发＋sup
 });
 
 test("B304⑤ demoted 计入证伪侧（降级件不冒充观察）", async () => {
-  const now = Date.now();
-  const d = await seededFlow((home) => {
+  const d = await seededFlow((home, now) => {
     jl(join(home, ".leafmem", "soul-tick.jsonl"), []);
     jl(join(home, ".leafmem", "soul-delivery.jsonl"), []);
     seedJournals(home, [
@@ -192,8 +210,7 @@ test("B304⑤ demoted 计入证伪侧（降级件不冒充观察）", async () =
   assert.equal(d.insights.weekObserving, 0);
 });
 test("B314 排队待用口径＝插件 pendingDeliveryGoals 同源（killed/超7天窗/intent空/同goal去重）", async () => {
-  const now = Date.now();
-  const d = await seededFlow((home) => {
+  const d = await seededFlow((home, now) => {
     jl(join(home, ".leafmem", "soul-tick.jsonl"), []);
     jl(join(home, ".leafmem", "soul-selection-index.jsonl"), []);
     jl(join(home, ".leafmem", "soul-delivery.jsonl"), [
