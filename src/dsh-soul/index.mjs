@@ -556,7 +556,9 @@ function activeBeliefLines(persona, message) {
 // 复用 dsh-soul 现有 pre-step 链，不新建插件（简洁性原则，梯级 2）。
 export const OPENING_DIRECTIVE = [
   '【开场硬义务（非参考，每任务必做）】',
-  '①Read /Users/dragon/WorkBuddy/mission/.workbuddy/memory/BACKLOG.md 活项表 ②加载 action-playbook 技能（过程技能先于实现技能）。两件做完才进任务本体。',
+  // 2026-12-26 哨兵修：硬编码 /Users/dragon 被 publish-audit 拦截（B337 提交当日未跑审计）；
+  // homedir() 运行时展开，本机渲染结果与原字符串逐字一致。
+  `①Read ${join(homedir(), 'WorkBuddy', 'mission', '.workbuddy', 'memory', 'BACKLOG.md')} 活项表 ②加载 action-playbook 技能（过程技能先于实现技能）。两件做完才进任务本体。`,
 ].join('\n')
 
 export function renderSoulBlock(persona, thoughts, budget = 420, message = '', opening = '') {
