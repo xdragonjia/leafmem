@@ -330,6 +330,22 @@ describe("LeafMemPlatformService", () => {
 
       const recallEvents = events.recent({ type: "recall_built" }).events;
       assert.equal(recallEvents.length, 1);
+      const data = recallEvents[0]!.data!;
+      assert.deepEqual(data["hitIds"], result.hits.map((h) => h.record.id));
+      assert.deepEqual(data["hitKinds"], [...new Set(result.hits.map((h) => h.record.kind))]);
+    });
+
+    it("emits hitIds=[] (not undefined) on empty recall", async () => {
+      const result = await service.buildRecall({
+        context: makeContext({ projectId: "proj_empty_r2", repoId: "repo_empty_r2", userId: "user_empty_r2", agentId: "agent_empty_r2" }),
+        message: "zzz-no-such-memory-zzz",
+      });
+      assert.equal(result.hits.length, 0);
+      const recallEvents = events.recent({ type: "recall_built" }).events;
+      assert.equal(recallEvents.length, 1);
+      const data = recallEvents[0]!.data!;
+      assert.deepEqual(data["hitIds"], []);
+      assert.deepEqual(data["hitKinds"], []);
     });
   });
 

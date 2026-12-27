@@ -203,6 +203,8 @@ export class LeafMemPlatformService implements PlatformMemoryService {
           query: input.message,
           hitCount: result.hits.length,
           contextLength: result.injectedContext.length,
+          hitIds: result.hits.map((h) => h.record.id),
+          hitKinds: [...new Set(result.hits.map((h) => h.record.kind))],
         },
       });
     }
