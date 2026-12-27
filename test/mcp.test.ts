@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createLeafMem, InMemoryStore } from "../src/core/index.js";
 import { createMemoryMcpHandler } from "../src/mcp/index.js";
+import { InMemoryInspectEventStore } from "../src/inspect/store.js";
 
 test("lists MCP tools and executes write/search flow", async () => {
   const memory = createLeafMem({ store: new InMemoryStore() });
@@ -665,4 +666,66 @@ test("memory_context respects maxChars through MCP", async () => {
 
   const recall = JSON.parse(recallResult.result?.content?.[0]?.text ?? "{}");
   assert.equal(recall.injectedContext, "Relevant long-term memory:\nUse these memories as supporting context.");
+});
+
+test("MCP recall_built event carries hitIds/hitKinds matching hits (R2)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const events = new InMemoryInspectEventStore();
+  const handler = createMemoryMcpHandler({
+    memory,
+    events,
+    defaultScopes: [{ type: "agent", id: "workbuddy" }],
+  });
+
+  await memory.remember({
+    scope: { type: "agent", id: "workbuddy" },
+    content: "Gold ring photons locate recalled memories by full UUID.",
+    kind: "fact",
+  });
+
+  const recallResult = (await handler.handleRequest({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: {
+      name: "memory_recall",
+      arguments: { action: "recall", message: "gold ring photons UUID", maxChars: 1000 },
+    },
+  })) as { result?: { content?: Array<{ text: string }> } };
+  const recall = JSON.parse(recallResult.result?.content?.[0]?.text ?? "{}");
+  assert.ok(recall.hits?.length > 0);
+
+  const evs = events.recent({ type: "recall_built" }).events;
+  assert.equal(evs.length, 1);
+  const data = evs[0]!.data!;
+  assert.deepEqual(data["hitIds"], recall.hits.map((h: { record: { id: string } }) => h.record.id));
+  assert.deepEqual(data["hitKinds"], [...new Set(recall.hits.map((h: { record: { kind: string } }) => h.record.kind))]);
+  assert.equal(data["hits"], recall.hits.length);
+});
+
+test("MCP recall_built hitIds=[] (not undefined) on empty recall (R2 negative)", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const events = new InMemoryInspectEventStore();
+  const handler = createMemoryMcpHandler({
+    memory,
+    events,
+    defaultScopes: [{ type: "agent", id: "empty_r2" }],
+  });
+
+  await handler.handleRequest({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: {
+      name: "memory_recall",
+      arguments: { action: "recall", message: "zzz-no-such-memory-zzz" },
+    },
+  });
+
+  const evs = events.recent({ type: "recall_built" }).events;
+  assert.equal(evs.length, 1);
+  const data = evs[0]!.data!;
+  assert.deepEqual(data["hitIds"], []);
+  assert.deepEqual(data["hitKinds"], []);
+  assert.equal(data["hits"], 0);
 });

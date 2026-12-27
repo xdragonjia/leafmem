@@ -108,6 +108,8 @@ export function createMemoryToolSet(params: {
             data: {
               message: truncForEvent(expectString(args.message, "message")),
               hits: (result.hits ?? []).length,
+              hitIds: (result.hits ?? []).map((h) => h.record.id),
+              hitKinds: [...new Set((result.hits ?? []).map((h) => h.record.kind))],
             },
           });
           return result;
