@@ -609,7 +609,19 @@ export function apply(ctx, config) {
   const seen = new Set()
 
   // 1. pre-step 注入「此刻倾向」块（与 leafmem 记忆事实块分工不重叠）
-  ctx.on('agent/pre-step', async ({ agent, signal }, next) => {
+  ctx.on('agent/pre-step', async ({ agent, signal, messages }, next) => {
+    // 🔴 O1 并行预取（2026-12-28 dsh-jarvis prestep 提速）：persona+thoughts 入口先发
+    //    （不 await；两请求本身也并行），await next() 后收。渲染/预算/trace 口径全不变。
+    const claimedLatest = [...messages].reverse().find(m => m.source.kind === 'user')
+    let prefetch = null
+    if (claimedLatest && !seen.has(claimedLatest.id) && !signal.aborted) {
+      const sig0 = AbortSignal.any([signal, AbortSignal.timeout(cfg.soulTimeoutMs ?? 8000)])
+      prefetch = Promise.all([
+        purposeRequest(ctx, cfg, '/v1/purpose/persona', { scope }, sig0),
+        purposeRequest(ctx, cfg, '/v1/purpose/thoughts', { scope }, sig0).then(r => r.thoughts ?? []),
+      ])
+      prefetch.catch(() => {})  // reject/abort 路径不产生 unhandled rejection
+    }
     const decision = await next()
     if (decision.kind === 'reject' || signal.aborted) return decision
     const latest = [...decision.messages].reverse().find(m => m.source.kind === 'user')
@@ -619,11 +631,16 @@ export function apply(ctx, config) {
       const oldest = seen.values().next().value
       if (oldest !== undefined) seen.delete(oldest)
     }
-    const timer = AbortSignal.timeout(cfg.soulTimeoutMs ?? 8000)
     try {
-      const sig = AbortSignal.any([signal, timer])
-      const persona = await purposeRequest(ctx, cfg, '/v1/purpose/persona', { scope }, sig)
-      const thoughts = (await purposeRequest(ctx, cfg, '/v1/purpose/thoughts', { scope }, sig)).thoughts ?? []
+      const [persona, thoughts] = await (prefetch && claimedLatest && claimedLatest.id === latest.id
+        ? prefetch
+        : (async () => {
+            const sig = AbortSignal.any([signal, AbortSignal.timeout(cfg.soulTimeoutMs ?? 8000)])
+            return Promise.all([
+              purposeRequest(ctx, cfg, '/v1/purpose/persona', { scope }, sig),
+              purposeRequest(ctx, cfg, '/v1/purpose/thoughts', { scope }, sig).then(r => r.thoughts ?? []),
+            ])
+          })())
       // S6 总预算守卫：三块（leafmem记忆+leafbrain语义+soul倾向）合计≤totalBudget。
       // 量已注入的 leafmem/leafbrain 块长，soul 用剩余预算（core保底，先砍daily）。
       // 🔴 默认9000（B5验收修正）：leafmem常态≈5349（maxChars4500+graph附加）＋

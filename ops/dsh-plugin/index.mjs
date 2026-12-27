@@ -66,7 +66,24 @@ export function apply(ctx, config) {
   const captured = new Set()
   const turnUsers = new Map()
 
-  ctx.on('agent/pre-step', async ({ agent, signal }, next) => {
+  ctx.on('agent/pre-step', async ({ agent, signal, messages }, next) => {
+    // 🔴 O1 并行预取（2026-12-28 dsh-jarvis prestep 提速）：入口先发起 recall（不 await），
+    //    await next() 期间下游 leafbrain/soul 的取数与本 fetch 并行；next 后再收结果注入。
+    //    waterfall 语义已实证（cordis 4.3.0 lib＋真三插件 handler 仿真）：next() 前发异步
+    //    请求合法，注入顺序/否决/幂等不变。query 取自 payload.messages（claimed 用户批，
+    //    与 next() 后 decision.messages 的用户消息同源——agent-loop preStep 实证）。
+    const claimedLatest = [...messages].reverse().find(m => m.source.kind === 'user')
+    let prefetch = null
+    if (claimedLatest && !seen.has(claimedLatest.id) && !signal.aborted) {
+      const q = textOf(claimedLatest.content)
+      const timer = AbortSignal.timeout(config.leafmemTimeoutMs ?? 20000)
+      stats.recallAttempts++
+      prefetch = serviceRequest(ctx, cfg, '/v1/recall', {
+        context: { anyScope: { type: 'agent', id: scopeId } },
+        message: q, maxChars: config.leafmemMaxChars ?? 4500,
+      }, AbortSignal.any([signal, timer]))
+      prefetch.catch(() => {})  // reject/abort/seen-mismatch 路径不产生 unhandled rejection
+    }
     const decision = await next()
     if (decision.kind === 'reject' || signal.aborted) return decision
     const latest = [...decision.messages].reverse().find(m => m.source.kind === 'user')
@@ -77,13 +94,16 @@ export function apply(ctx, config) {
     //    turn/end capture 从未触发（继承自 workbuddy-shared 同型 bug）。Agent 持 live session
     //    （runtime-types.d.ts:168 readonly session），统一键＝agent.session.id。
     turnUsers.set(agent.session.id, query)
-    const timer = AbortSignal.timeout(config.leafmemTimeoutMs ?? 20000)
     try {
-      stats.recallAttempts++
-      const memory = await serviceRequest(ctx, cfg, '/v1/recall', {
-        context: { anyScope: { type: 'agent', id: scopeId } },
-        message: query, maxChars: config.leafmemMaxChars ?? 4500,
-      }, AbortSignal.any([signal, timer]))
+      // 预取命中同一消息则复用；否则（下游改写消息等罕见情形）按原语义现查，保守不丢注入。
+      const usePrefetch = prefetch && claimedLatest && claimedLatest.id === latest.id
+      if (!usePrefetch) stats.recallAttempts++
+      const memory = await (usePrefetch
+        ? prefetch
+        : serviceRequest(ctx, cfg, '/v1/recall', {
+            context: { anyScope: { type: 'agent', id: scopeId } },
+            message: query, maxChars: config.leafmemMaxChars ?? 4500,
+          }, AbortSignal.any([signal, AbortSignal.timeout(config.leafmemTimeoutMs ?? 20000)])))
       if (memory.injectedContext?.trim()) {
         stats.recallInjected++
         return { ...decision, messages: [...decision.messages, createUserMessage({
