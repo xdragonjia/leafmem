@@ -319,11 +319,29 @@ export function createMemoryRuntime(params: {
       // (source=turn_inference); explicit remembers and the agent's deliberate
       // distillation writes (manual/user-feedback/automation/session_commit via
       // memory_write) are a different channel, bounded by the weekly sentinel.
+      // v10 (2026-12-28): the heuristic cue matches the RAW turn text, but the
+      // candidate content is normalized to its first sentence (normalizeMemoryCandidate).
+      // A mid-message "请用…" one-off instruction therefore left a lead sentence
+      // ("verify-round 中期通报…") with no operational shape — guard the raw
+      // userMessage too so the derived preference is dropped with its source.
+      const rawTurn = typeof turn.userMessage === "string" ? turn.userMessage : "";
+      const rawTurnOperational = isOperationalInstruction(rawTurn);
+      // v10: normalization keeps only the lead sentence — if that stored text is
+      // merely the prefix BEFORE an operational imperative still present later in
+      // the raw turn, the derived preference is an artifact of the cue, not a
+      // durable preference.
+      const derivedFromImperativeTail = (content: string): boolean => {
+        if (!rawTurn || !content) return false;
+        const at = rawTurn.indexOf(content.trim());
+        if (at < 0) return false;
+        const tail = rawTurn.slice(at + content.trim().length);
+        return /(?:请用|请调用|直接调用|帮我调|改用|请帮|run_code|tools\.|mcp__)/iu.test(tail);
+      };
       const proposals = rawProposals.filter(
         (proposal) =>
           proposal.source !== "turn_inference" ||
           (proposal.kind !== "preference" && proposal.kind !== "decision") ||
-          !isOperationalInstruction(proposal.content),
+          (!isOperationalInstruction(proposal.content) && !rawTurnOperational && !derivedFromImperativeTail(proposal.content)),
       );
       const scopes = resolveScopes(turn.scopes, options.defaultScopes);
       const taskEntries: TaskContextEntry[] = [];

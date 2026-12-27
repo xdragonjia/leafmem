@@ -114,7 +114,13 @@ const OP_TOOL_MENTION =
 // Allow a sentence boundary OR start; keep this in the WEAK group so genuine
 // durable preferences containing 以后/默认 still pass.
 const OP_SCHEDULE_IMPERATIVE =
-  /(?:^|[。；;，,：:\n])\s*(?:请用|请调用|直接调用|帮我调)\s*schedule[-_]\w+/iu;
+  /(?:^|[。；;，,：:\n])\s*(?:(?:\d+|[一二三四五六七八九十]+)[).、：:]\s*)?(?:请用|请调用|直接调用|帮我调)\s*schedule[-_]\w+/iu;
+// v10: numbered/bulleted mid-message imperatives ("…2) 已过项…。3) 请用 schedule_edit …")
+// put an enumerator between the sentence boundary and 请用, so the anchored
+// pattern above never fired; allow a leading enumerator there as well and keep
+// this in the WEAK group (short, no durable context).
+const OP_ENUM_IMPERATIVE =
+  /[。；;\n]\s*(?:\d+[).、：:]|[一二三四五六七八九十]+、)\s*(?:请用|请调用|直接调用|帮我调|改用)\s*(?!\s*(?:Markdown|中文|英文|表格|简体中文|繁体中文|列表|JSON|yaml|纯文本))/u;
 const OP_TEST_SCAFFOLD =
   /测试你的|实测任务|隔离验收|只读验收|只做一件事|注入面验证|验收第[一二三四五]条/u;
 // v9 (2026-12-14): DTSTART/TZID is an iCalendar scheduling parameter — no genuine
@@ -131,6 +137,11 @@ const OP_IMPERATIVE_ASCII = new RegExp(
 const OP_IMPERATIVE_TOOL = /请用\s*[\w\u4e00-\u9fff]+\s*工具/u;
 const OP_ONEOFF_ACTION =
   /(?:这次|本次|仅此一次|这一次|for this run|this time only|just this once).{0,20}(?:改用|先用|帮我|把|抓|跑|删|上传|wipe|use)|(?:改用|先用).{0,12}(?:这次|本次|跑完)/iu;
+// v10 (2026-12-28): one-off informational asks ("你好，小虾，请用一句话告诉我现在几点了。")
+// matched the bare 请用 cue and were stored as preferences — a greeting+question is
+// not a durable preference. Weak signal: interrogative / ask-for-answer shape.
+const OP_ONEOFF_ASK =
+  /(?:告诉我|回答我|说一下|查一下|算一下|介绍一下)[^。]{0,12}(?:几点|几号|星期几|多久|是什么|为什么|怎么)|(?:现在)?几点(?:了|钟)|\(\?|？\s*$/u;
 
 export function isOperationalInstruction(text: string): boolean {
   if (typeof text !== "string" || !text) return false;
@@ -149,6 +160,8 @@ export function isOperationalInstruction(text: string): boolean {
     OP_SCHEDULE_IMPERATIVE.test(text) ||
     OP_IMPERATIVE_ASCII.test(text) ||
     OP_IMPERATIVE_TOOL.test(text) ||
-    OP_ONEOFF_ACTION.test(text)
+    OP_ONEOFF_ACTION.test(text) ||
+    OP_ONEOFF_ASK.test(text) ||
+    OP_ENUM_IMPERATIVE.test(text)
   );
 }

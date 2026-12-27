@@ -40,6 +40,15 @@ const POLLUTION = [
   // >200 chars: weak signals are skipped by length, so this one must be caught by
   // a STRONG signal (DTSTART) — the length gate was the third miss factor.
   "动态调速：第六批中途实测60/300（OK22+K2路由38）、47s/件（件均4.4页+K2责任书多页，单页耗时量级正常非退化），预计完成09:57。请用schedule_edit把第六批完成检查任务（title含「第六批OCR完成检查」）触发时间从07:10改到10:00（DTSTART;TZID=Asia/Shanghai:20261209T100000），prompt不变。改后回读确认。另注：09:00后小龙到工位电脑开机，窗口无碍。",
+  // v10 fixture (2026-12-28): live id fe11ca5f — greeting + 请用一句话 question stored
+  // as a preference (bare 请用 cue, weak ONEOFF_ASK signal).
+  "你好，小虾，请用一句话告诉我现在几点了。",
+  // v10b: numbered mid-message imperative (enumerator between 。 and 请用)
+  "verify-round 中期通报：1) 已过项 0.4.0。3) 请用 schedule_edit 把检查任务改到 06:00。",
+  // NOTE: live id 24879569 (verify-round 中期通报…) is intentionally NOT in this list —
+  // its stored content is only the normalized lead sentence (no operational shape);
+  // the miss factor is the raw turn carrying 请用 mid-message, covered by the
+  // raw-turn storage-loop test below.
 ];
 
 // --- Negative fixtures: genuine preferences (must pass) ----------------------
@@ -188,4 +197,43 @@ test("sanitize: empty teammate shell yields nothing substantive", () => {
 test("sanitize: mere mention of the tag name in discussion is preserved", () => {
   const out = sanitizeCapturedText("我们在讨论 teammate-message 这个标签的剥除策略，正文没有完整块。");
   assert.ok(out.includes("剥除策略"));
+});
+// v10 (2026-12-28): the heuristic cue fired on a raw turn whose operational part
+// sat mid-message; the stored preference was only the lead sentence. Guarding the
+// proposal content alone cannot see it — the raw turn must be consulted too.
+test("runtime storage loop: raw-turn 请用 one-off never stores a derived preference", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const runtime = createMemoryRuntime({
+    memory,
+    defaultScopes: [{ type: "agent", id: "workbuddy" }],
+  });
+  const raw =
+    "verify-round 中期通报＋协调请求： 1) 已过项：0.4.0-rc.1。3) 请用 schedule_edit 把下一步排到 09:00 DTSTART;TZID=Asia/Shanghai:20261227T090000。";
+  const result = await runtime.captureTurn({
+    userMessage: raw,
+    proposals: [
+      {
+        kind: "preference",
+        content: "verify-round 中期通报＋协调请求： 1) 已过项：0.4.0-rc.1。",
+        summary: "x",
+        confidence: 0.82,
+        importance: 0.8,
+        source: "turn_inference",
+        tags: ["preference"],
+      },
+    ],
+  });
+  assert.equal(result.stored.filter((r) => r.kind === "preference").length, 0);
+});
+
+test("runtime storage loop: genuine mid-turn preference still stored", async () => {
+  const memory = createLeafMem({ store: new InMemoryStore() });
+  const runtime = createMemoryRuntime({
+    memory,
+    defaultScopes: [{ type: "agent", id: "workbuddy" }],
+  });
+  const result = await runtime.captureTurn({
+    userMessage: "以后用 lark-cli 发周报，别手动",
+  });
+  assert.ok(result.stored.some((r) => r.kind === "preference"));
 });
