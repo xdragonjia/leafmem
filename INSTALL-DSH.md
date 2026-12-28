@@ -32,7 +32,7 @@
 
 - **dsh-leafmem**：记忆 recall 注入＋turn/end capture＋memory_recall 工具。
 - **dsh-leafbrain**（独立插件）：语义层/WeKnora/实体/cypher 知识服务。
-- 旧 workbuddy-shared 已退役（disabled），禁再启用（防双注入）。
+- 旧 workbuddy-shared 已彻底退役移除（2026-12-28：依赖/insert/安装副本全清），禁再装回（防双注入）。
 
 ## 四、每日日志回流
 
