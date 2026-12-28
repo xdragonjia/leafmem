@@ -61,8 +61,27 @@ export function apply(ctx, config) {
   const endpoint = config.endpoint || hc.endpoint
   const cfg = { ...config, endpoint, leafmemApiKeyEnv: config.leafmemApiKeyEnv || 'DSH_LEAFMEM_API_KEY' }
   const scope = `agent:${scopeId}`
-  const stats = { recallAttempts: 0, recallInjected: 0, recallEmpty: 0, recallFailures: 0, captures: 0, captureFailures: 0 }
+  const stats = { recallAttempts: 0, recallInjected: 0, recallEmpty: 0, recallFailures: 0, captures: 0, captureFailures: 0, recallCacheHits: 0 }
   const seen = new Set()
+  /* 🔴 O2（2026-12-28 dsh-jarvis Phase7 T5）：同 query 短 TTL 结果缓存——语音重发/驱动
+     BUSY 误报重发同文本（L 报告 turn77 实录）每轮白付 ~2.4s recall。缓存键＝scope+query
+     全文；TTL 45s（记忆写入低频，45s 内新记忆晚一轮可见可接受；fail-open 语义不变）。
+     只缓存成功响应（含空注入——空结果同样贵）；失败不缓存。上限 32 条防膨胀。
+     config.recallCacheTtlMs=0 可关。 */
+  const recallCache = new Map()
+  const recallCacheTtl = config.recallCacheTtlMs ?? 45000
+  const cacheGet = (q) => {
+    if (!recallCacheTtl) return null
+    const hit = recallCache.get(q)
+    if (!hit) return null
+    if (Date.now() - hit.at > recallCacheTtl) { recallCache.delete(q); return null }
+    return hit.value
+  }
+  const cachePut = (q, value) => {
+    if (!recallCacheTtl) return
+    recallCache.set(q, { at: Date.now(), value })
+    if (recallCache.size > 32) recallCache.delete(recallCache.keys().next().value)
+  }
   const captured = new Set()
   const turnUsers = new Map()
 
@@ -76,12 +95,18 @@ export function apply(ctx, config) {
     let prefetch = null
     if (claimedLatest && !seen.has(claimedLatest.id) && !signal.aborted) {
       const q = textOf(claimedLatest.content)
-      const timer = AbortSignal.timeout(config.leafmemTimeoutMs ?? 20000)
-      stats.recallAttempts++
-      prefetch = serviceRequest(ctx, cfg, '/v1/recall', {
-        context: { anyScope: { type: 'agent', id: scopeId } },
-        message: q, maxChars: config.leafmemMaxChars ?? 4500,
-      }, AbortSignal.any([signal, timer]))
+      const cached = cacheGet(q)
+      if (cached) {
+        stats.recallCacheHits++
+        prefetch = Promise.resolve(cached)   // O2 缓存命中：零网络零等待
+      } else {
+        const timer = AbortSignal.timeout(config.leafmemTimeoutMs ?? 20000)
+        stats.recallAttempts++
+        prefetch = serviceRequest(ctx, cfg, '/v1/recall', {
+          context: { anyScope: { type: 'agent', id: scopeId } },
+          message: q, maxChars: config.leafmemMaxChars ?? 4500,
+        }, AbortSignal.any([signal, timer])).then(v => { cachePut(q, v); return v })
+      }
       prefetch.catch(() => {})  // reject/abort/seen-mismatch 路径不产生 unhandled rejection
     }
     const decision = await next()
@@ -98,12 +123,16 @@ export function apply(ctx, config) {
       // 预取命中同一消息则复用；否则（下游改写消息等罕见情形）按原语义现查，保守不丢注入。
       const usePrefetch = prefetch && claimedLatest && claimedLatest.id === latest.id
       if (!usePrefetch) stats.recallAttempts++
+      const cachedFallback = usePrefetch ? null : cacheGet(query)
+      if (cachedFallback) stats.recallCacheHits++
       const memory = await (usePrefetch
         ? prefetch
-        : serviceRequest(ctx, cfg, '/v1/recall', {
-            context: { anyScope: { type: 'agent', id: scopeId } },
-            message: query, maxChars: config.leafmemMaxChars ?? 4500,
-          }, AbortSignal.any([signal, AbortSignal.timeout(config.leafmemTimeoutMs ?? 20000)])))
+        : cachedFallback
+          ? Promise.resolve(cachedFallback)
+          : serviceRequest(ctx, cfg, '/v1/recall', {
+              context: { anyScope: { type: 'agent', id: scopeId } },
+              message: query, maxChars: config.leafmemMaxChars ?? 4500,
+            }, AbortSignal.any([signal, AbortSignal.timeout(config.leafmemTimeoutMs ?? 20000)])).then(v => { cachePut(query, v); return v }))
       if (memory.injectedContext?.trim()) {
         stats.recallInjected++
         return { ...decision, messages: [...decision.messages, createUserMessage({
