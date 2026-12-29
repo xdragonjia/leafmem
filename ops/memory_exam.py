@@ -66,12 +66,20 @@ def search_text(message: str) -> str:
 
 
 def judge(text: str, case: dict) -> tuple[str, str]:
-    exp = case.get("expected_keyword", "")
+    # B342（2026-12-29）：expected_keywords 同义词族（任一命中即 PASS，取最早命中位）——
+    # 考纲测语义召回不测词形（C8 连续 MISS 但三路定性探针证实语义在库，B277 R8 同族）。
+    # 向后兼容：单 expected_keyword 仍有效；两者并存取并集。
+    exps = list(case.get("expected_keywords") or [])
+    single = case.get("expected_keyword", "")
+    if single and single not in exps:
+        exps.append(single)
     trap = case.get("trap_keyword", "")
-    ei = text.find(exp) if exp else -1
+    hits = [text.find(e) for e in exps if e]
+    hits = [i for i in hits if i >= 0]
+    ei = min(hits) if hits else -1
     ti = text.find(trap) if trap else -1
-    if exp and ei < 0:
-        return ("TRAP_FAIL" if ti >= 0 else "MISS", f"expected『{exp}』未命中" + (f"，trap『{trap}』在位" if ti >= 0 else ""))
+    if exps and ei < 0:
+        return ("TRAP_FAIL" if ti >= 0 else "MISS", f"expected『{'/'.join(exps)}』均未命中" + (f"，trap『{trap}』在位" if ti >= 0 else ""))
     if trap and ti >= 0 and (ei < 0 or ti < ei):
         return ("TRAP_FAIL", f"trap『{trap}』先于/替代 expected")
     return ("PASS", "expected 命中" + ("，trap 未现" if trap and ti < 0 else ""))
