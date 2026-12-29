@@ -46,6 +46,26 @@ describe("SqliteEventStore", () => {
     db.close();
   });
 
+  // 🔴 B363 回归：无分片号片段重 attach 不得抬 seq（旧 bug＝nextSeq 覆写致全库膨胀）
+  test("re-attach without fragmentNum keeps seq stable (B363)", () => {
+    const { db, addMemory } = freshDb();
+    const store = new SqliteEventStore(db);
+    addMemory("m1", "[2026-10-25·无分片号事件]");
+    addMemory("m2", "[2026-10-25·无分片号事件]");
+    store.attach({ memoryId: "m1", summary: "[2026-10-25·无分片号事件]" });
+    store.attach({ memoryId: "m2", summary: "[2026-10-25·无分片号事件]" });
+    const before = db.prepare("SELECT memory_id, seq FROM memory_event_fragments ORDER BY seq").all() as Array<{ memory_id: string; seq: number }>;
+    // 模拟 backfill 重跑 3 轮
+    for (let i = 0; i < 3; i++) {
+      store.attach({ memoryId: "m1", summary: "[2026-10-25·无分片号事件]" });
+      store.attach({ memoryId: "m2", summary: "[2026-10-25·无分片号事件]" });
+    }
+    const after = db.prepare("SELECT memory_id, seq FROM memory_event_fragments ORDER BY seq").all() as Array<{ memory_id: string; seq: number }>;
+    assert.deepEqual(after, before);
+    assert.equal(store.getEventForMemory("m1")!.event.fragmentCount, 2);
+    db.close();
+  });
+
   test("no anchor returns null and creates nothing (negative)", () => {
     const { db, addMemory } = freshDb();
     const store = new SqliteEventStore(db);
