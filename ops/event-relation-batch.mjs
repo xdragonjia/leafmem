@@ -247,6 +247,6 @@ db.close();
 const report = { eval: EVAL, queue: queue.length, ok, skipped, failed, edges, rejected, modelUse, totalInDb, samples };
 writeFileSync(join(STATE, `p5-report${EVAL ? "-eval" : ""}-${new Date().toISOString().slice(0, 10)}.json`), JSON.stringify(report, null, 1));
 console.log(JSON.stringify(report, null, 1));
-// 🔴 B363：全 skip（hash 未变）＝正常幂等，非零成功异常。
+// 🔴 B365：全 skip（hash 未变）＝正常幂等，非零成功异常。
 if (queue.length > 0 && ok === 0 && skipped < queue.length) { console.error("FAIL: 有队列零成功"); process.exit(2); }
 process.exit(0);

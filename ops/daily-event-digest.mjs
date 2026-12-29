@@ -228,7 +228,7 @@ const localDate = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).
 writeFileSync(join(STATE, `digest-report-${localDate}${DRY ? "-dryrun" : ""}.json`), JSON.stringify(report, null, 1));
 console.log(JSON.stringify(report, null, 1));
 
-// 🔴 B363：全 skip（增量已达水位）＝正常幂等，非通道异常。旧判据 ok===0 把
+// 🔴 B365：全 skip（增量已达水位）＝正常幂等，非通道异常。旧判据 ok===0 把
 // 「18 簇全 skip」误判 FAIL exit 2（12-29 06:28 实证），致 nightly 假红。
 if (queue.length > 0 && ok === 0 && skipped < queue.length) { console.error("FAIL: 有队列但零成功——摘要通道异常"); process.exit(2); }
 if (!DRY && ok > 0 && !modelUse[CHAIN[0].id]) {

@@ -44,7 +44,7 @@ export class SqliteEventStore {
           "ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at",
       )
       .run(id, anchor.date, anchor.title, anchor.anchorKey, now, now);
-    // 🔴 2026-12-29 B363 幂等修：已存在的片段保留原 seq，禁 nextSeq 覆写。
+    // 🔴 2026-12-29 B365 幂等修：已存在的片段保留原 seq，禁 nextSeq 覆写。
     // 旧行为＝无分片号者每次 attach 都取 MAX(seq)+1 并 ON CONFLICT 覆写 ⇒
     // backfill 每重跑一次全库 seq 膨胀一轮（实测 44 片簇 MAX 冲到 760），
     // 下游 relations 的 packFor hash 含 seq ⇒ 每日 ~140 簇被误判「内容变了」

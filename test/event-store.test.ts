@@ -46,8 +46,8 @@ describe("SqliteEventStore", () => {
     db.close();
   });
 
-  // 🔴 B363 回归：无分片号片段重 attach 不得抬 seq（旧 bug＝nextSeq 覆写致全库膨胀）
-  test("re-attach without fragmentNum keeps seq stable (B363)", () => {
+  // 🔴 B365 回归：无分片号片段重 attach 不得抬 seq（旧 bug＝nextSeq 覆写致全库膨胀）
+  test("re-attach without fragmentNum keeps seq stable (B365)", () => {
     const { db, addMemory } = freshDb();
     const store = new SqliteEventStore(db);
     addMemory("m1", "[2026-10-25·无分片号事件]");
