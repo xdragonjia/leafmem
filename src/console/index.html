@@ -12,6 +12,84 @@
     --radius:12px; --shadow:0 1px 3px rgba(30,41,59,.06);
     --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
     --glass-blur:none;
+    /* Phase 18 T1 语义 token（light 值=原硬编码值，像素不变；dark 块重指） */
+    --ink-strong:#0f172a; --ink3:#475569; --ink4:#334155;
+    --hover:#f1f5f9; --nav-on-bg:#eef2ff; --nav-on-line:#e0e7ff;
+    --dot-off:#cbd5e1; --brand3:#4338ca; --err-bg:#fef2f2;
+    --flow-line:#c7d2fe; --flow-bg:#f8faff; --row-hover:#f6f9ff;
+    --pill-g-bg:#dcfce7; --pill-g-ink:#15803d; --pill-b-bg:#dbeafe; --pill-b-ink:#1d4ed8;
+    --pill-y-bg:#fef3c7; --pill-y-ink:#b45309; --pill-p-bg:#ede9fe; --pill-p-ink:#6d28d9;
+    --pill-gray-bg:#eef1f6; --pill-r-bg:#fee2e2; --pill-r-ink:#b91c1c;
+    --hero-g1:#16a34a; --hero-g2:#65a30d;
+    --toast-bg:#1a2332; --toast-ink:#ffffff;
+    --run-on-ink:#047857; --run-on-bg:#ecfdf5; --run-on-line:#a7f3d0;
+    --run-off-bg:#fffbeb; --run-off-line:#fde68a;
+    --muted:#94a3b8; --quote-bg:#f0f9f4;
+    --mermaid-pre-bg:#fffbe6; --mermaid-pre-ink:#5b4a12;
+    --hit-bg:#fde047; --hit-ink:#1a2332; --hit-first:#d97706;
+    --scroll-thumb:#cfd8e3;
+    --panel-bg:#fbfcfe; --panel-bg2:#f6f8fb; --bar-track:#eef2f7; --code-bg:#f1f3f5;
+    --graph-label:#1a2332; --graph-label-dim:rgba(26,35,50,.2); --graph-label-mid:rgba(26,35,50,.62);
+    --graph-node-stroke:rgba(255,255,255,.9); --graph-label-stroke:rgba(255,255,255,.78);
+    --graph-hi:#16a34a; --graph-sem:#7c3aed; --graph-edge:#94a3b8;
+    --tip-bg:rgba(255,255,255,.94); --tip-line:rgba(99,102,241,.35); --tip-ink:#1a2332; --tip-shadow:rgba(0,0,0,.08);
+    --graph-chip-bg:rgba(255,255,255,.82); --graph-main-bg:rgba(255,255,255,.28);
+    --graph-side-bg:rgba(255,255,255,.82); --gs-close-bg:rgba(255,255,255,.9);
+    --drawer-bg:rgba(255,255,255,.92);
+    --overlay-bg:rgba(15,23,42,.92);
+    --rel-ink:#5b6675;
+    --shadow-card:rgba(30,41,59,.08); --shadow-pop:rgba(16,24,40,.12); --shadow-toast:rgba(16,24,40,.25);
+    --focus-ring:rgba(22,163,74,.14); --hero-shadow:rgba(22,163,74,.35);
+    --brand-glow:rgba(99,102,241,.4); --ok-glow:rgba(16,185,129,.7);
+    --brand-hover-bg:rgba(99,102,241,.08);
+    --logo-line:rgba(255,255,255,.08);
+    --th-tip-shadow:rgba(30,41,59,.2);
+    --mermaid-btn-shadow:rgba(0,0,0,.15);
+    --canvas-tip-bg:rgba(255,255,255,.88);
+    --code-ink:#e2e8f0;
+    color-scheme:light;
+  }
+  /* Phase 18 T2 深色主题：语义 token 重映射（MD #121212 系＋indigo 微染；elevation 用亮度；强调色去饱和提亮） */
+  :root[data-theme="dark"]{
+    --bg:#101218; --card:#181b23; --ink:#e6e9f0; --ink2:#9aa3b5; --line:#2a2f3d;
+    --brand:#8b93f8; --brand2:#a5abff; --accent:#a78bfa;
+    --ok:#34d399; --warn:#fbbf24; --err:#f87171; --purple:#a78bfa;
+    --shadow:0 1px 3px rgba(0,0,0,.4);
+    --ink-strong:#f2f4f9; --ink3:#b6bdcc; --ink4:#c6cdd9;
+    --hover:#20242f; --nav-on-bg:#262b45; --nav-on-line:#3a4170;
+    --dot-off:#4a5164; --brand3:#b3b8ff; --err-bg:#3a1f24;
+    --flow-line:#3d4470; --flow-bg:#1a1e2c; --row-hover:#1d2230;
+    --pill-g-bg:#123528; --pill-g-ink:#4ade80; --pill-b-bg:#17293f; --pill-b-ink:#60a5fa;
+    --pill-y-bg:#3a2c12; --pill-y-ink:#fbbf24; --pill-p-bg:#2c2244; --pill-p-ink:#c4b5fd;
+    --pill-gray-bg:#242936; --pill-r-bg:#3a1f24; --pill-r-ink:#f87171;
+    --hero-g1:#22c55e; --hero-g2:#84cc16;
+    --toast-bg:#e6e9f0; --toast-ink:#12141c;
+    --run-on-ink:#4ade80; --run-on-bg:#12291f; --run-on-line:#1f4a35;
+    --run-off-bg:#33270f; --run-off-line:#5c451a;
+    --muted:#7c8698; --quote-bg:#17211c;
+    --mermaid-pre-bg:#2b2410; --mermaid-pre-ink:#e8d9a0;
+    --hit-bg:#8a6d1a; --hit-ink:#f5f0dc; --hit-first:#fbbf24;
+    --scroll-thumb:#3a4152;
+    --panel-bg:#161923; --panel-bg2:#1a1e29; --bar-track:#242936; --code-bg:#242936;
+    --graph-label:#e6e9f0; --graph-label-dim:rgba(230,233,240,.2); --graph-label-mid:rgba(230,233,240,.62);
+    --graph-node-stroke:rgba(16,18,24,.9); --graph-label-stroke:rgba(16,18,24,.78);
+    --graph-hi:#4ade80; --graph-sem:#a78bfa; --graph-edge:#5c6678;
+    --tip-bg:rgba(24,27,35,.96); --tip-line:rgba(139,147,248,.4); --tip-ink:#e6e9f0; --tip-shadow:rgba(0,0,0,.4);
+    --graph-chip-bg:rgba(24,27,35,.85); --graph-main-bg:rgba(16,18,24,.5);
+    --graph-side-bg:rgba(20,23,31,.92); --gs-close-bg:rgba(32,36,47,.9);
+    --drawer-bg:rgba(20,23,31,.97);
+    --overlay-bg:rgba(5,7,12,.94);
+    --rel-ink:#9aa3b5;
+    --shadow-card:rgba(0,0,0,.35); --shadow-pop:rgba(0,0,0,.45); --shadow-toast:rgba(0,0,0,.5);
+    --focus-ring:rgba(52,211,153,.18); --hero-shadow:rgba(34,197,94,.3);
+    --brand-glow:rgba(139,147,248,.35); --ok-glow:rgba(52,211,153,.5);
+    --brand-hover-bg:rgba(139,147,248,.12);
+    --logo-line:rgba(255,255,255,.08);
+    --th-tip-shadow:rgba(0,0,0,.4);
+    --mermaid-btn-shadow:rgba(0,0,0,.35);
+    --canvas-tip-bg:rgba(24,27,35,.92);
+    --code-ink:#1a1e29;
+    color-scheme:dark;
   }
   *{box-sizing:border-box;margin:0;padding:0}
   html{-webkit-text-size-adjust:100%}
@@ -22,27 +100,31 @@
   a{color:var(--brand);text-decoration:none}
 
   /* ===== 侧边栏 ===== */
-  .side{width:228px;background:#fff;border-right:1px solid var(--line);color:#475569;flex-shrink:0;display:flex;flex-direction:column;padding:20px 14px;position:relative;z-index:1;overflow:hidden}
+  .side{width:228px;background:var(--card);border-right:1px solid var(--line);color:var(--ink3);flex-shrink:0;display:flex;flex-direction:column;padding:20px 14px;position:relative;z-index:1;overflow:hidden}
   /* 🔴 2026-11-29 P3：矮视口菜单裁切——nav 区独立滚动 */
   .side .nav{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}
-  .side .logo{display:flex;align-items:center;gap:10px;padding:6px 10px 18px;border-bottom:1px solid rgba(255,255,255,.08)}
-  .side .logo .ic{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,#6366f1,#8b5cf6);
-    display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 4px 14px rgba(99,102,241,.4)}
+  .side .logo{display:flex;align-items:center;gap:10px;padding:6px 10px 18px;border-bottom:1px solid var(--logo-line)}
+  .side .logo .ic{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,var(--brand),var(--accent));
+    display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 4px 14px var(--brand-glow)}
   .side .logo .ic svg{width:18px;height:18px}
-  .side .logo .t b{color:#0f172a;font-size:15px;display:block;letter-spacing:.2px}
-  .side .logo .t span{font-size:12px;color:#64748b}
+  .side .logo .t b{color:var(--ink-strong);font-size:15px;display:block;letter-spacing:.2px}
+  .side .logo .t span{font-size:12px;color:var(--ink2)}
   .nav{margin-top:14px;display:flex;flex-direction:column;gap:2px}
-  .nav .grp{font-size:12px;color:#64748b;padding:12px 12px 5px;letter-spacing:.06em;font-weight:600}
+  .nav .grp{font-size:12px;color:var(--ink2);padding:12px 12px 5px;letter-spacing:.06em;font-weight:600}
   .nav button{display:flex;align-items:center;gap:11px;width:100%;padding:11px 12px;border:none;background:none;
-    color:#64748b;border-radius:12px;cursor:pointer;font-size:14px;text-align:left;min-height:42px;transition:all .18s;font-family:inherit}
+    color:var(--ink2);border-radius:12px;cursor:pointer;font-size:14px;text-align:left;min-height:42px;transition:all .18s;font-family:inherit}
   .nav button svg{width:18px;height:18px;flex-shrink:0;opacity:.85}
-  .nav button:hover{background:#f1f5f9;color:#1e293b;transform:translateX(2px)}
-  .nav button.on{background:#eef2ff;color:#4f46e5;font-weight:700;border:1px solid #e0e7ff}
-  .side .foot{margin-top:auto;font-size:12px;color:#64748b;padding:10px;line-height:1.7;border-top:1px solid var(--line)}
+  .nav button:hover{background:var(--hover);color:var(--ink);transform:translateX(2px)}
+  .nav button.on{background:var(--nav-on-bg);color:var(--brand2);font-weight:700;border:1px solid var(--nav-on-line)}
+  .side .foot{margin-top:auto;font-size:12px;color:var(--ink2);padding:10px;line-height:1.7;border-top:1px solid var(--line)}
   .side .foot .row{display:flex;align-items:center;gap:7px}
-  .dot{width:8px;height:8px;border-radius:50%;background:#cbd5e1;flex-shrink:0}
-  .dot.on{background:#10b981;box-shadow:0 0 8px rgba(16,185,129,.7)}
-  .side .foot .mono{font-family:var(--mono);font-size:12px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #theme-switch{gap:4px;margin-bottom:6px}
+  .theme-btn{flex:1;font-size:11px;padding:3px 0;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink2);cursor:pointer;font-family:inherit;transition:all .15s}
+  .theme-btn:hover{border-color:var(--brand);color:var(--ink)}
+  .theme-btn.on{background:var(--nav-on-bg);color:var(--brand2);border-color:var(--nav-on-line);font-weight:600}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--dot-off);flex-shrink:0}
+  .dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok-glow)}
+  .side .foot .mono{font-family:var(--mono);font-size:12px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
   /* ===== 主区 ===== */
   .main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative;z-index:1}
@@ -54,7 +136,7 @@
   /* 图谱页全屏模式：除左侧菜单与顶栏外整体都是图谱（2026-09-06，参考 weknora 图谱页） */
   #page.graph-mode{padding:0;overflow:hidden;display:flex}
   .graph-page{flex:1;display:flex;min-height:0;min-width:0;width:100%;position:relative}
-  .graph-main{flex:1;min-width:0;position:relative;background:rgba(255,255,255,.28)}
+  .graph-main{flex:1;min-width:0;position:relative;background:var(--graph-main-bg)}
   .graph-toolbar{position:absolute;top:12px;left:14px;right:14px;z-index:3;display:flex;gap:8px;align-items:center;flex-wrap:wrap;pointer-events:none}
   .graph-toolbar>*{pointer-events:auto}
   /* 🔴 2026-11-23 二轮（小龙截图5：窄宽度下工具栏换行与图例重叠）：
@@ -66,18 +148,18 @@
   .graph-legend-row>*{pointer-events:auto}
   /* 窄视口：统计 chip 允许缩行，操作提示让位（title 保留信息） */
   @media (max-width:900px){ .graph-hint{display:none} .graph-stats{font-size:11px} }
-  .graph-tool-btn{border:1px solid var(--line);background:rgba(255,255,255,.82);border-radius:8px;padding:4px 10px;font-size:12px;color:#475569;cursor:pointer;font-family:inherit}
-  .graph-tool-btn:hover{border-color:#6366f1;color:#1e293b}
-  .graph-tool-btn.on{outline:2px solid #6366f1;color:#1e293b}
-  .graph-side{position:absolute;top:0;right:0;bottom:0;width:332px;border-left:1px solid var(--line);background:rgba(255,255,255,.82);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);overflow-y:auto;padding:20px 18px 40px;z-index:5;transform:translateX(102%);transition:transform .28s ease;box-shadow:-8px 0 28px rgba(30,41,59,.12)}
+  .graph-tool-btn{border:1px solid var(--line);background:var(--graph-chip-bg);border-radius:8px;padding:4px 10px;font-size:12px;color:var(--ink3);cursor:pointer;font-family:inherit}
+  .graph-tool-btn:hover{border-color:var(--brand);color:var(--ink)}
+  .graph-tool-btn.on{outline:2px solid var(--brand);color:var(--ink)}
+  .graph-side{position:absolute;top:0;right:0;bottom:0;width:332px;border-left:1px solid var(--line);background:var(--graph-chip-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);overflow-y:auto;padding:20px 18px 40px;z-index:5;transform:translateX(102%);transition:transform .28s ease;box-shadow:-8px 0 28px var(--shadow-pop)}
   .graph-side.open{transform:translateX(0)}
-  .graph-side .gs-close{position:sticky;top:0;float:right;border:1px solid var(--line);background:rgba(255,255,255,.9);border-radius:8px;width:26px;height:26px;cursor:pointer;font-size:14px;color:#64748b;line-height:1;z-index:6}
-  .graph-side .gs-close:hover{color:#1e293b;border-color:#6366f1}
+  .graph-side .gs-close{position:sticky;top:0;float:right;border:1px solid var(--line);background:var(--gs-close-bg);border-radius:8px;width:26px;height:26px;cursor:pointer;font-size:14px;color:var(--ink2);line-height:1;z-index:6}
+  .graph-side .gs-close:hover{color:var(--ink);border-color:var(--brand)}
   .graph-side h2{font-size:17px;margin:0 0 6px;line-height:1.4}
   .graph-side .gs-meta{font-size:12px;color:var(--ink2);margin-bottom:14px}
   .graph-side .gs-sec{font-size:12px;font-weight:600;color:var(--ink2);letter-spacing:.4px;margin:16px 0 8px;text-transform:uppercase}
   .graph-side .gs-rel{display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:12.5px}
-  .graph-side .gs-rel:hover{background:rgba(99,102,241,.08)}
+  .graph-side .gs-rel:hover{background:var(--brand-hover-bg)}
   .graph-side .gs-mem{padding:8px 0;border-bottom:1px solid var(--line);font-size:12.5px;line-height:1.6}
   .graph-side .gs-empty{color:var(--ink2);font-size:12.5px;text-align:center;margin-top:60px;line-height:2}
   .inner{max-width:1280px;margin:0 auto}
@@ -87,17 +169,17 @@
     background:var(--card);color:var(--ink);font-size:14px;cursor:pointer;min-height:40px;transition:.15s;font-weight:500;font-family:inherit;white-space:nowrap}
   .btn:hover{border-color:var(--brand);color:var(--brand)}
   .btn:disabled{opacity:.5;cursor:not-allowed}
-  .btn.primary{background:var(--brand2);color:#fff;border-color:var(--brand2)}
-  .btn.primary:hover{background:#4338ca;color:#fff}
+  .btn.primary{background:var(--brand2);color:var(--card);border-color:var(--brand2)}
+  .btn.primary:hover{background:var(--brand3);color:var(--card)}
   .btn.danger{color:var(--err)}
-  .btn.danger:hover{border-color:var(--err);color:var(--err);background:#fef2f2}
+  .btn.danger:hover{border-color:var(--err);color:var(--err);background:var(--err-bg)}
   /* 🔴 2026-11-15：破坏性操作降视觉权重——行内删除按钮 hover 才显（B 端表格惯例，防误触+降红色噪音） */
   .row-del{opacity:0;transition:opacity .15s}
   tr:hover .row-del, .row-del:focus{opacity:1}
   .btn.sm{min-height:32px;padding:5px 12px;font-size:12.5px;border-radius:8px}
   .input{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:13.5px;
     color:var(--ink);outline:none;transition:.15s;font-family:inherit;min-height:40px}
-  .input:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(22,163,74,.14)}
+  .input:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--focus-ring)}
   .input.sm{min-height:32px;padding:5px 10px;font-size:12.5px;border-radius:8px}
   .input.mono{font-family:var(--mono);font-size:12px}
   select.input{cursor:pointer}
@@ -134,10 +216,10 @@
   .purpose-table td:nth-child(2){overflow-wrap:anywhere;word-break:break-word;line-height:1.65}
   .p-id{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .p-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0 2px}
-  .p-flow-step{min-width:0;padding:10px 12px;border-left:2px solid #c7d2fe;background:#f8faff;border-radius:0 8px 8px 0}
+  .p-flow-step{min-width:0;padding:10px 12px;border-left:2px solid var(--flow-line);background:var(--flow-bg);border-radius:0 8px 8px 0}
   .p-flow-step b{display:block;font-size:12.5px;margin-bottom:4px}
   .p-flow-step span{font-size:12px;color:var(--ink2);line-height:1.6}
-  .p-example{margin-top:10px;padding:12px 14px;background:#f8fafc;border:1px solid var(--line);border-radius:9px;font-size:13px;line-height:1.8}
+  .p-example{margin-top:10px;padding:12px 14px;background:var(--bg);border:1px solid var(--line);border-radius:9px;font-size:13px;line-height:1.8}
   @media (max-width:1000px){.p-flow{grid-template-columns:repeat(2,minmax(0,1fr))}}
   /* 人格判断链（2026-11-30 遗漏治理：集中展示立场/处境/反例/修订） */
   .p-belief{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-bottom:8px;background:var(--card)}
@@ -159,7 +241,7 @@
   .kpi .val{font-size:32px;font-weight:700;margin-top:6px;letter-spacing:.3px;font-variant-numeric:tabular-nums;line-height:1.1}
   .kpi .sub{font-size:12px;color:var(--ink2);margin-top:6px;display:flex;align-items:center;gap:4px}
   .kpi.c1 .val{color:var(--brand)} .kpi.c2 .val{color:var(--ok)} .kpi.c3 .val{color:var(--purple)} .kpi.c4 .val{color:var(--accent)}
-  .kpi:hover{transform:translateY(-2px);box-shadow:0 4px 12px rgba(30,41,59,.08)}
+  .kpi:hover{transform:translateY(-2px);box-shadow:0 4px 12px var(--shadow-card)}
 
   .grid2{display:grid;grid-template-columns:1.5fr 1fr;gap:16px}
   .grid2 .card{margin-bottom:0}
@@ -171,7 +253,7 @@
   /* ===== 进度条 ===== */
   .bar-row{display:flex;align-items:center;gap:10px;margin-bottom:9px}
   .bar-row .lbl{width:86px;font-family:var(--mono);font-size:11.5px;color:var(--ink2);text-align:right;flex-shrink:0;overflow:hidden;text-overflow:ellipsis}
-  .bar{flex:1;height:12px;background:#f1f5f9;border-radius:6px;overflow:hidden}
+  .bar{flex:1;height:12px;background:var(--hover);border-radius:6px;overflow:hidden}
   .bar i{display:block;height:100%;border-radius:6px;background:var(--brand)}
   .bar-row .num{width:52px;font-family:var(--mono);font-size:11.5px;color:var(--ink);font-weight:600;text-align:right;flex-shrink:0}
   .bar-row .pct{width:38px;font-family:var(--mono);font-size:11px;color:var(--ink2);text-align:right;flex-shrink:0}
@@ -181,10 +263,10 @@
      stretching columns past the page background; content wraps anywhere. */
   table{width:100%;border-collapse:collapse;font-size:13.5px;table-layout:fixed}
   th,td{padding:11px 16px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere;word-break:break-word}
-  th{color:var(--ink2);font-weight:600;font-size:12px;background:#f8fafc}
+  th{color:var(--ink2);font-weight:600;font-size:12px;background:var(--bg)}
   tr:last-child td{border-bottom:none}
   tbody tr{cursor:pointer;transition:background .1s}
-  tbody tr:hover{background:#f6f9ff}
+  tbody tr:hover{background:var(--row-hover)}
   .cell-preview{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.55}
   .mono-sm{font-family:var(--mono);font-size:11px;color:var(--ink2);white-space:nowrap}
   .p-belief .mono-sm{font-size:12px}
@@ -192,17 +274,17 @@
 
   /* ===== 标签 ===== */
   .pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11.5px;font-weight:600;white-space:nowrap}
-  .pill.g{background:#dcfce7;color:#15803d}.pill.b{background:#dbeafe;color:#1d4ed8}
-  .pill.y{background:#fef3c7;color:#b45309}.pill.p{background:#ede9fe;color:#6d28d9}
-  .pill.gray{background:#eef1f6;color:var(--ink2)}.pill.r{background:#fee2e2;color:#b91c1c}
+  .pill.g{background:var(--pill-g-bg);color:var(--pill-g-ink)}.pill.b{background:var(--pill-b-bg);color:var(--pill-b-ink)}
+  .pill.y{background:var(--pill-y-bg);color:var(--pill-y-ink)}.pill.p{background:var(--pill-p-bg);color:var(--pill-p-ink)}
+  .pill.gray{background:var(--pill-gray-bg);color:var(--ink2)}.pill.r{background:var(--pill-r-bg);color:var(--pill-r-ink)}
   .tags-row{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
-  .tags-row .pill{font-weight:500;font-size:11px;background:#f1f5f9;color:#64748b}
+  .tags-row .pill{font-weight:500;font-size:11px;background:var(--hover);color:var(--ink2)}
 
   /* ===== 工具条 ===== */
   .toolbar{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
   .toolbar .spacer{flex:1}
   .search-wrap{position:relative;flex:1;min-width:220px;max-width:420px}
-  .search-wrap svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:14px;height:14px;color:#64748b}
+  .search-wrap svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:14px;height:14px;color:var(--ink2)}
   .search-wrap .input{width:100%;padding-left:32px}
   .pager{display:flex;align-items:center;gap:6px}
   .pager .info{font-family:var(--mono);font-size:12px;color:var(--ink2);margin-right:2px}
@@ -211,7 +293,7 @@
   .tl{padding:6px 20px}
   .tl-item{display:flex;gap:14px;padding:10px 0;border-bottom:1px solid var(--line);align-items:baseline}
   .tl-item:last-child{border-bottom:none}
-  .tl-time{font-family:var(--mono);font-size:12px;color:#64748b;width:84px;flex-shrink:0}
+  .tl-time{font-family:var(--mono);font-size:12px;color:var(--ink2);width:84px;flex-shrink:0}
   .tl-type{width:96px;flex-shrink:0}
   .tl-data{font-family:var(--mono);font-size:11.5px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
 
@@ -219,12 +301,12 @@
   .hit{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 18px;margin-bottom:12px}
   .hit-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
   .hit-score{font-family:var(--mono);font-size:13px;font-weight:700;color:var(--brand);width:56px}
-  .hit-bar{flex:0 0 130px;height:6px;background:#eef1f6;border-radius:20px;overflow:hidden}
+  .hit-bar{flex:0 0 130px;height:6px;background:var(--pill-gray-bg);border-radius:20px;overflow:hidden}
   .hit-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--brand),var(--accent))}
   .hit-summary{line-height:1.6}
   .hit-reasons{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
-  .reason{font-family:var(--mono);font-size:10.5px;padding:2px 8px;border-radius:6px;background:#f1f5f9;color:#64748b}
-  .reason.hot{background:#dbeafe;color:#1d4ed8;font-weight:600}
+  .reason{font-family:var(--mono);font-size:10.5px;padding:2px 8px;border-radius:6px;background:var(--hover);color:var(--ink2)}
+  .reason.hot{background:var(--pill-b-bg);color:var(--pill-b-ink);font-weight:600}
 
   /* ===== 宿主卡片 ===== */
   .infra{display:flex;gap:28px;align-items:center;flex-wrap:wrap}
@@ -234,17 +316,17 @@
   .agent-card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px 18px;display:flex;flex-direction:column;gap:12px}
   .agent-head{display:flex;align-items:center;justify-content:space-between}
   .agent-name{font-weight:700;font-size:14px}
-  .agent-scope{font-family:var(--mono);font-size:12px;color:#64748b;margin-top:2px}
+  .agent-scope{font-family:var(--mono);font-size:12px;color:var(--ink2);margin-top:2px}
   .agent-rows{display:flex;flex-direction:column;gap:7px}
   .agent-row{display:flex;justify-content:space-between;align-items:center;font-size:12.5px}
   .agent-row .lbl{color:var(--ink2)}
-  .agent-path{font-family:var(--mono);font-size:12px;color:#64748b;word-break:break-all}
+  .agent-path{font-family:var(--mono);font-size:12px;color:var(--ink2);word-break:break-all}
   .agent-actions{display:flex;gap:8px}
   .agent-actions .btn{flex:1;justify-content:center}
 
   /* ===== 抽屉 ===== */
-  #drawer{position:fixed;top:0;right:0;bottom:0;width:500px;max-width:92vw;background:rgba(255,255,255,.92);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
-    border-left:1px solid var(--line);box-shadow:-8px 0 30px rgba(16,24,40,.12);transform:translateX(100%);
+  #drawer{position:fixed;top:0;right:0;bottom:0;width:500px;max-width:92vw;background:var(--drawer-bg);backdrop-filter:var(--glass-blur);-webkit-backdrop-filter:var(--glass-blur);
+    border-left:1px solid var(--line);box-shadow:-8px 0 30px var(--shadow-pop);transform:translateX(100%);
     transition:transform .22s ease;z-index:60;display:flex;flex-direction:column}
   #drawer.open{transform:translateX(0)}
   .dw-head{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
@@ -259,27 +341,27 @@
 
   /* ===== 连接页 ===== */
   .hero{max-width:440px;margin:8vh auto 0;text-align:center}
-  .hero .ic{width:56px;height:56px;border-radius:14px;background:linear-gradient(135deg,#16a34a,#65a30d);
-    display:inline-flex;align-items:center;justify-content:center;box-shadow:0 8px 28px rgba(22,163,74,.35);margin-bottom:18px}
+  .hero .ic{width:56px;height:56px;border-radius:14px;background:linear-gradient(135deg,var(--hero-g1),var(--hero-g2));
+    display:inline-flex;align-items:center;justify-content:center;box-shadow:0 8px 28px var(--hero-shadow);margin-bottom:18px}
   .hero .ic svg{width:28px;height:28px}
   .hero h2{font-size:20px;letter-spacing:.3px}
   .hero p{color:var(--ink2);font-size:14px;margin:8px 0 22px;line-height:1.7}
   .hero .card{text-align:left}
 
-  .empty{text-align:center;padding:52px 20px;color:#64748b}
+  .empty{text-align:center;padding:52px 20px;color:var(--ink2)}
   .empty .glyph{font-size:26px;margin-bottom:10px;opacity:.6}
-  .loading{text-align:center;padding:40px;color:#64748b;font-size:14px}
+  .loading{text-align:center;padding:40px;color:var(--ink2);font-size:14px}
   #toasts{position:fixed;bottom:22px;right:22px;z-index:100;display:flex;flex-direction:column;gap:8px}
-  .toast{background:#1a2332;color:#fff;border-radius:10px;padding:11px 16px;font-size:13px;
-    box-shadow:0 8px 24px rgba(16,24,40,.25);animation:tin .18s ease;max-width:380px}
+  .toast{background:var(--toast-bg);color:var(--card);border-radius:10px;padding:11px 16px;font-size:13px;
+    box-shadow:0 8px 24px var(--shadow-toast);animation:tin .18s ease;max-width:380px}
   .toast.err{background:var(--err)}
   @keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
   /* ===== 主动思考（2026-12-13：对齐既有 token，indigo 品牌/slate 灰阶/12px 圆角/线性图标族） ===== */
   .th-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
   .th-head-l{flex:1;min-width:0}
   .th-run{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 10px;border-radius:8px;white-space:nowrap}
-  .th-run.on{color:#047857;background:#ecfdf5;border:1px solid #a7f3d0}
-  .th-run.off{color:#b45309;background:#fffbeb;border:1px solid #fde68a}
+  .th-run.on{color:var(--run-on-ink);background:var(--run-on-bg);border:1px solid var(--run-on-line)}
+  .th-run.off{color:var(--pill-y-ink);background:var(--run-off-bg);border:1px solid var(--run-off-line)}
   .th-dot{width:7px;height:7px;border-radius:50%;background:currentColor}
   .th-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
   .th-kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;box-shadow:var(--shadow)}
@@ -302,10 +384,10 @@
   .th-step-t{font-size:13px;font-weight:600;color:var(--ink)}
   .th-step-s{font-size:12px;color:var(--ink2);line-height:1.6;margin-top:2px;overflow-wrap:anywhere}
   .th-tag{font-size:11px;font-weight:500;padding:1px 7px;border-radius:6px;margin-left:4px}
-  .th-tag.warn{color:#b45309;background:#fffbeb}
-  .th-tag.ok{color:#047857;background:#ecfdf5}
-  .th-tag.info{color:#4f46e5;background:#eef2ff}
-  .th-tag.muted{color:#64748b;background:#f1f5f9}
+  .th-tag.warn{color:var(--pill-y-ink);background:var(--run-off-bg)}
+  .th-tag.ok{color:var(--run-on-ink);background:var(--run-on-bg)}
+  .th-tag.info{color:var(--brand2);background:var(--nav-on-bg)}
+  .th-tag.muted{color:var(--ink2);background:var(--hover)}
   .th-rhythm-body{display:flex;gap:6px;flex:1;min-height:96px}
   .th-yaxis{display:flex;flex-direction:column;justify-content:space-between;font-size:10.5px;color:var(--ink2);text-align:right;padding:2px 0;min-width:18px}
   .th-rhythm{display:flex;align-items:flex-end;gap:4px;flex:1;height:auto}
@@ -319,7 +401,7 @@
   .th-insight-meta{font-size:11px;color:var(--ink2)}
   .th-supply{display:flex;gap:14px;font-size:12px;color:var(--ink2);margin-top:8px;flex-wrap:wrap}
   .th-supply b{color:var(--ink1);font-size:14px}
-  .th-tip{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;font-size:11px;line-height:1.5;padding:5px 9px;border-radius:7px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .15s;z-index:20;box-shadow:0 2px 8px rgba(30,41,59,.2)}
+  .th-tip{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);background:var(--ink);color:var(--card);font-size:11px;line-height:1.5;padding:5px 9px;border-radius:7px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .15s;z-index:20;box-shadow:0 2px 8px var(--th-tip-shadow)}
   .th-bar-wrap:hover .th-tip{opacity:1}
   .th-bar-wrap:hover .th-bar{opacity:1}
   .th-rhythm-x{display:flex;justify-content:space-between;font-size:11px;color:var(--ink2);margin-top:6px}
@@ -335,7 +417,7 @@
   .th-cell-dom,.th-cell-time{font-size:12px;color:var(--ink2);white-space:nowrap}
   .th-cell-st{white-space:nowrap}
   .th-empty{padding:26px 16px;text-align:center;color:var(--ink2);font-size:13px;line-height:1.7}
-  .th-empty small{font-size:11.5px;color:#94a3b8}
+  .th-empty small{font-size:11.5px;color:var(--muted)}
   .th-note{font-size:11.5px;color:var(--ink2);line-height:1.7;padding:2px}
   @media (max-width:900px){.th-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.th-mid{grid-template-columns:1fr}.th-row{grid-template-columns:80px minmax(0,1fr) 70px}.th-cell-time,.th-cell-st{display:none}}
 
@@ -349,51 +431,68 @@
   .doc-body a{color:var(--brand)}
   .doc-body ul{margin:8px 0 8px 22px}
   .doc-body li{margin:4px 0}
-  .doc-body blockquote{margin:10px 0;padding:8px 14px;border-left:4px solid var(--brand);background:#f0f9f4;border-radius:0 8px 8px 0;color:var(--ink2)}
+  .doc-body blockquote{margin:10px 0;padding:8px 14px;border-left:4px solid var(--brand);background:var(--quote-bg);border-radius:0 8px 8px 0;color:var(--ink2)}
   .doc-table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}
   .doc-table th,.doc-table td{padding:8px 10px;border:1px solid var(--line);text-align:left}
-  .doc-table th{background:#f8fafc;font-weight:600}
+  .doc-table th{background:var(--bg);font-weight:600}
   .doc-code,.doc-mermaid{position:relative;margin:12px 0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-  .doc-code pre,.doc-mermaid pre{margin:0;padding:28px 14px 12px;background:#0f172a;color:#e2e8f0;font-family:var(--mono);font-size:12.5px;line-height:1.6;overflow-x:auto;white-space:pre}
-  .doc-mermaid pre{background:#fffbe6;color:#5b4a12}
+  .doc-code pre,.doc-mermaid pre{margin:0;padding:28px 14px 12px;background:var(--ink-strong);color:var(--code-ink);font-family:var(--mono);font-size:12.5px;line-height:1.6;overflow-x:auto;white-space:pre}
+  .doc-mermaid pre{background:var(--mermaid-pre-bg);color:var(--mermaid-pre-ink)}
   /* 2026-12-04 二轮（小龙对照 GitHub 内置渲染器指出）：inline 应 fit 容器宽整图可见，
      细读靠右上角控件（全屏/放大/缩小/复位），禁固定 min-width 致裁切横滚。 */
   .mermaid-out{overflow:hidden;padding:8px 0}
   .mermaid-out svg{width:100%;height:auto;display:block}
   .mermaid-ctrl{position:absolute;top:6px;right:8px;z-index:2;display:flex;gap:4px}
-  .mermaid-ctrl button{font-size:12px;line-height:1;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer;color:#5b4a12}
-  .mermaid-ctrl button:hover{background:#fef3c7}
-  .mermaid-overlay{position:fixed;inset:0;z-index:999;background:rgba(15,23,42,.92);display:flex;flex-direction:column;padding:16px}
-  .mermaid-overlay-bar{display:flex;justify-content:space-between;align-items:center;color:#e2e8f0;font-size:13px;margin-bottom:8px}
-  .mermaid-overlay-bar button{font-size:13px;padding:4px 14px;border:1px solid #475569;border-radius:6px;background:#1e293b;color:#e2e8f0;cursor:pointer}
-  .mermaid-overlay-body{flex:1;overflow:auto;background:#fff;border-radius:8px;padding:16px;cursor:grab}
+  .mermaid-ctrl button{font-size:12px;line-height:1;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);cursor:pointer;color:var(--mermaid-pre-ink)}
+  .mermaid-ctrl button:hover{background:var(--pill-y-bg)}
+  .mermaid-overlay{position:fixed;inset:0;z-index:999;background:var(--overlay-bg);display:flex;flex-direction:column;padding:16px}
+  .mermaid-overlay-bar{display:flex;justify-content:space-between;align-items:center;color:var(--code-ink);font-size:13px;margin-bottom:8px}
+  .mermaid-overlay-bar button{font-size:13px;padding:4px 14px;border:1px solid var(--ink3);border-radius:6px;background:var(--ink);color:var(--code-ink);cursor:pointer}
+  .mermaid-overlay-body{flex:1;overflow:auto;background:var(--card);border-radius:8px;padding:16px;cursor:grab}
   .mermaid-overlay-body:active{cursor:grabbing}
   .mermaid-overlay-body svg{height:auto;display:block;margin:0 auto}
   .mermaid-overlay-ctrl{position:absolute;right:24px;bottom:24px;z-index:1000;display:flex;flex-direction:column;gap:4px}
-  .mermaid-overlay-ctrl button{width:34px;height:30px;font-size:14px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer;color:#334155;box-shadow:0 1px 3px rgba(0,0,0,.15)}
-  .mermaid-overlay-ctrl button:hover{background:#f1f5f9}
-  .doc-code-lang{position:absolute;top:6px;right:10px;font-size:10.5px;color:#94a3b8;font-family:var(--mono);text-transform:uppercase}
-  .doc-mermaid .doc-code-lang{color:#b45309}
+  .mermaid-overlay-ctrl button{width:34px;height:30px;font-size:14px;border:1px solid var(--dot-off);border-radius:6px;background:var(--card);cursor:pointer;color:var(--ink4);box-shadow:0 1px 3px var(--mermaid-btn-shadow)}
+  .mermaid-overlay-ctrl button:hover{background:var(--hover)}
+  .doc-code-lang{position:absolute;top:6px;right:10px;font-size:10.5px;color:var(--muted);font-family:var(--mono);text-transform:uppercase}
+  .doc-mermaid .doc-code-lang{color:var(--pill-y-ink)}
   .doc-flash{animation:docflash 1.2s ease}
-  mark.doc-hit{background:#fde047;color:#1a2332;padding:0 2px;border-radius:2px}
-  mark.doc-hit.doc-hit-first{outline:2px solid #d97706;outline-offset:1px}
-  @keyframes docflash{0%{background:#dcfce7}100%{background:transparent}}
+  mark.doc-hit{background:var(--hit-bg);color:var(--toast-bg);padding:0 2px;border-radius:2px}
+  mark.doc-hit.doc-hit-first{outline:2px solid var(--hit-first);outline-offset:1px}
+  @keyframes docflash{0%{background:var(--pill-g-bg)}100%{background:transparent}}
   #docs-toc{display:flex;flex-direction:column;gap:2px}
   #docs-toc a{display:block;padding:6px 10px;border-radius:6px;font-size:12.5px;color:var(--ink2);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #docs-toc a:hover{background:#f1f5f9;color:var(--brand2)}
+  #docs-toc a:hover{background:var(--hover);color:var(--brand2)}
   #docs-toc a.doc-toc-l1{font-weight:700;color:var(--ink);margin-top:8px}
   #docs-toc a.doc-toc-l2{padding-left:22px;font-weight:700;color:var(--ink)}
   #docs-toc a.doc-toc-l3{padding-left:36px;font-size:12px;color:var(--ink2)}
   ::-webkit-scrollbar{width:10px;height:10px}
-  ::-webkit-scrollbar-thumb{background:#cfd8e3;border-radius:5px;border:2px solid transparent;background-clip:content-box}
+  ::-webkit-scrollbar-thumb{background:var(--scroll-thumb);border-radius:5px;border:2px solid transparent;background-clip:content-box}
   ::-webkit-scrollbar-track{background:transparent}
 </style>
+<script>
+// Phase 18 T2: 主题三态（light/dark/system）——head 内联先于渲染应用，防 FOUC。
+// 优先级：手动选择(localStorage leafmem_theme) > 系统 prefers-color-scheme。
+(function(){
+  try{
+    var pref = localStorage.getItem('leafmem_theme') || 'system';
+    var dark = pref === 'dark' || (pref === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  }catch(e){ document.documentElement.setAttribute('data-theme','light'); }
+})();
+</script>
+<script type="importmap">
+{ "imports": {
+  "three": "/console/vendor/three/three.module.js",
+  "three/addons/": "/console/vendor/three/addons/"
+} }
+</script>
 </head>
 <body>
 
 <aside class="side">
   <div class="logo">
-    <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></div>
+    <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="var(--card)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></div>
     <div class="t"><b>LeafMem</b><span>记忆控制台</span></div>
   </div>
   <nav class="nav">
@@ -446,6 +545,11 @@
     </button>
   </nav>
   <div class="foot">
+    <div class="row" id="theme-switch" title="主题：浅色 / 深色 / 跟随系统">
+      <button class="theme-btn" data-th="light" onclick="setThemePref('light')">☀ 浅</button>
+      <button class="theme-btn" data-th="dark" onclick="setThemePref('dark')">☾ 深</button>
+      <button class="theme-btn" data-th="system" onclick="setThemePref('system')">◐ 系统</button>
+    </div>
     <div class="row"><span class="dot" id="conn-dot"></span><span id="conn-label">未连接</span></div>
     <div class="row"><span class="mono" id="conn-scope">—</span></div>
   </div>
@@ -488,6 +592,26 @@ const state = {
   recallQuery: '', eventType: '', expandedPrincipleId: null, principlesPage: 0, eventsPage: 0,
   sharedMemory: true,
 };
+
+// ================================================================ 主题（Phase 18 T2）
+// applyTheme 唯一同步点：data-theme → token 自动重指 → 当前页重渲染（图表/mermaid 随渲染取新 token）。
+// 图谱页重建保留运行时三态（zoom/selected/filterKind 由各渲染器自行保存恢复）。
+function themePref(){ try{ return localStorage.getItem('leafmem_theme') || 'system'; }catch(e){ return 'system'; } }
+function isDark(){ return document.documentElement.getAttribute('data-theme') === 'dark'; }
+function applyTheme(){
+  const pref = themePref();
+  const dark = pref === 'dark' || (pref === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  document.querySelectorAll('.theme-btn').forEach(b => b.classList.toggle('on', b.dataset.th === pref));
+  // mermaid 已渲染 SVG 不会随 token 变色——docs 页须重渲染（renderDocs 内 initMermaid 按 isDark 选 theme）
+  if (state.connected) renderPage();
+}
+function setThemePref(p){
+  try{ localStorage.setItem('leafmem_theme', p); }catch(e){}
+  applyTheme();
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (themePref() === 'system') applyTheme(); });
+
 const PAGE_SIZE = 25;
 // 来源分布口径（仪表盘与浏览筛选器共用）：按条数取前 N 名单独展示，其余折叠。
 const SOURCE_TOP_N = 6;
@@ -555,6 +679,7 @@ async function loadScopes() {
 
 // ================================================================ 框架
 function chrome() {
+  document.querySelectorAll('.theme-btn').forEach(b => b.classList.toggle('on', b.dataset.th === themePref()));
   document.getElementById('conn-dot').className = 'dot' + (state.connected ? ' on' : '');
   document.getElementById('conn-label').textContent = state.connected ? '已连接' : '未连接';
   document.getElementById('conn-scope').textContent = state.connected ? `范围：${scopeName(state.scope)}` : '—';
@@ -617,6 +742,7 @@ function jumpTasks() { goPage('tasks'); }
 async function renderPage() {
   const el = document.getElementById('page');
   closeDrawer();
+  if (window.gxDestroy) window.gxDestroy(); // Phase 18: 离开/重建图谱页先销毁 WebGL 实例
   if (!state.connected) return renderConnect();
   el.classList.toggle('graph-mode', state.page === 'graph');
   await ({ dashboard: renderDashboard, explorer: renderExplorer, recall: renderRecall,
@@ -633,7 +759,7 @@ function keepScroll() { state.__keepScroll = document.getElementById('page').scr
 function renderConnect() {
   document.getElementById('page').innerHTML = `
   <div class="hero">
-    <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></div>
+    <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="var(--card)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></div>
     <h2>LeafMem 记忆控制台</h2>
     <p>面向 AI 智能体的长期记忆控制面。<br>本地服务连接失败，请确认 LeafMem 控制台服务已启动。</p>
     <div class="card">
@@ -987,7 +1113,7 @@ async function renderInsights(el) {
         ${profile?.present
           ? `${profile.preamble ? `<div class="dw-text" style="color:var(--ink2);border-left:3px solid var(--brand);padding-left:10px">${esc(profile.preamble)}</div>` : ''}
              ${sections.length ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:${profile.preamble ? 14 : 0}px">` + sections.map(sec => `
-               <div style="border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#fbfcfe">
+               <div style="border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--panel-bg)">
                  <div style="font-size:13px;font-weight:700;margin-bottom:6px"><span class="pill b">${esc(sec.title)}</span></div>
                  <div class="dw-text" style="font-size:12.5px;color:var(--ink2);line-height:1.7">${esc(sec.content)}</div>
                </div>`).join('') + `</div>` : ''}`
@@ -1013,7 +1139,7 @@ async function renderInsights(el) {
               <span class="mono-sm">${p.supportsCount} 条证据 · 重要性 ${Number(p.importance).toFixed(2)}</span>
               ${(p.tags || []).map(t => `<span class="pill">${esc(t)}</span>`).join('')}
             </div>
-            <div id="pr-full-${esc(p.id)}" style="display:${state.expandedPrincipleId === p.id ? 'block' : 'none'};margin-top:10px;padding:10px 12px;background:#f6f8fb;border-radius:8px;font-size:12.5px;line-height:1.7;color:var(--ink2);white-space:pre-wrap">${esc(p.content || '')}</div>
+            <div id="pr-full-${esc(p.id)}" style="display:${state.expandedPrincipleId === p.id ? 'block' : 'none'};margin-top:10px;padding:10px 12px;background:var(--panel-bg2);border-radius:8px;font-size:12.5px;line-height:1.7;color:var(--ink2);white-space:pre-wrap">${esc(p.content || '')}</div>
           </div>`).join('') : '<div class="empty"><div class="msg">暂无蒸馏原则</div></div>'}
       </div>
     </div>`;
@@ -1070,12 +1196,12 @@ function evPill(t) { return { recall:'b', memory_written:'g', memory_updated:'y'
 
 // ================================================================ 知识图谱
 const KIND_COLOR = { person:'#dc2626', project:'#2563eb', tech:'#7c3aed', tool:'#d97706', org:'#0d9488' };
-const graphFilter = { kind: null };
+const graphFilter = { kind: null }; window.graphFilter = graphFilter;
 function toggleGraphFilter(kind) {
   graphFilter.kind = graphFilter.kind === kind ? null : kind;
   document.querySelectorAll('.graph-legend-pill').forEach(p => {
     const on = p.dataset.kind === graphFilter.kind;
-    p.style.outline = on ? '2px solid ' + (KIND_COLOR[graphFilter.kind] || '#64748b') : 'none';
+    p.style.outline = on ? '2px solid ' + (KIND_COLOR[graphFilter.kind] || 'var(--ink2)') : 'none';
     p.style.opacity = (!graphFilter.kind || on) ? 1 : .35;
   });
   if (window.__graphRedraw) window.__graphRedraw();
@@ -1095,24 +1221,47 @@ async function renderGraph(el) {
       <div class="graph-main" id="graph-main">
         <div class="graph-topstack">
           <div class="graph-toolbar">
-            <span class="mono-sm graph-stats" style="background:rgba(255,255,255,.82);border:1px solid var(--line);border-radius:8px;padding:4px 10px">${nodes.length} 实体 · ${edges.length} 实体间关联（<span style="color:#7c3aed">紫线=${edges.filter(e=>['derives_from','projects_to','references','supersedes','caused_by','prerequisite_of'].includes(e.relation)).length} 语义关系</span>） · ${d.totalMemoryLinks ?? 0} 记忆链接<span id="graph-hidden-note" style="color:var(--ink2)"></span></span>
+            <span class="mono-sm graph-stats" style="background:var(--graph-chip-bg);border:1px solid var(--line);border-radius:8px;padding:4px 10px">${nodes.length} 实体 · ${edges.length} 实体间关联（<span style="color:var(--graph-sem)">紫线=${edges.filter(e=>['derives_from','projects_to','references','supersedes','caused_by','prerequisite_of'].includes(e.relation)).length} 语义关系</span>） · ${d.totalMemoryLinks ?? 0} 记忆链接<span id="graph-hidden-note" style="color:var(--ink2)"></span></span>
             <span style="flex:1"></span>
             <button class="graph-tool-btn" id="gt-fit" title="缩放平移以容纳全部节点">⤢ 适应屏幕</button>
             <button class="graph-tool-btn" id="gt-weak" title="显示/隐藏非 top-5 边（默认每节点只留最强 5 条边≈600/2967：稠密图 hairball 的标准解法，per-node top-k 惯例）">⋯ 弱边</button>
             <button class="graph-tool-btn on" id="gt-arrow" title="显示/隐藏方向箭头">➤ 箭头</button>
             <button class="graph-tool-btn" id="gt-relayout" title="清除所有手动拖放位置，整体重新布局">↻ 重新布局</button>
-            <span class="mono-sm graph-hint" style="background:rgba(255,255,255,.82);border:1px solid var(--line);border-radius:8px;padding:4px 10px;color:var(--ink2)">滚轮缩放 · 拖拽停留 · 点击节点看详情</span>
+            <span class="mono-sm graph-hint" style="background:var(--graph-chip-bg);border:1px solid var(--line);border-radius:8px;padding:4px 10px;color:var(--ink2)">滚轮缩放 · 拖拽停留 · 点击节点看详情</span>
           </div>
           <div class="graph-legend-row">
-            <span style="font-size:12px;color:var(--ink2);background:rgba(255,255,255,.82);border-radius:6px;padding:2px 6px;pointer-events:auto">图例（点击过滤）：</span>
-            ${kinds.map(k => `<span class="pill graph-legend-pill" data-kind="${esc(k)}" onclick="toggleGraphFilter('${esc(k)}')" title="点击过滤 ${esc(k)}" style="cursor:pointer;pointer-events:auto;background:${(KIND_COLOR[k]||'#64748b')}18;color:${KIND_COLOR[k]||'#64748b'}">● ${esc(k)}</span>`).join('')}
+            <span style="font-size:12px;color:var(--ink2);background:var(--graph-chip-bg);border-radius:6px;padding:2px 6px;pointer-events:auto">图例（点击过滤）：</span>
+            ${kinds.map(k => `<span class="pill graph-legend-pill" data-kind="${esc(k)}" onclick="toggleGraphFilter('${esc(k)}')" title="点击过滤 ${esc(k)}" style="cursor:pointer;pointer-events:auto;background:color-mix(in srgb, ${KIND_COLOR[k]||'#64748b'} 9%, transparent);color:${KIND_COLOR[k]||'var(--ink2)'}">● ${esc(k)}</span>`).join('')}
           </div>
         </div>
         <canvas id="graph-canvas" style="position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab"></canvas>
       </div>
       <div class="graph-side" id="graph-detail"></div>
     </div>`;
-    startGraph(document.getElementById('graph-canvas'), nodes, edges);
+    if (isDark()) {
+      // Phase 18 T3: 深色模式＝记忆星系（WebGL）；浅色保持 d3。
+      const holder = document.getElementById('graph-main');
+      document.getElementById('graph-canvas').remove();
+      try {
+        if (!window.gxRender) await new Promise((res, rej) => {
+          const sc = document.createElement('script');
+          sc.src = '/console/galaxy.js';
+          sc.onload = res; sc.onerror = () => rej(new Error('galaxy.js 加载失败'));
+          document.head.appendChild(sc);
+        });
+        await window.gxRender(holder, d, { api, esc, KIND_COLOR, onDetail: showEntityDetail });
+      } catch (gxErr) {
+        // 星系失败降级 d3（诚实披露，禁黑幕锁站）
+        holder.insertAdjacentHTML('beforeend', '<canvas id="graph-canvas" style="position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab"></canvas>');
+        const note = document.createElement('div');
+        note.style.cssText = 'position:absolute;left:12px;top:110px;z-index:6;font-size:11px;color:var(--warn);background:var(--graph-chip-bg);border:1px solid var(--line);border-radius:8px;padding:4px 10px';
+        note.textContent = '⚠ 星系渲染失败已降级平面图谱：' + gxErr.message;
+        holder.appendChild(note);
+        startGraph(document.getElementById('graph-canvas'), nodes, edges);
+      }
+    } else {
+      startGraph(document.getElementById('graph-canvas'), nodes, edges);
+    }
   } catch (err) { el.innerHTML = `<div class="empty"><div class="glyph">⚠</div><div class="msg">${esc(err.message)}</div></div>`; }
 }
 
@@ -1230,13 +1379,13 @@ function startD3Graph(canvas, nodes, edges) {
       .attr('markerUnits', 'userSpaceOnUse')
       .attr('markerWidth', 9).attr('markerHeight', 5.5)
       .attr('orient', 'auto-start-reverse')
-      .append('path').attr('d', 'M0,0 L10,3 L0,6 z').attr('fill', color).attr('fill-opacity', fo);
+      .append('path').attr('d', 'M0,0 L10,3 L0,6 z').style('fill', color).attr('fill-opacity', fo);
   };
   // 🔴 2026-10-21 小龙截图：箭头不随线透明（SVG marker 不继承 stroke-opacity）→满屏灰箭头。
   // 三档箭头：背景 .4 / dim .06 / 高亮 1，applyStates 按边状态选档
-  mkArrow('arrow-gray', '#94a3b8', 0.4);
-  mkArrow('arrow-dim', '#94a3b8', 0.06);
-  mkArrow('arrow-hi', '#16a34a', 1);
+  mkArrow('arrow-gray', 'var(--graph-edge)', 0.4);
+  mkArrow('arrow-dim', 'var(--graph-edge)', 0.06);
+  mkArrow('arrow-hi', 'var(--graph-hi)', 1);
 
   const gRoot = svg.append('g');
   // 🔴 2026-10-21 语义缩放（neo4j/sigma 标准手法）：标签/描边屏幕尺寸恒定——
@@ -1337,13 +1486,13 @@ function startD3Graph(canvas, nodes, edges) {
   clampLayout();
 
   const linkSel = gRoot.append('g').selectAll('line').data(simLinks).join('line')
-    .attr('stroke', '#94a3b8')
+    .style('stroke', 'var(--muted)')
     .attr('stroke-width', l => 0.5 + Math.min(2.4, (l.w || 1) * 0.35))
     .attr('marker-end', 'url(#arrow-gray)');
   const nodeSel = gRoot.append('g').selectAll('circle').data(nodes).join('circle')
     .attr('r', radius)
-    .attr('fill', n => KIND_COLOR[n.kind] || '#64748b')
-    .attr('stroke', 'rgba(255,255,255,.9)').attr('stroke-width', 1.2)
+    .style('fill', n => KIND_COLOR[n.kind] || 'var(--ink2)')
+    .style('stroke', 'var(--graph-node-stroke)').attr('stroke-width', 1.2)
     // 🔴 glow 移除：169 节点 drop-shadow 叠成彩色雾，是灰雾贡献层之一（2026-10-21）
     .style('cursor', 'pointer');
   const labelSel = gRoot.append('g').selectAll('text').data(nodes).join('text')
@@ -1353,11 +1502,11 @@ function startD3Graph(canvas, nodes, edges) {
     .attr('font-size', 10)
     .style('pointer-events', 'none')
     .style('paint-order', 'stroke')
-    .attr('stroke', 'rgba(255,255,255,.78)').attr('stroke-width', 2.5);
+    .style('stroke', 'var(--graph-label-stroke)').attr('stroke-width', 2.5);
 
   // 悬停浮窗（HTML div，仅信息提示，不改变选中态）
   const tip = document.createElement('div');
-  tip.style.cssText = 'position:absolute;display:none;background:rgba(255,255,255,.94);border:1px solid rgba(99,102,241,.35);border-radius:10px;padding:8px 10px;font-size:12px;pointer-events:none;z-index:4;max-width:270px;box-shadow:0 4px 14px rgba(0,0,0,.08);color:#1a2332;line-height:1.55';
+  tip.style.cssText = 'position:absolute;display:none;background:var(--tip-bg);border:1px solid var(--tip-line);border-radius:10px;padding:8px 10px;font-size:12px;pointer-events:none;z-index:4;max-width:270px;box-shadow:0 4px 14px var(--tip-shadow);color:var(--toast-bg);line-height:1.55';
   holder.appendChild(tip);
 
   let hovered = null, selected = null;
@@ -1444,7 +1593,7 @@ function startD3Graph(canvas, nodes, edges) {
       .attr('opacity', n => nbrs
         ? (n === active ? 1 : nbrs.has(n) ? (visible(n) ? 1 : 0.62) : (visible(n) ? 0.13 : 0.06))
         : (visible(n) ? 0.92 : 0.06))
-      .attr('stroke', n => n === selected ? '#1e293b' : n === active ? '#1e293b' : (nbrs && nbrs.has(n)) ? '#6366f1' : 'rgba(255,255,255,.9)')
+      .style('stroke', n => n === selected ? 'var(--ink)' : n === active ? 'var(--ink)' : (nbrs && nbrs.has(n)) ? 'var(--brand)' : 'var(--graph-node-stroke)')
       // 🔴 2026-11-23：节点描边同样除 zoomK 保屏显恒定（防 applyStates 冲掉 zoom 补偿）
       .attr('stroke-width', n => (n === selected || n === active ? 2.6 : (nbrs && nbrs.has(n)) ? 2 : 1.2) / zoomK);
     linkSel
@@ -1455,7 +1604,7 @@ function startD3Graph(canvas, nodes, edges) {
       // 🔴 2026-12-04：语义边线宽不按共现次数（w 恒 1~5 会画成最细），固定 1.6 保底
       .attr('stroke-width', l => (isSem(l) ? Math.max(1.6, 0.5 + Math.min(2.4, (l.w || 1) * 0.35)) : (0.5 + Math.min(2.4, (l.w || 1) * 0.35))) / zoomK)
       // 语义边用紫色区分于灰色共现边（用户一眼看出「这条是确证关系」）
-      .attr('stroke', l => (active && (l.source === active || l.target === active)) ? '#16a34a' : isSem(l) ? '#7c3aed' : '#94a3b8')
+      .style('stroke', l => (active && (l.source === active || l.target === active)) ? 'var(--graph-hi)' : isSem(l) ? 'var(--graph-sem)' : 'var(--graph-edge)')
       // 🔴 2026-10-21 hairball 修复（调研共识）：无 active 时透明度按权重分级编码
       // （w1=.12/w2=.22/w3-9=.32/w≥10=.5）——均匀 0.35 叠 2967 边=灰雾；分级后强路径自浮现
       .attr('stroke-opacity', l => (active && (l.source === active || l.target === active)) ? 0.95
@@ -1471,7 +1620,7 @@ function startD3Graph(canvas, nodes, edges) {
         return 'url(#arrow-gray)';
       });
     labelSel
-      .attr('fill', n => (n === active || (nbrs && nbrs.has(n))) ? '#1a2332' : active ? 'rgba(26,35,50,.2)' : 'rgba(26,35,50,.62)')
+      .style('fill', n => (n === active || (nbrs && nbrs.has(n))) ? 'var(--graph-label)' : active ? 'var(--graph-label-dim)' : 'var(--graph-label-mid)')
       // 🔴 2026-10-21 灰雾第三层根因：169 标签全显叠成灰白雾（白描边+灰字堆叠）。
       // 默认只显示 top-degree 标签（visualcomplexity 惯例：label the 1-5% most relevant）；
       // hover/选中邻域全显；放大 k>1.6 渐进显示更多（语义缩放联动）
@@ -1507,7 +1656,7 @@ function startD3Graph(canvas, nodes, edges) {
       tip.innerHTML = `<b>${esc(n.name)}</b>（${esc(n.kind)} · ${n.link_count} 条记忆链接）` +
         rel.map(l => {
           const other = l.source === n ? l.target : l.source;
-          return `<br><span style="color:#5b6675">— ${esc(l.rel)} → ${esc(other.name)}${(l.w || 1) > 1 ? ` <span style="color:#16a34a">×${l.w}</span>` : ''}</span>`;
+          return `<br><span style="color:var(--rel-ink)">— ${esc(l.rel)} → ${esc(other.name)}${(l.w || 1) > 1 ? ` <span style="color:var(--hero-g1)">×${l.w}</span>` : ''}</span>`;
         }).join('');
       tip.style.display = 'block';
     })
@@ -1650,6 +1799,10 @@ function startD3Graph(canvas, nodes, edges) {
   }).observe(holder);
 }
 
+
+// Phase 18 T1: canvas 2D 不吃 CSS var()——CT() 运行时解析 token（主题切换后自动取新值）
+const CT = v => v.startsWith('var(') ? getComputedStyle(document.documentElement).getPropertyValue(v.slice(4,-1)).trim() : v;
+
 function startForceLayout(canvas, nodes, edges) {
   const dpr = window.devicePixelRatio || 1;
   const resize = () => { const r = canvas.getBoundingClientRect(); canvas.width = r.width * dpr; canvas.height = r.height * dpr; };
@@ -1735,10 +1888,10 @@ function startForceLayout(canvas, nodes, edges) {
     // 边：hover 邻接高亮加粗，其余按过滤/悬停态淡化
     for (const e of edges) {
       const a = nodes[e.s], b = nodes[e.t];
-      if (!visible(a) || !visible(b)) { ctx.globalAlpha = 0.05; ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1; }
-      else if (hovered && (a === hovered || b === hovered)) { ctx.globalAlpha = 0.95; ctx.strokeStyle = '#16a34a'; ctx.lineWidth = 2; }
-      else if (hovered) { ctx.globalAlpha = 0.08; ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1; }
-      else { ctx.globalAlpha = 0.3; ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1; }
+      if (!visible(a) || !visible(b)) { ctx.globalAlpha = 0.05; ctx.strokeStyle = CT('var(--graph-edge)'); ctx.lineWidth = 1; }
+      else if (hovered && (a === hovered || b === hovered)) { ctx.globalAlpha = 0.95; ctx.strokeStyle = CT('var(--graph-hi)'); ctx.lineWidth = 2; }
+      else if (hovered) { ctx.globalAlpha = 0.08; ctx.strokeStyle = CT('var(--graph-edge)'); ctx.lineWidth = 1; }
+      else { ctx.globalAlpha = 0.3; ctx.strokeStyle = CT('var(--graph-edge)'); ctx.lineWidth = 1; }
       const w = 0.6 + 1.4 * Math.min(1, (degree[a._i] + degree[b._i]) / 10);
       ctx.lineWidth = w;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
@@ -1748,21 +1901,21 @@ function startForceLayout(canvas, nodes, edges) {
     for (const n of nodes) {
       const isHl = hovered && neighbors?.has(n);
       // 柔和发光（玻璃拟态质感）
-      ctx.shadowColor = KIND_COLOR[n.kind] || '#64748b';
+      ctx.shadowColor = KIND_COLOR[n.kind] || CT('var(--ink2)');
       ctx.shadowBlur = isHl || n === hovered || n === selected ? 18 : 8;
       ctx.beginPath();
       ctx.arc(n.x, n.y, radius(n), 0, Math.PI * 2);
-      ctx.fillStyle = KIND_COLOR[n.kind] || '#64748b';
+      ctx.fillStyle = KIND_COLOR[n.kind] || CT('var(--ink2)');
       ctx.globalAlpha = !visible(n) ? 0.07 : hovered ? (isHl ? 1 : 0.15) : 0.92;
       ctx.fill();
       ctx.shadowBlur = 0;
       ctx.globalAlpha = 1;
       // 白描边增强可读性（在光斑背景上节点更清晰）
-      ctx.strokeStyle = 'rgba(255,255,255,.9)';
+      ctx.strokeStyle = CT('var(--graph-node-stroke)');
       ctx.lineWidth = 1.2;
       ctx.stroke();
-      if (n === hovered || n === selected) { ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 2.5; ctx.stroke(); }
-      else if (isHl) { ctx.strokeStyle = '#6366f1'; ctx.lineWidth = 2; ctx.stroke(); }
+      if (n === hovered || n === selected) { ctx.strokeStyle = CT('var(--ink)'); ctx.lineWidth = 2.5; ctx.stroke(); }
+      else if (isHl) { ctx.strokeStyle = CT('var(--brand)'); ctx.lineWidth = 2; ctx.stroke(); }
     }
     // 标签：全显；hover 邻接/选中加深，其余按态淡化
     ctx.font = '10px -apple-system, "PingFang SC", sans-serif';
@@ -1770,7 +1923,7 @@ function startForceLayout(canvas, nodes, edges) {
     for (const n of nodes) {
       if (!visible(n)) continue;
       const isHl = hovered && neighbors?.has(n);
-      ctx.fillStyle = (n === hovered || n === selected || isHl) ? '#1a2332' : hovered ? 'rgba(26,35,50,.2)' : 'rgba(26,35,50,.62)';
+      ctx.fillStyle = (n === hovered || n === selected || isHl) ? CT('var(--graph-label)') : hovered ? CT('var(--graph-label-dim)') : CT('var(--graph-label-mid)');
       ctx.fillText(n.name, n.x, n.y + radius(n) + 12);
     }
     // hover 浮窗
@@ -1783,14 +1936,14 @@ function startForceLayout(canvas, nodes, edges) {
       ctx.textAlign = 'left';
       const bw = 240, bh = 26 + lines.length * 16;
       const bx = Math.min(mouseX + 14, W() - bw - 8), by = Math.min(mouseY + 10, H() - bh - 8);
-      ctx.fillStyle = 'rgba(255,255,255,.88)';
+      ctx.fillStyle = CT('var(--canvas-tip-bg)');
       ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 10); ctx.fill();
-      ctx.strokeStyle = 'rgba(99,102,241,.35)'; ctx.lineWidth = 1; ctx.stroke();
-      ctx.fillStyle = '#1a2332';
+      ctx.strokeStyle = CT('var(--tip-line)'); ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = CT('var(--tip-ink)');
       ctx.font = 'bold 12px -apple-system, "PingFang SC", sans-serif';
       ctx.fillText(hovered.name + '（' + hovered.kind + ' · ' + hovered.link_count + ' 条记忆链接）', bx + 10, by + 17);
       ctx.font = '11px -apple-system, "PingFang SC", sans-serif';
-      ctx.fillStyle = '#5b6675';
+      ctx.fillStyle = CT('var(--rel-ink)');
       lines.forEach((l, i) => ctx.fillText(l, bx + 10, by + 34 + i * 16));
     }
     ctx.restore();
@@ -1841,14 +1994,14 @@ async function showEntityDetail(node) {
     box.innerHTML = `
       <button class="gs-close" id="gsClose" title="关闭面板">×</button>
       <h2>${esc(node.name)}</h2>
-      <div class="gs-meta"><span class="pill" style="background:${(KIND_COLOR[node.kind]||'#64748b')}18;color:${KIND_COLOR[node.kind]||'#64748b'}">${esc(node.kind)}</span>
+      <div class="gs-meta"><span class="pill" style="background:color-mix(in srgb, ${KIND_COLOR[node.kind]||'#64748b'} 9%, transparent);color:${KIND_COLOR[node.kind]||'var(--ink2)'}">${esc(node.kind)}</span>
         &nbsp;${node.link_count} 条记忆链接 · ${rels.length} 实体间关联</div>
       ${rels.length ? '<div class="gs-sec">实体关联（点击跳转定位）</div>' + rels.map((r, i) => `
         <div class="gs-rel" data-rel-idx="${i}" title="点击在图中定位 ${esc(r.other_name)}">
-          <span style="color:${KIND_COLOR[r.other_kind]||'#64748b'}">●</span>
+          <span style="color:${KIND_COLOR[r.other_kind]||'var(--ink2)'}">●</span>
           <span style="color:var(--ink2);min-width:76px">${esc(r.dir === 'out' ? r.relation : '← ' + r.relation)}</span>
           <span style="font-weight:500">${esc(r.other_name)}</span>
-          ${(r.co_count ?? 1) > 1 ? `<span class="mono-sm" style="color:#16a34a;font-weight:600;margin-left:auto">×${r.co_count}</span>` : ''}
+          ${(r.co_count ?? 1) > 1 ? `<span class="mono-sm" style="color:var(--hero-g1);font-weight:600;margin-left:auto">×${r.co_count}</span>` : ''}
         </div>`).join('') : ''}
       ${mems.length ? '<div class="gs-sec">关联记忆（' + mems.length + '）</div>' + mems.slice(0, 10).map(m => `
         <div class="gs-mem">
@@ -1925,8 +2078,8 @@ async function renderPurpose(el) {
     const driveRows = Object.keys(LABEL).map(k => {
       const v = Math.round((drives[k] ?? 0) * 100), b = Math.round((bias[k] ?? 0) * 100);
       return `<tr><td><b>${LABEL[k]}</b> <span class="mono-sm">${k}</span></td>
-        <td style="width:46%"><div style="background:#eef2f7;border-radius:6px;height:10px;overflow:hidden">
-          <div style="width:${v}%;height:100%;background:linear-gradient(90deg,#6366f1,#8b5cf6)"></div></div></td>
+        <td style="width:46%"><div style="background:var(--bar-track);border-radius:6px;height:10px;overflow:hidden">
+          <div style="width:${v}%;height:100%;background:linear-gradient(90deg,var(--brand),var(--accent))"></div></div></td>
         <td class="mono-sm">${v}%</td><td class="mono-sm">人格地板 +${b}%</td></tr>`;
     }).join('');
     // 2026-12-03 二轮（小龙反馈）：①翻页只局部换 tbody＋pager，禁整页 renderPage（重新拉4个API＋重建全部卡片＝整页闪刷）；
@@ -2390,7 +2543,7 @@ function mdInline(text) {
   // text is already HTML-escaped; add inline markdown
   return text
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/`([^`]+)`/g, '<code style="background:#f1f3f5;padding:1px 5px;border-radius:4px;font-family:var(--mono);font-size:0.9em">$1</code>')
+    .replace(/`([^`]+)`/g, '<code style="background:var(--code-bg);padding:1px 5px;border-radius:4px;font-family:var(--mono);font-size:0.9em">$1</code>')
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (m, t, href) => {
       if (/^https?:/i.test(href)) return `<a href="${href}" target="_blank" rel="noopener">${t}</a>`;
       return `<span title="${esc(href)}">${t}</span>`; // 仓库内相对链接在 console 内不跳转
@@ -2563,12 +2716,27 @@ async function initMermaid() {
   if (!srcs.length) return;
   try {
     const mermaid = await loadMermaid();
-    mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' });
-    let i = 0;
+    mermaid.initialize({ startOnLoad: false, theme: isDark() ? 'dark' : 'default', securityLevel: 'strict' });
     for (const pre of srcs) {
       const out = pre.parentElement.querySelector('.mermaid-out');
       try {
-        const { svg } = await mermaid.render('lm-mermaid-' + (i++), pre.textContent);
+        // Phase 18: 图内 %%{init}%% 硬编码 light 变量会覆盖全局 theme——dark 下重写为深色变量
+        let src = pre.textContent;
+        if (isDark() && src.includes('%%{init')) {
+          src = src.replace(/%%\{init:[\s\S]*?\}%%/,
+            "%%{init: {'theme':'base', 'themeVariables': {" +
+            "'primaryColor':'#232838','primaryBorderColor':'#5c6678','primaryTextColor':'#e6e9f0'," +
+            "'lineColor':'#7c8698','fontSize':'15px','fontFamily':'PingFang SC, Microsoft YaHei, sans-serif'," +
+            "'clusterBkg':'#181b23','clusterBorder':'#3a4152','edgeLabelBackground':'#181b23'," +
+            "'tertiaryColor':'#1a1e29'}}}%%");
+          // classDef 硬编码浅色 fill/color → 深色变体（保留 stroke 色相家族，fill 压暗 color 提亮）
+          const GX_MM_FILL = { '#eff6ff':'#17293f','#fefce8':'#33270f','#f0fdf4':'#12291f','#ffffff':'#232838',
+            '#faf5ff':'#2c2244','#fff7ed':'#3a2415','#eef2ff':'#262b45','#ecfdf5':'#12291f','#ecfeff':'#0f2b33',
+            '#f8fafc':'#1a1e29','#f1f5f9':'#20242f' };
+          src = src.replace(/classDef\s+(\w+)\s+fill:(#[0-9a-fA-F]{6}),stroke:(#[0-9a-fA-F]{6}),color:(#[0-9a-fA-F]{6})/g,
+            (m, name, fill, stroke, color) => `classDef ${name} fill:${GX_MM_FILL[fill.toLowerCase()]||'#232838'},stroke:${stroke},color:#e6e9f0`);
+        }
+        const { svg } = await mermaid.render('lm-mermaid-' + (window.__mmSeq = (window.__mmSeq||0) + 1), src);
         out.innerHTML = svg;
         pre.style.display = 'none';
         // GitHub 式控件：inline fit 容器宽整图可见；右上「⤢ 全屏 / </> 源码」；

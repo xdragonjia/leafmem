@@ -397,6 +397,30 @@ describe("Console API routes", () => {
     assert.ok(html.includes("LeafMem Console"));
   });
 
+  // 2026-12-31 Phase 18 T0: /v1/graph mems projection contract (galaxy dust layer).
+  it("GET /v1/graph returns mems projection anchored to returned nodes", async () => {
+    const res = await apiFetch("/v1/graph?limit=400");
+    assert.equal(res.status, 200);
+    const d = (await res.json()) as {
+      nodes: Array<{ id: string }>;
+      edges: unknown[];
+      mems: Array<{ entity_id: string; kind: string; importance: number; age_days: number }>;
+      totalMemoryLinks: number;
+    };
+    assert.ok(Array.isArray(d.mems), "mems must be an array (empty ok, absent not)");
+    const ids = new Set(d.nodes.map((n) => n.id));
+    for (const m of d.mems) {
+      assert.ok(ids.has(m.entity_id), "mems membership: only returned nodes");
+      assert.ok(typeof m.kind === "string" && m.kind.length > 0);
+      assert.ok(typeof m.importance === "number");
+      assert.ok(Number.isInteger(m.age_days) && m.age_days >= 0, "age_days non-negative integer");
+    }
+    // per-entity cap 24 (payload bound)
+    const per = new Map<string, number>();
+    for (const m of d.mems) per.set(m.entity_id, (per.get(m.entity_id) ?? 0) + 1);
+    for (const [, c] of per) assert.ok(c <= 24, "per-entity memory cap 24");
+  });
+
   // 2026-12-02 帮助文档信息架构回归（README 重排：动机层归编 1.8＋附录 A-D）：
   // ① console TOC 判据必须收 h3（level<=2 会让 1.8 等 22 个子节从目录静默消失）；
   // ② README 章节骨架断言（人群守卫≥25 个 h2/h3，防扫描面归零永真）。

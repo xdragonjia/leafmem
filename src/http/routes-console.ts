@@ -493,9 +493,36 @@ export async function handleConsoleRoutes(
           (db2.prepare("SELECT COUNT(*) AS c FROM entity_links").get() as { c?: number } | undefined)?.c ?? 0,
         );
       } catch { /* best-effort */ }
-      json(res, 200, { nodes, edges, totalMemoryLinks });
+      // 2026-12-31 Phase 18 T0: per-entity memory projection for the dark-mode
+      // galaxy view (dust layer). Top-24 memories per returned entity by
+      // importance/recency keeps the payload bounded (~7k rows at limit=400).
+      // age_days drives dust orbit radius; importance drives dust brightness.
+      let mems: Array<Record<string, unknown>> = [];
+      try {
+        mems = db
+          .prepare(
+            `WITH ranked AS (
+               SELECT l.entity_id, m.kind, m.importance,
+                      CAST(julianday('now') - julianday(m.created_at) AS INTEGER) AS age_days,
+                      ROW_NUMBER() OVER (
+                        PARTITION BY l.entity_id
+                        ORDER BY m.importance DESC, m.created_at DESC
+                      ) AS rn
+               FROM entity_links l
+               JOIN memory_items m ON m.id = l.memory_id
+               WHERE l.entity_id IN (SELECT id FROM entities ORDER BY
+                 (SELECT COUNT(*) FROM entity_links x WHERE x.entity_id = entities.id) DESC LIMIT ?)
+             )
+             SELECT entity_id, kind, importance, MAX(age_days, 0) AS age_days
+             FROM ranked WHERE rn <= 24`,
+          )
+          .all(limit) as Array<Record<string, unknown>>;
+        // Same membership contract as edges: only memories anchored to returned nodes.
+        mems = mems.filter((m) => ids.has(String(m.entity_id)));
+      } catch { /* best-effort: galaxy degrades to no-dust mode */ }
+      json(res, 200, { nodes, edges, mems, totalMemoryLinks });
     } catch {
-      json(res, 200, { nodes: [], edges: [], totalMemoryLinks: 0 });
+      json(res, 200, { nodes: [], edges: [], mems: [], totalMemoryLinks: 0 });
     }
     return;
   }
