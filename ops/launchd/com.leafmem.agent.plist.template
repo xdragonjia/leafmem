@@ -21,7 +21,7 @@
     <key>LEAFMEM_RERANK_TIMEOUT_MS</key>
     <string>3000</string>
     <key>LEAFMEM_RERANK_TOP_K</key>
-    <string>40</string>
+    <string>20</string>
     <key>OPENAI_API_KEY</key>
     <string>__SILICONFLOW_API_KEY__</string>
     <key>LEAFMEM_EMBEDDINGS_PROVIDER</key>
