@@ -1,3 +1,10 @@
+## [Unreleased] - 2026-12-31（DSH 0.4.0-rc.2 适配验证：三插件零改动兼容）
+
+### Verified
+- **rc.2 适配审计（小虾记忆/小虾灵魂/小虾回执三插件）**：rc.1↔rc.2 全量 hash diff（docs+packages 16,500 文件）＝499 变更（448 版本 bump＋43 实质＋3 新增指南）；三插件消费的官方契约（agent/pre-step waterfall／session/event／agent/status／ctx.tools.register／ctx.effect）**所在包零变更**（43 实质全在 client/ui-*＋fs/util/file-operations）。唯一破坏性变更＝官方 writeText 新建文本 0600→0644：三插件**零 ctx.fs 消费**（全 node:fs 直写，默认 mode 不受该变更影响）＝无需迁移。engines `>=0.3.0-rc.4 <0.5.0-0` 覆盖 rc.2。
+- **rc.2 真机消费侧铁证**（2026-12-31 10:03 测试轮 session-a709f533）：leafmem 注入 `source.kind=leafmem form=recall scope=agent:workbuddy`✅／soul 注入 `source.kind=soul form=persona-state`（此刻倾向 53%/52% 真值）✅／outbox `agent/status` running→idle 触发 completions.jsonl 新记录（at=02:03:13Z turn-complete digest 含回复「收到」）✅。leafbrain 见其仓 CHANGELOG 同日条目。
+- 结论：**三插件零改动兼容 rc.2**，无适配项。
+
 ## [Unreleased] - 2026-12-26（哨兵补跑双修：OPENING_DIRECTIVE 去硬编码路径＋B304 测试时钟冻结）
 
 ### Fixed
