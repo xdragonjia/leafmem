@@ -1,9 +1,14 @@
 # Changelog — leafmem-maintenance
 
+## [1.23.0] - 2026-12-30（步骤 7b 精选块重审：persona-growth 四分类收敛周维护固定步）
+- **learn-5392aec3 OQ1 落地**：「精选块重审做成周维护一步」从开放问题→技能固定步骤。融合既有步骤 7 画像刷新节奏（非新建机制），触发＝周维护同窗＋growth>30 条必做。四分类（beliefs/references/archive/retract）＋心路历程合成＋台账落盘＋消费侧 render_soul_daily 刷新。纪律：信念版本链只观察不动手（1a2 同口径）、beliefs 晋升≥3 次经历佐证（dr Step 5b 同判据）、retract 不删旧 revision。
+- **取证**：persona-growth 现量 89 条 identity 含 personaRole（leafmem-cli list 实测）；neat-freak/leafmem-maintenance 原无精选块重审承载（grep 0 命中）＝真缺口非冗余。
+
 ## 版本索引
 
 | 版本 | 日期 | 主题 |
 |---|---|---|
+| [1.23.0](#1230) | 2026-12-30 | 步骤 7b 精选块重审：persona-growth 四分类收敛（beliefs/references/archive/retract）周维护固定步，learn-5392aec3 OQ1 落地 |
 | [1.22.0](#1220) | 2026-12-25 | 画像价值重构：每字符买行为正确率；尾注/指针全废；重叠删（矩阵落盘）＋DSH 独有红线升；独立评审 2 fatal 修后实施 |
 | [1.21.0](#1210) | 2026-12-25 | 规则 4：画像内容归属判据（跨技能/未加载前须知才留）＋双向同步＋过时扫描＋preamble 引擎通道；小龙系统梳理画像后立 |
 | [1.20.0](#1200) | 2026-12-23 | §6 退役＋准入哨兵：画像禁放项目进度快照/治理叙事（episodic），周维护禁重建 §6 |
