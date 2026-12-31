@@ -41,7 +41,7 @@
 - 🔴 **README（console 帮助文档同源）只写用户面事实**：是什么、怎么装、怎么用、参数默认值、行为约定。**解释性/论证性语言禁入**——「为什么这样设计」「实测发现了什么问题」「某年某月调研点名」类叙事一律落 `docs/ARCHITECTURE.md` §Design Decisions、CHANGELOG 或项目文档（outputs/项目/leafmem-productization/），README 留一句结论＋指针；
 - **章节须编号且目录可见**：新能力归编进既有章（如动机层＝1.8），禁无编号追加章挂尾；参考资料归附录（A-D）；console TOC 收 h2/h3（test/console.test.ts 有回归断言）；
 - 版本注记（v0.3.24 起）对用户是「何时引入」的有效信息可留；决策日期戳（2026-11-29 起）属项目叙事须迁出。
-- 🔴 **功能更新收尾必连带帮助文档（2026-12-31 立，B320 次日 README 停前日口径实证）**：改行为/加能力/改时点/改数字口径的提交，收尾自问「README 对该功能的描述跟了吗」——功能合入≠完成。过时排查用**时间锚差集法**（README git 锚→之后提交→逐主题对照真值），SOP＝action-playbook `references/doc-freshness.md`；禁逐关键词凭感觉扫。
+- 🔴 **功能更新收尾必连带全部用户说明面（2026-12-31 立，B320 次日 README 停前日口径实证；同日晚小龙纠正扩面：插件概述与帮助文档同类）**：改行为/加能力/改时点/改数字口径的提交，收尾自问「README＋插件概述卡片（package.json meta.description 独立写点）＋USAGE＋配置项描述对该功能的描述跟了吗」——功能合入≠完成。过时排查用**时间锚差集法**（README git 锚→之后提交→逐主题对照真值），SOP＝action-playbook `references/doc-freshness.md`；禁逐关键词凭感觉扫。
 
 ### 因此，写文档时的硬约定
 
