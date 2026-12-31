@@ -272,6 +272,7 @@ window.gxRender = async function (holder, d, opts) {
     return { top, mid: Math.min(135, top*3) };
   }
   function updateLabels() {
+    camera.updateMatrixWorld();
     const zoomK = baseDist/Math.max(1, camera.position.distanceTo(controls.target));
     const { top, mid } = labelQuota();
     const sel = ST.selected;
@@ -521,6 +522,7 @@ window.gxRender = async function (holder, d, opts) {
   // ── 拾取（屏幕空间最近星，容器相对；星尘可点=主实体）──
   const _pv = new THREE.Vector3(), _mv = new THREE.Vector3();
   function starScreen(i) {
+    camera.updateMatrixWorld();
     _pv.set(pos[i*3], pos[i*3+1], pos[i*3+2]);
     _mv.copy(_pv).applyMatrix4(camera.matrixWorldInverse);
     if (_mv.z > -0.5) return null;
@@ -541,6 +543,7 @@ window.gxRender = async function (holder, d, opts) {
     for (let j = 0; j < M; j++) {
       const a = dustAnchor[j];
       if (!kindVisible(a) || dustGeo.attributes.aState.array[j] < 0.05) continue;
+      camera.updateMatrixWorld();
       _pv.set(dustPos[j*3], dustPos[j*3+1], dustPos[j*3+2]);
       _mv.copy(_pv).applyMatrix4(camera.matrixWorldInverse);
       if (_mv.z > -0.5) continue;
@@ -694,7 +697,7 @@ window.gxRender = async function (holder, d, opts) {
   window.__gxState = ST;
   window.__gxDbg = {
     N, M, E, pos, nodes, edges,
-    proj: i => { const v = new THREE.Vector3(pos[i*3], pos[i*3+1], pos[i*3+2]).project(camera); const r = box(); return [r.left+(v.x*.5+.5)*W, r.top+(-v.y*.5+.5)*H]; },
+    proj: i => { camera.updateMatrixWorld(); const v = new THREE.Vector3(pos[i*3], pos[i*3+1], pos[i*3+2]).project(camera); const r = box(); return [r.left+(v.x*.5+.5)*W, r.top+(-v.y*.5+.5)*H]; },
     starState: i => starGeo.attributes.aState.array[i],
     lineState: k => lineGeo.attributes.aState.array[k*2],
     hlCount: () => hlGeo.attributes.position ? hlGeo.attributes.position.count : 0,
