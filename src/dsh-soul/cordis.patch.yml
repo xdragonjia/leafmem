@@ -1,0 +1,6 @@
+# dsh-soul — DeepSeek Harness bundle patch（2026-12-29 bundle 化，管理页可见）
+# 挂载本插件的 host 侧 loader 条目。profile 的 cordis.patch.yml 同 id 覆盖行
+# 会整体替换 config（loader 赋值非深合并），本机调优值以 profile 层为准。
+- insert:
+    - id: soul
+      name: '@local/dsh-soul'

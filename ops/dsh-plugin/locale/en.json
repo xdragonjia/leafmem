@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Xiaoxia Memory (LeafMem)",
+    "description": "Long-term memory (hippocampus) for Xiaoxia on DeepSeek Harness: per-turn recall injection, turn-end capture, and 3 memory tools (recall/remember/update). Part of the three-layer brain with LeafBrain (knowledge) and Soul (persona)."
+  }
+}

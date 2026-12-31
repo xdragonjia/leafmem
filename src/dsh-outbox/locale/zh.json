@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "小虾回执（Outbox）",
+    "description": "跨宿主完成回执：DSH 每轮工作结束无条件写共享回执文件（completions.jsonl）并尽力唤醒 WorkBuddy 主脑——文件是权威通道，UI 通知失败不丢回执。解决「副脑干完活主脑不知道」的协同断链。"
+  }
+}

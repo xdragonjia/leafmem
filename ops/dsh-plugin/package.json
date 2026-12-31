@@ -4,10 +4,27 @@
   "private": true,
   "type": "module",
   "main": "index.mjs",
-  "exports": { ".": "./index.mjs" },
-  "description": "LeafMem memory for DeepSeek Harness: pre-step recall injection + turn/end capture + memory_recall tool. Scope follows topology via ~/.dsh/leafmem.json. Official credentials seam.",
+  "exports": {
+    ".": "./index.mjs",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon.svg": "./icon.svg"
+  },
+  "description": "LeafMem memory for DeepSeek Harness: pre-step recall injection + turn/end capture + memory tools (recall/remember/update). Scope follows topology via ~/.dsh/leafmem.json. Official credentials seam.",
   "dependencies": {
     "@deepseek-ai/dsh-llm": "0.2.3-alpha.2",
     "@deepseek-ai/dsh-tools": "0.2.3-alpha.2"
-  }
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.3.0-rc.4 <0.5.0-0"
+  },
+  "author": "小虾",
+  "icon": "./icon.svg"
 }

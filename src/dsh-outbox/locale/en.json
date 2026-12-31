@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Xiaoxia Outbox (Completion Relay)",
+    "description": "Cross-host completion relay: on every DSH turn end, unconditionally appends a receipt to the shared outbox JSONL and best-effort wakes the WorkBuddy main brain. The file is the authoritative channel; UI notification failure never loses a receipt."
+  }
+}

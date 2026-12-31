@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Xiaoxia Soul (Persona)",
+    "description": "Prefrontal persona layer for Xiaoxia on DeepSeek Harness: per-turn identity/drives/pending-thoughts injection plus opening directives; soul_state tool for persona inspection; proactive ticks default to observe-only (logged, not delivered)."
+  }
+}
