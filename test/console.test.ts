@@ -421,6 +421,38 @@ describe("Console API routes", () => {
     for (const [, c] of per) assert.ok(c <= 24, "per-entity memory cap 24");
   });
 
+  it("GET /v1/graph mems carry memory_id + summary for dust click-through (Phase 18b)", async () => {
+    const res = await apiFetch("/v1/graph?limit=50");
+    assert.equal(res.status, 200);
+    const d = (await res.json()) as { mems: Array<{ memory_id?: string; summary?: string }> };
+    if (d.mems.length) {
+      for (const m of d.mems) {
+        assert.ok(typeof m.memory_id === "string" && m.memory_id.length > 0, "memory_id required for drawer click-through");
+        assert.ok(typeof m.summary === "string", "summary required for dust hover tooltip");
+      }
+    }
+  });
+
+  it("GET /v1/graph/relation-memories returns provenance rows for a real pair (Phase 18b)", async () => {
+    const g = (await (await apiFetch("/v1/graph?limit=50")).json()) as {
+      edges: Array<{ source_entity_id: string; target_entity_id: string; relation: string }>;
+    };
+    const pair = g.edges.find((e) => e.relation === "co_occurs");
+    if (!pair) return; // empty db: nothing to trace
+    const res = await apiFetch(`/v1/graph/relation-memories?a=${pair.source_entity_id}&b=${pair.target_entity_id}&relation=co_occurs`);
+    assert.equal(res.status, 200);
+    const d = (await res.json()) as { memories: Array<{ memory_id: string; content?: string }>; total: number };
+    assert.ok(d.total > 0, "co_occurs edge must trace back to at least one memory");
+    assert.ok(d.memories.every((m) => typeof m.memory_id === "string"));
+    // reversed order must work for unordered co_occurs
+    const rev = (await (await apiFetch(`/v1/graph/relation-memories?a=${pair.target_entity_id}&b=${pair.source_entity_id}&relation=co_occurs`)).json()) as { total: number };
+    assert.equal(rev.total, d.total, "co_occurs is unordered");
+    // missing params -> empty, not crash
+    const bad = await apiFetch("/v1/graph/relation-memories?a=x");
+    assert.equal(bad.status, 200);
+    assert.equal(((await bad.json()) as { total: number }).total, 0);
+  });
+
   // 2026-12-02 帮助文档信息架构回归（README 重排：动机层归编 1.8＋附录 A-D）：
   // ① console TOC 判据必须收 h3（level<=2 会让 1.8 等 22 个子节从目录静默消失）；
   // ② README 章节骨架断言（人群守卫≥25 个 h2/h3，防扫描面归零永真）。

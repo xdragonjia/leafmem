@@ -160,6 +160,11 @@
   .graph-side .gs-sec{font-size:12px;font-weight:600;color:var(--ink2);letter-spacing:.4px;margin:16px 0 8px;text-transform:uppercase}
   .graph-side .gs-rel{display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:12.5px}
   .graph-side .gs-rel:hover{background:var(--brand-hover-bg)}
+  .graph-side .gs-rel-count:hover{background:var(--brand-hover-bg)}
+  .graph-side .gs-rel-exp{margin:2px 0 6px 14px;border-left:2px solid var(--line);padding-left:10px}
+  .graph-side .gs-rel-desc{font-size:11.5px;color:var(--ink2);line-height:1.6;padding:4px 2px 6px}
+  .graph-side .gs-src-mem{font-size:12px;line-height:1.55;padding:7px 9px;border-radius:8px;background:var(--panel-bg);border:1px solid var(--line);margin-bottom:6px;cursor:pointer}
+  .graph-side .gs-src-mem:hover{border-color:var(--brand);background:var(--row-hover)}
   .graph-side .gs-mem{padding:8px 0;border-bottom:1px solid var(--line);font-size:12.5px;line-height:1.6}
   .graph-side .gs-empty{color:var(--ink2);font-size:12.5px;text-align:center;margin-top:60px;line-height:2}
   .inner{max-width:1280px;margin:0 auto}
@@ -612,6 +617,20 @@ function setThemePref(p){
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (themePref() === 'system') applyTheme(); });
 
+// 🔴 Phase 18b: 语义关系字典＝唯一现势（d3/galaxy/详情面板/紫线计数四处共用，禁各自维护副本）
+// relation→中文标签＋一句说明（详情面板展开时展示，回答"这到底是什么语义关系"）
+const REL_META = {
+  co_occurs:       { label:'共现',   desc:'两个实体在同一条记忆中被同时提及。次数越多，关联越强；点开右侧 ×N 可查看具体是哪些记忆。' },
+  references:      { label:'引用',   desc:'源实体的内容中引用/提及了目标实体（如配置引用、文档引用）。由 LLM 从记忆内容中确证抽取，非统计共现。' },
+  derives_from:    { label:'派生自', desc:'源实体由目标实体派生/演化而来（如新版本源于旧方案）。' },
+  caused_by:       { label:'起因于', desc:'源实体（问题/现象）的成因是目标实体。' },
+  supersedes:      { label:'取代',   desc:'源实体取代了目标实体（新版替代旧版，旧方保留为历史）。' },
+  prerequisite_of: { label:'前置于', desc:'执行源实体前须先完成/加载目标实体（如技能调用顺序约束）。' },
+  projects_to:     { label:'投射到', desc:'源实体的规则/理念投射到目标实体的具体实现。' },
+};
+const SEMANTIC_RELS = new Set(Object.keys(REL_META).filter(k => k !== 'co_occurs'));
+const relLabel = r => (REL_META[r] || { label: r }).label;
+
 const PAGE_SIZE = 25;
 // 来源分布口径（仪表盘与浏览筛选器共用）：按条数取前 N 名单独展示，其余折叠。
 const SOURCE_TOP_N = 6;
@@ -739,14 +758,24 @@ function jumpEvents(type) {
 function jumpInsights() { goPage('insights'); }
 function jumpTasks() { goPage('tasks'); }
 
-async function renderPage() {
+let __renderGen = 0, __renderQueue = Promise.resolve();
+// 🔴 01-01: 渲染串行化＋世代号——并发 renderPage 无时序时，慢返回的旧页 api 会覆盖新页 DOM
+// （实证：快速切页后 navOn=graph 但内容=仪表盘；星系旧实例绑已 detach holder→proj/拾取全废）。
+// 排队执行＋过期世代直接跳过：任何时刻只有最新一次渲染真正落 DOM。
+function renderPage() {
+  const gen = ++__renderGen;
+  __renderQueue = __renderQueue.then(() => __renderPageInner(gen)).catch(() => {});
+  return __renderQueue;
+}
+async function __renderPageInner(gen) {
+  if (gen !== __renderGen) return; // 排队期间已被更新请求取代→整个跳过
   const el = document.getElementById('page');
   closeDrawer();
   if (window.gxDestroy) window.gxDestroy(); // Phase 18: 离开/重建图谱页先销毁 WebGL 实例
   if (!state.connected) return renderConnect();
   el.classList.toggle('graph-mode', state.page === 'graph');
   await ({ dashboard: renderDashboard, explorer: renderExplorer, recall: renderRecall,
-     insights: renderInsights, events: renderEvents, graph: renderGraph, agents: renderAgents, docs: renderDocs, tasks: renderTasks, purpose: renderPurpose, thinking: renderThinking })[state.page](el);
+     insights: renderInsights, events: renderEvents, graph: (el2) => renderGraph(el2, gen), agents: renderAgents, docs: renderDocs, tasks: renderTasks, purpose: renderPurpose, thinking: renderThinking })[state.page](el);
   // 2026-08-12: pagination must not snap the viewport to the top.
   if (state.__keepScroll != null) {
     el.scrollTop = state.__keepScroll;
@@ -1206,10 +1235,11 @@ function toggleGraphFilter(kind) {
   });
   if (window.__graphRedraw) window.__graphRedraw();
 }
-async function renderGraph(el) {
+async function renderGraph(el, gen) {
   el.innerHTML = '<div class="loading">正在加载图谱…</div>';
   try {
     const d = await api('/v1/graph?limit=400');
+    if (gen !== __renderGen) return; // 过期渲染丢弃
     const nodes = (d.nodes || []).map((n, i) => ({ ...n, x: 0, y: 0, vx: 0, vy: 0, _i: i }));
     const idx = new Map(nodes.map((n, i) => [n.id, i]));
     const edges = (d.edges || []).filter(e => idx.has(e.source_entity_id) && idx.has(e.target_entity_id))
@@ -1221,7 +1251,7 @@ async function renderGraph(el) {
       <div class="graph-main" id="graph-main">
         <div class="graph-topstack">
           <div class="graph-toolbar">
-            <span class="mono-sm graph-stats" style="background:var(--graph-chip-bg);border:1px solid var(--line);border-radius:8px;padding:4px 10px">${nodes.length} 实体 · ${edges.length} 实体间关联（<span style="color:var(--graph-sem)">紫线=${edges.filter(e=>['derives_from','projects_to','references','supersedes','caused_by','prerequisite_of'].includes(e.relation)).length} 语义关系</span>） · ${d.totalMemoryLinks ?? 0} 记忆链接<span id="graph-hidden-note" style="color:var(--ink2)"></span></span>
+            <span class="mono-sm graph-stats" style="background:var(--graph-chip-bg);border:1px solid var(--line);border-radius:8px;padding:4px 10px">${nodes.length} 实体 · ${edges.length} 实体间关联（<span style="color:var(--graph-sem);cursor:help" title="紫色＝LLM 从记忆内容确证抽取的语义关系（引用/派生/取代/因果/前置），非统计共现；点击节点后在右侧详情面板可看每条关系的具体说明与出处记忆">紫线=${edges.filter(e=>SEMANTIC_RELS.has(e.rel)).length} 语义关系</span>） · ${d.totalMemoryLinks ?? 0} 记忆链接<span id="graph-hidden-note" style="color:var(--ink2)"></span></span>
             <span style="flex:1"></span>
             <button class="graph-tool-btn" id="gt-fit" title="缩放平移以容纳全部节点">⤢ 适应屏幕</button>
             <button class="graph-tool-btn" id="gt-weak" title="显示/隐藏非 top-5 边（默认每节点只留最强 5 条边≈600/2967：稠密图 hairball 的标准解法，per-node top-k 惯例）">⋯ 弱边</button>
@@ -1249,7 +1279,9 @@ async function renderGraph(el) {
           sc.onload = res; sc.onerror = () => rej(new Error('galaxy.js 加载失败'));
           document.head.appendChild(sc);
         });
-        await window.gxRender(holder, d, { api, esc, KIND_COLOR, onDetail: showEntityDetail });
+        if (gen !== __renderGen || !holder.isConnected) return; // gxRender 前再核（script 加载期间可能又切页）
+        await window.gxRender(holder, d, { api, esc, KIND_COLOR, onDetail: showEntityDetail, openMemDrawer: openDrawer });
+        if (gen !== __renderGen && window.__gxInstance) { window.gxDestroy(); return; } // 完成后过期→自毁
       } catch (gxErr) {
         // 星系失败降级 d3（诚实披露，禁黑幕锁站）
         holder.insertAdjacentHTML('beforeend', '<canvas id="graph-canvas" style="position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab"></canvas>');
@@ -1386,6 +1418,7 @@ function startD3Graph(canvas, nodes, edges) {
   mkArrow('arrow-gray', 'var(--graph-edge)', 0.4);
   mkArrow('arrow-dim', 'var(--graph-edge)', 0.06);
   mkArrow('arrow-hi', 'var(--graph-hi)', 1);
+  mkArrow('arrow-sem', 'var(--graph-sem)', 0.9); // Phase 18b: 选中态语义边箭头保紫
 
   const gRoot = svg.append('g');
   // 🔴 2026-10-21 语义缩放（neo4j/sigma 标准手法）：标签/描边屏幕尺寸恒定——
@@ -1562,8 +1595,7 @@ function startD3Graph(canvas, nodes, edges) {
   // 根因：top-k 按 weight（共现次数）排序，co_occurs weight 最高 722，语义边只有
   // 1~5 ⇒ 实测 85 条语义边默认视图只剩 16 条可见（69 条被隐藏）＝「建了但用户看不见」。
   // 语义边是人工/LLM 确证的关系，信息密度远高于共现，不该被共现次数挤掉。
-  const SEMANTIC_RELS = new Set(['derives_from','projects_to','references','supersedes','caused_by','prerequisite_of']);
-  const isSem = l => SEMANTIC_RELS.has(l.rel);
+  const isSem = l => SEMANTIC_RELS.has(l.rel); // Phase 18b: Set 移至全局唯一现势
   const keepCount = new Array(nodes.length).fill(0);
   simLinks.forEach(l => { if (isSem(l)) l._topk = true; });
   simLinks.slice().sort((a, b) => (b.w || 1) - (a.w || 1)).forEach(l => {
@@ -1604,7 +1636,7 @@ function startD3Graph(canvas, nodes, edges) {
       // 🔴 2026-12-04：语义边线宽不按共现次数（w 恒 1~5 会画成最细），固定 1.6 保底
       .attr('stroke-width', l => (isSem(l) ? Math.max(1.6, 0.5 + Math.min(2.4, (l.w || 1) * 0.35)) : (0.5 + Math.min(2.4, (l.w || 1) * 0.35))) / zoomK)
       // 语义边用紫色区分于灰色共现边（用户一眼看出「这条是确证关系」）
-      .style('stroke', l => (active && (l.source === active || l.target === active)) ? 'var(--graph-hi)' : isSem(l) ? 'var(--graph-sem)' : 'var(--graph-edge)')
+      .style('stroke', l => (active && (l.source === active || l.target === active)) ? (isSem(l) ? 'var(--graph-sem)' : 'var(--graph-hi)') : isSem(l) ? 'var(--graph-sem)' : 'var(--graph-edge)')
       // 🔴 2026-10-21 hairball 修复（调研共识）：无 active 时透明度按权重分级编码
       // （w1=.12/w2=.22/w3-9=.32/w≥10=.5）——均匀 0.35 叠 2967 边=灰雾；分级后强路径自浮现
       .attr('stroke-opacity', l => (active && (l.source === active || l.target === active)) ? 0.95
@@ -1615,7 +1647,7 @@ function startD3Graph(canvas, nodes, edges) {
         : ((l.w || 1) >= 10 ? 0.4 : (l.w || 1) >= 3 ? 0.2 : (l.w || 1) >= 2 ? 0.13 : 0.1))
       .attr('marker-end', l => {
         if (!arrowsOn) return null;
-        if (active && (l.source === active || l.target === active)) return 'url(#arrow-hi)';
+        if (active && (l.source === active || l.target === active)) return isSem(l) ? 'url(#arrow-sem)' : 'url(#arrow-hi)';
         if (!visible(l.source) || !visible(l.target) || active) return 'url(#arrow-dim)';
         return 'url(#arrow-gray)';
       });
@@ -1996,13 +2028,20 @@ async function showEntityDetail(node) {
       <h2>${esc(node.name)}</h2>
       <div class="gs-meta"><span class="pill" style="background:color-mix(in srgb, ${KIND_COLOR[node.kind]||'#64748b'} 9%, transparent);color:${KIND_COLOR[node.kind]||'var(--ink2)'}">${esc(node.kind)}</span>
         &nbsp;${node.link_count} 条记忆链接 · ${rels.length} 实体间关联</div>
-      ${rels.length ? '<div class="gs-sec">实体关联（点击跳转定位）</div>' + rels.map((r, i) => `
-        <div class="gs-rel" data-rel-idx="${i}" title="点击在图中定位 ${esc(r.other_name)}">
-          <span style="color:${KIND_COLOR[r.other_kind]||'var(--ink2)'}">●</span>
-          <span style="color:var(--ink2);min-width:76px">${esc(r.dir === 'out' ? r.relation : '← ' + r.relation)}</span>
-          <span style="font-weight:500">${esc(r.other_name)}</span>
-          ${(r.co_count ?? 1) > 1 ? `<span class="mono-sm" style="color:var(--hero-g1);font-weight:600;margin-left:auto">×${r.co_count}</span>` : ''}
-        </div>`).join('') : ''}
+      ${rels.length ? '<div class="gs-sec">实体关联（点名字＝图中定位 · 点 ×N＝看出处记忆）</div>' + rels.map((r, i) => {
+        const sem = SEMANTIC_RELS.has(r.relation);
+        const meta = REL_META[r.relation] || { label: r.relation, desc: '' };
+        const arrow = r.dir === 'out' ? '→' : '←';
+        return `
+        <div class="gs-rel-wrap" data-rel-wrap="${i}">
+          <div class="gs-rel" data-rel-idx="${i}" title="点击在图中定位 ${esc(r.other_name)}">
+            <span style="color:${KIND_COLOR[r.other_kind]||'var(--ink2)'}">●</span>
+            <span style="min-width:64px;color:${sem ? 'var(--graph-sem)' : 'var(--ink2)'};font-weight:${sem ? 600 : 400}" title="${esc(meta.desc)}">${sem ? '◆ ' : ''}${esc(meta.label)}${sem ? ' ' + arrow : ''}</span>
+            <span style="font-weight:500">${esc(r.other_name)}</span>
+            <span class="gs-rel-count mono-sm" data-rel-count="${i}" title="查看 ${esc(node.name)} 与 ${esc(r.other_name)} 的 ${r.co_count ?? 1} 条出处记忆" style="color:${sem ? 'var(--graph-sem)' : 'var(--hero-g1)'};font-weight:600;margin-left:auto;cursor:pointer;padding:1px 6px;border-radius:6px;border:1px solid transparent">×${r.co_count ?? 1}</span>
+          </div>
+          <div class="gs-rel-exp" data-rel-exp="${i}" style="display:none"></div>
+        </div>`; }).join('') : ''}
       ${mems.length ? '<div class="gs-sec">关联记忆（' + mems.length + '）</div>' + mems.slice(0, 10).map(m => `
         <div class="gs-mem">
           <div>${esc(String(m.content || '').slice(0, 160))}</div>
@@ -2011,11 +2050,38 @@ async function showEntityDetail(node) {
     `;
     const closeBtn = document.getElementById('gsClose');
     if (closeBtn) closeBtn.onclick = () => { if (window.__graphClearSelection) window.__graphClearSelection(); else box.classList.remove('open'); };
-    // 关联实体点击 → 图中定位（复用 startD3Graph 暴露的 __graphFocus）
+    // 关联实体点击 → 图中定位（复用 startD3Graph/galaxy 暴露的 __graphFocusById）
     box.querySelectorAll('[data-rel-idx]').forEach(el2 => {
-      el2.onclick = () => {
+      el2.onclick = ev => {
+        if (ev.target.closest('[data-rel-count]')) return; // ×N 有自己的展开行为
         const r = rels[+el2.dataset.relIdx];
         if (r && window.__graphFocusById) window.__graphFocusById(r.other_id);
+      };
+    });
+    // 🔴 Phase 18b: ×N 点击 → 展开该关系的出处记忆列表（回答"这两个实体在哪些记忆中同现/确证"）
+    box.querySelectorAll('[data-rel-count]').forEach(cnt => {
+      cnt.onclick = async ev => {
+        ev.stopPropagation();
+        const i = +cnt.dataset.relCount, r = rels[i];
+        const exp = box.querySelector(`[data-rel-exp="${i}"]`);
+        if (!exp) return;
+        if (exp.style.display !== 'none') { exp.style.display = 'none'; cnt.style.borderColor = 'transparent'; return; }
+        exp.style.display = 'block'; cnt.style.borderColor = 'var(--line)';
+        exp.innerHTML = '<div class="gs-empty" style="padding:6px 8px">加载出处记忆…</div>';
+        const meta = REL_META[r.relation] || { label: r.relation, desc: '' };
+        const headHtml = `<div class="gs-rel-desc"><b style="color:${SEMANTIC_RELS.has(r.relation) ? 'var(--graph-sem)' : 'var(--ink)'}">${esc(meta.label)}</b>　${esc(node.name)} ${r.dir === 'out' ? '→' : '←'} ${esc(r.other_name)}<br>${esc(meta.desc)}</div>`;
+        try {
+          const src = await api(`/v1/graph/relation-memories?a=${encodeURIComponent(node.id)}&b=${encodeURIComponent(r.other_id)}&relation=${encodeURIComponent(r.relation)}`);
+          const list = src.memories || [];
+          exp.innerHTML = headHtml + (list.length ? list.map(mm => `
+            <div class="gs-src-mem" data-mem-id="${esc(mm.memory_id || '')}" title="点击查看该记忆全文">
+              <div>${esc(String(mm.summary || mm.content || '').slice(0, 140))}</div>
+              <div class="mono-sm" style="margin-top:3px;color:var(--ink2)">${esc(mm.memory_kind || '?')} · ${esc(String(mm.memory_created_at || '').slice(0, 10))}${mm.evidence ? ' · 证据：' + esc(String(mm.evidence).slice(0, 80)) : ''}</div>
+            </div>`).join('') : '<div class="gs-empty" style="padding:6px 8px">该关系无出处记忆记录（可能为聚合统计边）</div>');
+          exp.querySelectorAll('[data-mem-id]').forEach(el3 => {
+            el3.onclick = () => { const id = el3.dataset.memId; if (id) openDrawer(id); };
+          });
+        } catch (e2) { exp.innerHTML = headHtml + `<div class="gs-empty" style="padding:6px 8px">⚠ ${esc(e2.message)}</div>`; }
       };
     });
   } catch (err) { box.innerHTML = `<div class="gs-empty" style="margin-top:20px">⚠ ${esc(err.message)}</div>`; }

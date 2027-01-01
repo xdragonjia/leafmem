@@ -502,7 +502,8 @@ export async function handleConsoleRoutes(
         mems = db
           .prepare(
             `WITH ranked AS (
-               SELECT l.entity_id, m.kind, m.importance,
+               SELECT l.entity_id, m.id AS memory_id, m.kind, m.importance,
+                      substr(coalesce(m.summary, m.content), 1, 120) AS summary,
                       CAST(julianday('now') - julianday(m.created_at) AS INTEGER) AS age_days,
                       ROW_NUMBER() OVER (
                         PARTITION BY l.entity_id
@@ -513,7 +514,7 @@ export async function handleConsoleRoutes(
                WHERE l.entity_id IN (SELECT id FROM entities ORDER BY
                  (SELECT COUNT(*) FROM entity_links x WHERE x.entity_id = entities.id) DESC LIMIT ?)
              )
-             SELECT entity_id, kind, importance, MAX(age_days, 0) AS age_days
+             SELECT entity_id, memory_id, kind, importance, summary, MAX(age_days, 0) AS age_days
              FROM ranked WHERE rn <= 24`,
           )
           .all(limit) as Array<Record<string, unknown>>;
@@ -569,6 +570,43 @@ export async function handleConsoleRoutes(
       json(res, 200, { entity: entity ?? null, memories, relations });
     } catch {
       json(res, 200, { entity: null, memories: [], relations: [] });
+    }
+    return;
+  }
+
+  // GET /v1/graph/relation-memories?a=<entityId>&b=<entityId>&relation=<rel>
+  // Phase 18b: 关系溯源——两实体在某关系下的全部出处记忆（详情面板 ×N 点击展开）。
+  // co_occurs 按无序对匹配（共现无方向语义）；语义关系带方向（source→target）。
+  if (path === "/v1/graph/relation-memories" && req.method === "GET") {
+    const a = url.searchParams.get("a") ?? "";
+    const b = url.searchParams.get("b") ?? "";
+    const rel = url.searchParams.get("relation") ?? "";
+    try {
+      const storagePath = ctx.agents?.storagePath;
+      if (!storagePath || !a || !b || !rel) {
+        json(res, 200, { memories: [], total: 0 });
+        return;
+      }
+      using db = openSqliteDatabase(storagePath);
+      const unordered = rel === "co_occurs";
+      const rows = db
+        .prepare(
+          `SELECT r.memory_id, r.confidence, r.evidence, r.created_at AS linked_at,
+                  CASE WHEN r.source_entity_id = ? THEN 'out' ELSE 'in' END AS dir,
+                  m.content, m.summary, m.kind AS memory_kind, m.importance,
+                  m.created_at AS memory_created_at
+           FROM entity_relations r
+           LEFT JOIN memory_items m ON m.id = r.memory_id
+           WHERE r.relation = ? AND (${unordered
+             ? "(r.source_entity_id = ? AND r.target_entity_id = ?) OR (r.source_entity_id = ? AND r.target_entity_id = ?)"
+             : "r.source_entity_id = ? AND r.target_entity_id = ?"})
+           ORDER BY m.importance DESC, r.created_at DESC
+           LIMIT 40`,
+        )
+        .all(...(unordered ? [a, rel, a, b, b, a] : [a, rel, a, b])) as Array<Record<string, unknown>>;
+      json(res, 200, { memories: rows, total: rows.length });
+    } catch {
+      json(res, 200, { memories: [], total: 0 });
     }
     return;
   }

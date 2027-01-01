@@ -44,6 +44,7 @@ window.gxRender = async function (holder, d, opts) {
   const gsap = window.gsap;
   const api = opts.api, esc = opts.esc, KIND_COLOR = opts.KIND_COLOR;
   const onDetail = opts.onDetail; // (node|null) => void，复用控制台 showEntityDetail
+  const openMemDrawer = opts.openMemDrawer || (() => {}); // 星尘点击→控制台 openDrawer(id)
 
   // ── 数据适配（API 对象→索引元组；edges 保留 relation；mems 可空降级）──
   const nodes = d.nodes || [];
@@ -401,7 +402,10 @@ window.gxRender = async function (holder, d, opts) {
     linePos.set([pos[e.a*3], pos[e.a*3+1], pos[e.a*3+2], pos[e.b*3], pos[e.b*3+1], pos[e.b*3+2]], k*6);
     const isSem = GX_SEM_RELS.has(e.rel);
     const ca = isSem ? SEM_COL : colorOf(e.a), cb = isSem ? SEM_COL : colorOf(e.b);
-    const t = isSem ? .3 : .03+.075*Math.pow(Math.log(1+e.w)/Math.log(1+maxW), 1.4);
+    // 🔴 01-01 小龙：紫线亮度须与普通线一致（.3 vs .03-.105 ＝3-10 倍亮度特权，太抢眼）。
+    // 语义边靠色相（紫）区分，亮度用同一权重公式＋普通强边上限 clamp（w 小不至于全暗）。
+    const tRaw = .03+.075*Math.pow(Math.log(1+e.w)/Math.log(1+maxW), 1.4);
+    const t = isSem ? Math.min(.105, Math.max(.06, tRaw)) : tRaw;
     lineCol.set([ca.r*t, ca.g*t, ca.b*t, cb.r*t, cb.g*t, cb.b*t], k*6);
     lineState[k*2] = lineState[k*2+1] = 1;
   }
@@ -419,10 +423,15 @@ window.gxRender = async function (holder, d, opts) {
       void main(){ if(vA<0.004)discard; gl_FragColor=vec4(vC,vA); }`
   });
   scene.add(new THREE.LineSegments(lineGeo, lineMat));
-  const hlGeo = new THREE.BufferGeometry();
+  const hlGeo = new THREE.BufferGeometry(), hlSemGeo = new THREE.BufferGeometry();
   const hlMat = new THREE.LineBasicMaterial({ color: 0x9fd4f5, transparent: true, opacity: .14, blending: THREE.AdditiveBlending, depthWrite: false });
+  // 🔴 01-01：语义关系高亮保紫（与 d3 浅色态同规则），禁全蓝一层吞掉语义色
+  const hlSemMat = new THREE.LineBasicMaterial({ color: 0xa78bfa, transparent: true, opacity: .14, blending: THREE.AdditiveBlending, depthWrite: false });
   const hlLines = new THREE.LineSegments(hlGeo, hlMat);
   scene.add(hlLines);
+  scene.add(new THREE.LineSegments(hlSemGeo, hlSemMat));
+  const semAdj = Array.from({ length: N }, () => []);
+  edges.forEach(e => { if (GX_SEM_RELS.has(e.rel)) { semAdj[e.a].push(e.b); semAdj[e.b].push(e.a); } });
   let ring = null;
   function markRing(i) {
     if (ring) { scene.remove(ring); ring.geometry.dispose(); ring.material.dispose(); ring = null; }
@@ -440,13 +449,13 @@ window.gxRender = async function (holder, d, opts) {
     for (let i = 0; i < B; i++) {
       const th = Math.random()*Math.PI*2, ph = Math.acos(2*Math.random()-1), R = 600+Math.random()*500;
       bg.set([Math.sin(ph)*Math.cos(th)*R, Math.cos(ph)*R, Math.sin(ph)*Math.sin(th)*R], i*3);
-      const w = .35+Math.random()*.5, tint = Math.random();
+      const w = .18+Math.random()*.28, tint = Math.random(); // 01-01 降亮度：装饰星须明显暗于数据星尘，防被当可点数据
       bc.set([w*(tint<.12?1:.85), w*.9, w*(tint>.88?1:.95)], i*3);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(bg, 3));
     g.setAttribute('color', new THREE.BufferAttribute(bc, 3));
-    bgGroup.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 1.4, vertexColors: true, transparent: true, opacity: .7, sizeAttenuation: false, depthWrite: false })));
+    bgGroup.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 1.1, vertexColors: true, transparent: true, opacity: .45, sizeAttenuation: false, depthWrite: false })));
     scene.add(bgGroup); }
 
   // ── HUD（scope 到容器，禁全屏遮罩）──
@@ -499,12 +508,21 @@ window.gxRender = async function (holder, d, opts) {
       la[k*2] = la[k*2+1] = s; if (v) visE++;
     }
     lineGeo.attributes.aState.needsUpdate = true;
-    const pts = [];
-    if (sel >= 0) for (const [j] of adj[sel]) {
-      if (!kindVisible(j)) continue;
-      pts.push(new THREE.Vector3(pos[sel*3], pos[sel*3+1], pos[sel*3+2]), new THREE.Vector3(pos[j*3], pos[j*3+1], pos[j*3+2]));
+    const pts = [], semPts = [];
+    if (sel >= 0) {
+      const semSet = new Set(semAdj[sel]);
+      for (const [j] of adj[sel]) {
+        if (!kindVisible(j)) continue;
+        const seg = [new THREE.Vector3(pos[sel*3], pos[sel*3+1], pos[sel*3+2]), new THREE.Vector3(pos[j*3], pos[j*3+1], pos[j*3+2])];
+        (semSet.has(j) ? semPts : pts).push(...seg);
+      }
+      // 语义邻居可能不在强共现 adj 里（w 小被 top-k 挤掉）——补画，保证语义关系选中必可见
+      for (const j of semSet) {
+        if (!kindVisible(j) || adj[sel].some(([x]) => x === j)) continue;
+        semPts.push(new THREE.Vector3(pos[sel*3], pos[sel*3+1], pos[sel*3+2]), new THREE.Vector3(pos[j*3], pos[j*3+1], pos[j*3+2]));
+      }
     }
-    hlGeo.setFromPoints(pts);
+    hlGeo.setFromPoints(pts); hlSemGeo.setFromPoints(semPts);
     const visN = ST.filterKind ? nodes.filter((n, i) => kindVisible(i)).length : N;
     const hidden = E - visE;
     hud.textContent = '◎ ' + (sel >= 0
@@ -531,6 +549,9 @@ window.gxRender = async function (holder, d, opts) {
     const px = Math.min(22, starSize[i]*starUni.uBoost.value*(160/-_mv.z))*DPR*.5;
     return [sx, sy, Math.max(10, px+5)];
   }
+  // 返回 {i:实体索引, j:星尘索引(-1=命中恒星本体)}；均未命中 i=-1。
+  // 🔴 01-01：星尘命中半径 8→11px（3.5dp 小点+边缘远星 8px 仍难点中）；
+  // 星尘 hover 显示记忆摘要、点击开记忆全文 drawer——「星尘是数据不是装饰」闭环。
   function pick(lx, ly) {
     let best = -1, bestD = 1e9;
     for (let i = 0; i < N; i++) {
@@ -539,7 +560,8 @@ window.gxRender = async function (holder, d, opts) {
       const dd = Math.hypot(s[0]-lx, s[1]-ly);
       if (dd < s[2] && dd < bestD) { best = i; bestD = dd; }
     }
-    if (best >= 0 || !dustGeo) return best;
+    if (best >= 0 || !dustGeo || !dustPoints || !dustPoints.visible) return { i: best, j: -1 };
+    let bestJ = -1;
     for (let j = 0; j < M; j++) {
       const a = dustAnchor[j];
       if (!kindVisible(a) || dustGeo.attributes.aState.array[j] < 0.05) continue;
@@ -550,9 +572,9 @@ window.gxRender = async function (holder, d, opts) {
       _pv.project(camera);
       const sx = (_pv.x*.5+.5)*W, sy = (-_pv.y*.5+.5)*H;
       const dd = Math.hypot(sx-lx, sy-ly);
-      if (dd < 8 && dd < bestD) { best = a; bestD = dd; }
+      if (dd < 11 && dd < bestD) { best = a; bestJ = j; bestD = dd; }
     }
-    return best;
+    return { i: best, j: bestJ };
   }
 
   // ── 交互 ──
@@ -602,16 +624,22 @@ window.gxRender = async function (holder, d, opts) {
     TW(camera.position, { x:dest.x, y:dest.y, z:dest.z, duration:1, ease:'power2.inOut',
       onComplete: () => { baseDist = camera.position.distanceTo(controls.target); updateLabels(); } });
   }
+  let hoveredJ = -1;
   const onMove = ev => {
     const [lx, ly] = localXY(ev);
-    const i = pick(lx, ly);
-    if (i !== hovered) {
-      hovered = i;
+    const { i, j } = pick(lx, ly);
+    if (i !== hovered || j !== hoveredJ) {
+      hovered = i; hoveredJ = j;
       canvas.style.cursor = i >= 0 ? 'pointer' : 'grab';
       if (i >= 0) {
         controls.autoRotate = false;
         tip.style.display = 'block';
-        tip.innerHTML = `<b>${esc(nodes[i].name)}</b><br><span style="color:#f5c56b;font-size:10px">${esc(kindOf(i).toUpperCase())}</span> · 被 ${lcOf(i)} 条记忆提及 · ${adj[i].length} 强共现<br><span style="opacity:.6">点击＝锁定邻域＋实体详情</span>`;
+        if (j >= 0) {
+          const m = mems[j];
+          tip.innerHTML = `<span style="color:#f5c56b;font-size:10px">✦ 记忆星尘</span> · ${esc(m.kind || '?')} · 重要度 ${(m.importance ?? .5).toFixed(2)} · ${m.age_days ?? '?'} 天前<br><span style="opacity:.92">${esc(String(m.summary || '').slice(0, 90))}</span><br><span style="opacity:.6">归属实体：${esc(nodes[i].name)} · 点击＝看这条记忆全文</span>`;
+        } else {
+          tip.innerHTML = `<b>${esc(nodes[i].name)}</b><br><span style="color:#f5c56b;font-size:10px">${esc(kindOf(i).toUpperCase())}</span> · 被 ${lcOf(i)} 条记忆提及 · ${adj[i].length} 强共现<br><span style="opacity:.6">点击＝锁定邻域＋实体详情（含关系说明与出处记忆）</span>`;
+        }
       } else { tip.style.display = 'none'; if (ST.spinWanted && ST.selected < 0) controls.autoRotate = true; }
     }
     if (i >= 0) { tip.style.left = Math.min(W-310, lx+16)+'px'; tip.style.top = (ly+14)+'px'; }
@@ -622,7 +650,8 @@ window.gxRender = async function (holder, d, opts) {
     const moved = Math.hypot(ev.clientX-downXY[0], ev.clientY-downXY[1]); downXY = null;
     if (moved > 5) return;
     const [lx, ly] = localXY(ev);
-    const i = pick(lx, ly);
+    const { i, j } = pick(lx, ly);
+    if (j >= 0 && mems[j].memory_id) { openMemDrawer(mems[j].memory_id); return; } // 星尘＝真实记忆，点击直达全文
     if (i >= 0) selectNode(i); else clearSelection(true);
   };
   const onCtx = ev => ev.preventDefault();
@@ -704,6 +733,8 @@ window.gxRender = async function (holder, d, opts) {
     target: () => controls.target.toArray().map(v => +v.toFixed(2)),
     labels: () => labelObjs.filter(l => l.visible).length,
     select: selectNode, name: i => nodes[i].name, top: sorted.slice(0, 20),
+    dustProj: j => { camera.updateMatrixWorld(); const v = new THREE.Vector3(dustPos[j*3], dustPos[j*3+1], dustPos[j*3+2]).project(camera); const r = box(); return [r.left+(v.x*.5+.5)*W, r.top+(-v.y*.5+.5)*H]; },
+    pickAt: (lx, ly) => pick(lx, ly), mems: () => mems,
   };
 
   // ── destroy 全清单（评审 Must#2）──
